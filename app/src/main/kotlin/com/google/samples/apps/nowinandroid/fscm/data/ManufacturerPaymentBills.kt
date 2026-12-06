@@ -338,6 +338,20 @@ data class ReviewManufacturerBillRequest(
     val attachments: List<PaymentAttachment> = emptyList(),
 )
 
+internal fun ReviewManufacturerBillRequest.toReviewBody(json: Json) = buildJsonObject {
+    put("action", if (approve) "approve" else "reject")
+    put("remark", remark.trim())
+    if (approve) {
+        amount?.let { put("paid_total_amount", it) }
+        put("payment_strategy", paymentStrategy)
+        put("manufacturer_payment_info_id", manufacturerPaymentInfoId)
+        put("payment_method", paymentMethod.trim())
+        put("payment_source", paymentSource.trim())
+        chengyisheOrderNo.trim().takeIf(String::isNotEmpty)?.let { put("chengyishe_order_no", it) }
+        put("payment_attachments", json.encodeToJsonElement(attachments))
+    }
+}
+
 data class CreateManufacturerBillPaymentRequest(
     val amount: Double,
     val currency: String,
@@ -416,19 +430,7 @@ class ManufacturerPaymentBillRepository @Inject constructor(
     suspend fun review(id: Long, request: ReviewManufacturerBillRequest) {
         api.post<Unit>(
             "payment-bills/$id/review",
-            buildJsonObject {
-                put("action", if (request.approve) "approve" else "reject")
-                put("remark", request.remark.trim())
-                if (request.approve) {
-                    request.amount?.let { put("paid_total_amount", it) }
-                    put("payment_strategy", request.paymentStrategy)
-                    request.manufacturerPaymentInfoId?.let { put("manufacturer_payment_info_id", it) }
-                    put("payment_method", request.paymentMethod.trim())
-                    put("payment_source", request.paymentSource.trim())
-                    request.chengyisheOrderNo.trim().takeIf(String::isNotEmpty)?.let { put("chengyishe_order_no", it) }
-                    put("payment_attachments", json.encodeToJsonElement(request.attachments))
-                }
-            },
+            request.toReviewBody(json),
         )
     }
 

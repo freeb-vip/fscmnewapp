@@ -620,10 +620,12 @@ private fun ManufacturerBillActionSheet(
     val detail = state.detail ?: return
     val bill = detail.bill
     val action = state.action ?: return
-    val infos = if (action == ManufacturerBillAction.Approve && state.paymentMethod == "诚意赊") {
-        detail.counterparty.paymentInfos.filter { it.type == "chengyishe" }
-    } else {
-        detail.counterparty.paymentInfos.filterNot { it.type == "chengyishe" }
+    val infos = detail.counterparty.paymentInfos.filter { info ->
+        when {
+            state.isCreditApproval -> info.type == CREDIT_PAYMENT_INFO_TYPE
+            action == ManufacturerBillAction.Pay -> info.type != CREDIT_PAYMENT_INFO_TYPE
+            else -> true
+        }
     }
     ModalBottomSheet(onDismissRequest = viewModel::closeAction) {
         LazyColumn(
@@ -648,9 +650,11 @@ private fun ManufacturerBillActionSheet(
                     OutlinedTextField(state.remark, viewModel::setRemark, label = { Text("驳回原因（必填）") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 }
             } else {
-                item {
-                    Text("厂家付款信息", fontWeight = FontWeight.SemiBold)
-                    if (infos.isEmpty()) Text("该厂家没有可用的付款信息", color = BillDanger)
+                if (infos.isNotEmpty() || !state.isCreditApproval) {
+                    item {
+                        Text("厂家付款信息", fontWeight = FontWeight.SemiBold)
+                        if (infos.isEmpty()) Text("该厂家没有可用的付款信息", color = BillDanger)
+                    }
                 }
                 items(infos, key = { it.id }) { info ->
                     FilterChip(
@@ -661,7 +665,7 @@ private fun ManufacturerBillActionSheet(
                     )
                     if (state.paymentInfoId == info.id && info.qrImageUrl.isNotBlank()) ManufacturerPaymentQrLink(info.qrImageUrl)
                 }
-                if (action == ManufacturerBillAction.Approve && state.paymentMethod != "诚意赊") {
+                if (action == ManufacturerBillAction.Approve && !state.isCreditApproval) {
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !state.partialPayment, onClick = { viewModel.setPartialPayment(false) }, label = { Text("一次付清") })
@@ -673,7 +677,7 @@ private fun ManufacturerBillActionSheet(
                     OutlinedTextField(
                         value = state.amount,
                         onValueChange = viewModel::setAmount,
-                        enabled = !state.submitting && state.paymentMethod != "诚意赊",
+                        enabled = !state.submitting && !state.isCreditApproval,
                         label = { Text("实付金额（${bill.currency}）") },
                         supportingText = { Text("账单金额 ${money(bill.currency, bill.totalAmount)} · 剩余 ${money(bill.currency, bill.remainingAmount)}") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -685,11 +689,11 @@ private fun ManufacturerBillActionSheet(
                     PaymentOptionSelector(
                         label = "付款方式（必选）",
                         value = state.paymentMethod,
-                        options = state.paymentMethods,
+                        options = if (action == ManufacturerBillAction.Pay) state.paymentMethods.filterNot { it.name == CREDIT_PAYMENT_METHOD } else state.paymentMethods,
                         onSelect = viewModel::setPaymentMethod,
                     )
                 }
-                if (state.paymentMethod == "诚意赊") {
+                if (state.isCreditApproval) {
                     item {
                         OutlinedTextField(
                             value = state.chengyisheOrderNo,
@@ -704,7 +708,7 @@ private fun ManufacturerBillActionSheet(
                     PaymentOptionSelector(
                         label = "付款来源（必选）",
                         value = state.paymentSource,
-                        options = state.paymentSources,
+                        options = if (state.isCreditApproval) emptyList() else state.paymentSources,
                         onSelect = viewModel::setPaymentSource,
                     )
                 }
@@ -718,7 +722,7 @@ private fun ManufacturerBillActionSheet(
             item {
                 Button(
                     onClick = viewModel::requestSubmit,
-                    enabled = !state.submitting && !state.uploading && state.failedAttachment == null && (action == ManufacturerBillAction.Reject || infos.isNotEmpty()),
+                    enabled = !state.submitting && !state.uploading && state.failedAttachment == null && (action == ManufacturerBillAction.Reject || state.isCreditApproval || infos.isNotEmpty()),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (state.submitting) {
