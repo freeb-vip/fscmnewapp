@@ -28,19 +28,37 @@ import kotlin.test.assertNull
 
 class ManufacturerPaymentBillViewModelTest {
     @Test
-    fun chengyishePayment_requiresCreditInfoAndOrderNumber() {
-        val detail = detail(status = "submitted", remainingAmount = 100.0).copy(
-            counterparty = ManufacturerBillCounterparty(
-                paymentInfos = listOf(ManufacturerPaymentInfo(id = 9, type = "chengyishe")),
-            ),
-        )
-        val missingOrder = approveState(amount = "100.00").copy(
-            paymentInfoId = 9,
-            paymentMethod = "诚意赊",
-        )
+    fun creditApprovalWithoutConfiguredAccountRequiresOnlyAnOrderNumberAndFullPayment() {
+        val bill = detail(status = "submitted", remainingAmount = 100.0)
+        val credit = approveState(amount = "10.00", partial = true).copy(detail = bill, paymentSource = "")
+            .withPaymentMethod("诚意赊")
 
-        assertEquals("请填写诚意赊订单号", validateManufacturerBillAction(missingOrder, detail))
-        assertNull(validateManufacturerBillAction(missingOrder.copy(chengyisheOrderNo = "CYS-2026-001"), detail))
+        assertNull(credit.paymentInfoId)
+        assertEquals("诚意赊", credit.paymentSource)
+        assertEquals("100.00", credit.amount)
+        assertEquals(false, credit.partialPayment)
+        assertEquals("请填写诚意赊订单号", validateManufacturerBillAction(credit.copy(chengyisheOrderNo = "  "), bill))
+        assertNull(validateManufacturerBillAction(credit.copy(chengyisheOrderNo = "CYS-2026-001"), bill))
+    }
+
+    @Test
+    fun switchingMethodsUsesOnlyMatchingAccountsAndClearsCreditFields() {
+        val bank = ManufacturerPaymentInfo(id = 8, type = "bank", isDefault = true)
+        val bill = detail("submitted", 100.0).copy(counterparty = ManufacturerBillCounterparty(paymentInfos = listOf(bank)))
+        val initial = approveState("100.00").copy(detail = bill, paymentSources = listOf(PaymentConfigOption(name = "公司账户")))
+        val withoutAccount = initial.withPaymentMethod("诚意赊")
+        assertNull(withoutAccount.paymentInfoId)
+
+        val credit = ManufacturerPaymentInfo(id = 9, type = "chengyishe")
+        val withAccount = initial.copy(detail = bill.copy(counterparty = ManufacturerBillCounterparty(paymentInfos = listOf(bank, credit))))
+            .withPaymentMethod("诚意赊").copy(chengyisheOrderNo = "CYS-9")
+        assertEquals(9L, withAccount.paymentInfoId)
+        val normal = withAccount.withPaymentMethod("银行转账")
+        assertEquals(8L, normal.paymentInfoId)
+        assertEquals("公司账户", normal.paymentSource)
+        assertEquals("", normal.chengyisheOrderNo)
+        assertNull(validateManufacturerBillAction(normal, bill))
+        assertEquals("请选择厂家付款信息", validateManufacturerBillAction(normal.copy(paymentInfoId = null), bill))
     }
 
     @Test

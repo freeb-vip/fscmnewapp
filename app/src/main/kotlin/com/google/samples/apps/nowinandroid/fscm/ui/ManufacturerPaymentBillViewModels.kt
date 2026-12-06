@@ -133,6 +133,9 @@ class ManufacturerPaymentBillsViewModel @Inject constructor(
     fun consumeError() = _state.update { it.copy(error = null) }
 }
 
+internal const val CREDIT_PAYMENT_METHOD = "诚意赊"
+internal const val CREDIT_PAYMENT_INFO_TYPE = "chengyishe"
+
 enum class ManufacturerBillAction {
     Approve,
     Reject,
@@ -165,6 +168,7 @@ data class ManufacturerPaymentBillDetailUiState(
     val error: UiText? = null,
     val message: UiText? = null,
 ) {
+    val isCreditApproval: Boolean get() = action == ManufacturerBillAction.Approve && paymentMethod == CREDIT_PAYMENT_METHOD
     val hasUnsubmittedAttachments: Boolean get() = uploading || failedAttachment != null || pendingAttachments.isNotEmpty()
 }
 
@@ -213,20 +217,21 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
         val detail = _state.value.detail ?: return
         val bill = detail.bill
         if (bill.status != "submitted" || bill.approvalProvider != "local" || detail.paymentExecution?.canExecute == false) return
-        val infos = detail.counterparty.paymentInfos.filterNot { it.type == "chengyishe" }
-        _state.update {
-            it.copy(
+        _state.update { state ->
+            val creditBill = bill.paymentMethod == CREDIT_PAYMENT_METHOD || bill.paymentInfoType == CREDIT_PAYMENT_INFO_TYPE ||
+                bill.paymentStrategy == "chengyishe_credit"
+            val method = if (creditBill) CREDIT_PAYMENT_METHOD else preferredPaymentOption(bill.paymentMethod, state.paymentMethods)
+            state.copy(
                 action = ManufacturerBillAction.Approve,
-                paymentInfoId = bill.manufacturerPaymentInfoId ?: infos.firstOrNull { info -> info.isDefault }?.id ?: infos.firstOrNull()?.id,
+                paymentInfoId = bill.manufacturerPaymentInfoId,
                 partialPayment = false,
                 amount = bill.totalAmount.moneyInput(),
-                paymentMethod = preferredPaymentOption(bill.paymentMethod, it.paymentMethods),
-                paymentSource = preferredPaymentOption(bill.paymentSource, it.paymentSources),
-                chengyisheOrderNo = "",
+                paymentSource = preferredPaymentOption(bill.paymentSource, state.paymentSources),
+                chengyisheOrderNo = bill.chengyisheOrderNo,
                 remark = "",
                 pendingAttachments = emptyList(),
                 error = null,
-            )
+            ).withPaymentMethod(method)
         }
     }
 
@@ -247,13 +252,13 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
         val detail = _state.value.detail ?: return
         val bill = detail.bill
         if (bill.status != "partial_paid" || bill.paymentStrategy != "deposit_payment" || detail.paymentExecution?.canExecute == false) return
-        val infos = detail.counterparty.paymentInfos.filterNot { it.type == "chengyishe" }
+        val infos = detail.counterparty.paymentInfos.filterNot { it.type == CREDIT_PAYMENT_INFO_TYPE }
         _state.update {
             it.copy(
                 action = ManufacturerBillAction.Pay,
-                paymentInfoId = bill.manufacturerPaymentInfoId ?: infos.firstOrNull { info -> info.isDefault }?.id ?: infos.firstOrNull()?.id,
+                paymentInfoId = bill.manufacturerPaymentInfoId?.takeIf { id -> infos.any { info -> info.id == id } } ?: infos.firstOrNull { info -> info.isDefault }?.id ?: infos.firstOrNull()?.id,
                 amount = bill.remainingAmount.moneyInput(),
-                paymentMethod = preferredPaymentOption(bill.paymentMethod, it.paymentMethods),
+                paymentMethod = preferredPaymentOption(bill.paymentMethod, it.paymentMethods.filterNot { option -> option.name == CREDIT_PAYMENT_METHOD }),
                 paymentSource = preferredPaymentOption(bill.paymentSource, it.paymentSources),
                 payer = "",
                 paymentDate = todayDate(),
@@ -279,7 +284,15 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
 
     fun discardAttachmentsAndCloseAction() = clearAction()
 
-    fun setPaymentInfo(id: Long) = _state.update { it.copy(paymentInfoId = id) }
+    fun setPaymentInfo(id: Long) = _state.update { state ->
+        val info = state.detail?.counterparty?.paymentInfos?.find { it.id == id } ?: return@update state
+        val selected = state.copy(paymentInfoId = id)
+        if (info.type == CREDIT_PAYMENT_INFO_TYPE && state.action == ManufacturerBillAction.Approve) {
+            selected.withPaymentMethod(CREDIT_PAYMENT_METHOD)
+        } else {
+            selected
+        }
+    }
 
     fun setPartialPayment(partial: Boolean) {
         val remaining = _state.value.detail?.bill?.remainingAmount ?: 0.0
@@ -288,16 +301,7 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
 
     fun setAmount(value: String) = _state.update { it.copy(amount = value.filter { char -> char.isDigit() || char == '.' }) }
 
-    fun setPaymentMethod(value: String) = _state.update { state ->
-        val creditInfo = state.detail?.counterparty?.paymentInfos?.firstOrNull { it.type == "chengyishe" }
-        state.copy(
-            paymentMethod = value,
-            paymentInfoId = if (value == "诚意赊") creditInfo?.id ?: state.paymentInfoId else state.paymentInfoId,
-            partialPayment = if (value == "诚意赊") false else state.partialPayment,
-            amount = if (value == "诚意赊") state.detail?.bill?.remainingAmount?.moneyInput().orEmpty() else state.amount,
-            chengyisheOrderNo = if (value == "诚意赊") state.chengyisheOrderNo else "",
-        )
-    }
+    fun setPaymentMethod(value: String) = _state.update { it.withPaymentMethod(value) }
 
     fun setPaymentSource(value: String) = _state.update { it.copy(paymentSource = value) }
 
@@ -446,6 +450,26 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
     }
 }
 
+internal fun ManufacturerPaymentBillDetailUiState.withPaymentMethod(method: String): ManufacturerPaymentBillDetailUiState {
+    val credit = method == CREDIT_PAYMENT_METHOD
+    if (credit && action != ManufacturerBillAction.Approve) return this
+    val infos = detail?.counterparty?.paymentInfos.orEmpty().filter { (it.type == CREDIT_PAYMENT_INFO_TYPE) == credit }
+    val selected = infos.find { it.id == paymentInfoId } ?: infos.find { it.isDefault } ?: infos.firstOrNull()
+    val source = when {
+        credit -> CREDIT_PAYMENT_METHOD
+        paymentSource == CREDIT_PAYMENT_METHOD -> preferredPaymentOption("", paymentSources.filterNot { it.name == CREDIT_PAYMENT_METHOD })
+        else -> paymentSource
+    }
+    return copy(
+        paymentMethod = method,
+        paymentInfoId = selected?.id,
+        paymentSource = source,
+        partialPayment = partialPayment && !credit,
+        amount = if (credit) detail?.bill?.remainingAmount?.moneyInput().orEmpty() else amount,
+        chengyisheOrderNo = if (credit) chengyisheOrderNo else "",
+    )
+}
+
 internal fun preferredPaymentOption(current: String, options: List<PaymentConfigOption>): String =
     current.takeIf { value -> options.any { option -> option.name == value } }
         ?: options.firstOrNull { it.isDefault }?.name
@@ -468,12 +492,10 @@ internal fun validateManufacturerBillAction(
         return "当前账单不支持继续分次付款"
     }
     if (detail.paymentExecution?.canExecute == false) return detail.paymentExecution.blockedReason.ifBlank { "当前账单不能执行付款" }
-    if (state.paymentInfoId == null) return "请选择厂家付款信息"
+    if (!state.isCreditApproval && state.paymentInfoId == null) return "请选择厂家付款信息"
     if (state.paymentMethod.isBlank()) return "请选择付款方式"
     if (state.paymentSource.isBlank()) return "请选择付款来源"
-    if (state.paymentMethod == "诚意赊") {
-        val selectedInfo = detail.counterparty.paymentInfos.firstOrNull { it.id == state.paymentInfoId }
-        if (selectedInfo?.type != "chengyishe") return "厂家未配置诚意赊付款信息"
+    if (state.isCreditApproval) {
         if (state.chengyisheOrderNo.isBlank()) return "请填写诚意赊订单号"
     }
     val amount = state.amount.toDoubleOrNull() ?: return "请输入有效付款金额"
