@@ -31,6 +31,24 @@ import kotlin.test.assertFailsWith
 
 class ManufacturerPaymentBillsTest {
     @Test
+    fun creditReviewSendsOrderNumberAndExplicitlyClearsAnUnrelatedAccount() {
+        val request = ReviewManufacturerBillRequest(
+            approve = true,
+            remark = "",
+            amount = 100.0,
+            paymentStrategy = "standard_payment",
+            paymentMethod = "诚意赊",
+            paymentSource = "诚意赊",
+            chengyisheOrderNo = " CYS-7 ",
+        )
+        val expected = Json.parseToJsonElement(
+            """{"action":"approve","remark":"","paid_total_amount":100.0,"payment_strategy":"standard_payment","manufacturer_payment_info_id":null,"payment_method":"诚意赊","payment_source":"诚意赊","chengyishe_order_no":"CYS-7","payment_attachments":[]}""",
+        )
+        assertEquals(expected, request.toReviewBody(Json))
+        assertEquals(Json.parseToJsonElement("9"), request.copy(manufacturerPaymentInfoId = 9).toReviewBody(Json)["manufacturer_payment_info_id"])
+    }
+
+    @Test
     fun slowAttachmentResponseCanFinishWhileOtherPostsKeepTheirTimeout() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
