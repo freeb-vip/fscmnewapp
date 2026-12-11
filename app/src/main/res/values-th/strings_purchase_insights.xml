@@ -48,6 +48,7 @@
     <string name="pi_loading">กำลังโหลด…</string>
     <string name="pi_totals">ยอดรวมที่ตรงเงื่อนไข</string>
     <string name="pi_load_error">โหลดไม่สำเร็จ โปรดลองอีกครั้ง</string>
+    <string name="pi_waiting_for_results">กำลังเตรียมผลการค้นหา…</string>
     <string name="pi_preparing">กำลังเตรียมข้อมูล ดึงลงเพื่อลองอีกครั้ง</string>
     <string name="pi_select_warehouses">เลือกคลังสินค้าเพื่อดูข้อมูล</string>
     <string name="pi_empty">ไม่พบสินค้าหรือ SKU ที่ตรงเงื่อนไข</string>

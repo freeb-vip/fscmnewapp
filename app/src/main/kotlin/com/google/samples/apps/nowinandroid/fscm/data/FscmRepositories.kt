@@ -2371,6 +2371,8 @@ fun visibleMobileApps(
         .filter { it.key != "purchase_insights" || (sessionMode == SessionMode.Online && "purchase-insights" in permissionSet) }
         .filter { it.key != "profit" || (sessionMode == SessionMode.Online && "mobile-app:profit" in permissionSet && "operating-profit-daily" in permissionSet) }
         .filter { it.key != "product_capture" || "mobile-app:product-capture" in permissionSet }
+        .filter { it.key !in pdaEntries || PDA_PERMISSION in permissionSet }
+        .filter { it.key != "fbs_outbound" || "mobile-app:fbs-outbound" in permissionSet }
         .filter { it.key != "offline_shipping" || "mobile-app:offline-shipping" in permissionSet }
         .filter { it.key in implementedMobileAppKeys && it.key !in setOf("pda_settings", "edge_nodes") }
         .filter { app ->
@@ -2404,6 +2406,9 @@ internal val implementedMobileAppKeys = setOf(
     "product_management",
     "product_counting",
     "product_capture",
+    "pda_inspection",
+    "pda_packing",
+    "fbs_outbound",
     "offline_shipping",
     "box_labels",
     "supplier_orders",
@@ -2444,9 +2449,11 @@ private fun applyLocalMobileAppMetadata(entry: MobileAppEntry): MobileAppEntry {
 private fun MobileAppEntry.hasOfflinePermissions(permissionSet: Set<String>): Boolean =
     offlineRequiredPermissions.all { it in permissionSet }
 
-private val offlineImplementedAppKeys = setOf("receiving", "inbound_management", "central_receiving", "product_counting")
+private val offlineImplementedAppKeys = pdaEntries.keys + setOf("receiving", "inbound_management", "central_receiving", "product_counting")
 
-val defaultMobileApps = listOf(
+val defaultMobileApps = pdaEntries.keys.map { key ->
+    MobileAppEntry(key = key, title = "", description = "", path = "/pages/$key/index", permission = PDA_PERMISSION, icon = "qr_code_scanner", color = "#1677ff", sort = 48, offlineSupported = true, offlineSyncable = true, offlineRequiredPermissions = listOf(PDA_PERMISSION))
+} + listOf(
     MobileAppEntry(key = "order_exceptions", title = "", description = "", path = "/pages/order-exceptions/index", permission = "mobile-app:order-exceptions", icon = "异常", color = "#fa8c16", sort = 44),
     MobileAppEntry(key = "tickets", title = "工单", description = "服务协同", path = "/pages/messages/tickets/index", permission = "mobile-app:tickets", businessPermission = "workbench-access", icon = "tickets", color = "#fa8c16", sort = 30),
     MobileAppEntry(
@@ -2461,6 +2468,7 @@ val defaultMobileApps = listOf(
         sort = 45,
     ),
     MobileAppEntry(key = "product_capture", title = "", description = "", path = "/pages/product-capture/index", permission = "mobile-app:product-capture", icon = "photo_camera", color = "#1677ff", sort = 50),
+    MobileAppEntry(key = "fbs_outbound", title = "", description = "", path = "/pages/fbs-outbound/index", permission = "mobile-app:fbs-outbound", icon = "local_shipping", color = "#1677ff", sort = 50),
     MobileAppEntry(key = "offline_shipping", title = "", description = "", path = "/pages/offline-shipping/index", permission = "mobile-app:offline-shipping", icon = "local_shipping", color = "#1677ff", sort = 49),
     MobileAppEntry(
         key = "inbound_management",

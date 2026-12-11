@@ -138,7 +138,9 @@ class CenterRouting @Inject constructor(
         if (!response.isSuccessful || !path.startsWith(base.encodedPath) ||
             path.endsWith("/mobile/center-probe") || path.endsWith("/mobile/center-routes") ||
             path.contains("/edge/terminals/") || path.endsWith("/edge/nodes")
-        ) return
+        ) {
+            return
+        }
         val line = response.request.tag(CenterLine::class.java)
         if (line == null && response.request.url.host != base.host) return
         val host = line?.host ?: request.url.host

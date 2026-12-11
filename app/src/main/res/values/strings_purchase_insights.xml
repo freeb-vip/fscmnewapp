@@ -48,6 +48,7 @@
     <string name="pi_loading">Loading…</string>
     <string name="pi_totals">All matching totals</string>
     <string name="pi_load_error">Could not load. Please retry.</string>
+    <string name="pi_waiting_for_results">Preparing results…</string>
     <string name="pi_preparing">Data is being prepared. Pull down to check again.</string>
     <string name="pi_select_warehouses">Select warehouses to view data</string>
     <string name="pi_empty">No matching products or SKUs</string>

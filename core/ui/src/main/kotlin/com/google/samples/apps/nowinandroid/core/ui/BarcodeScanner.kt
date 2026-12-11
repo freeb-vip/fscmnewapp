@@ -112,6 +112,7 @@ fun BarcodeScanner(
     noPreferredBarcodeTitle: String = "未识别到有效二维码",
     noPreferredBarcodePrompt: String = "请对准正确的二维码重新扫描。",
     retryScanLabel: String = "重新扫描",
+    continuous: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -198,7 +199,27 @@ fun BarcodeScanner(
         resetCandidateState()
     }
 
+    val lastSeen = remember { mutableMapOf<String, Long>() }
     fun handleDetectedBarcodes(results: List<DetectedBarcode>) {
+        if (continuous) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val visible = results.mapTo(mutableSetOf()) { it.value }
+            // A missed frame on a moving camera must not turn into another physical scan.
+            lastSeen.entries.removeAll { it.key !in visible && now - it.value >= 300L }
+            val target = results.minByOrNull { barcode ->
+                val bounds = barcode.boundingBox ?: return@minByOrNull Float.MAX_VALUE
+                val dx = bounds.exactCenterX() - barcode.imageWidth / 2f
+                val dy = bounds.exactCenterY() - barcode.imageHeight / 2f
+                dx * dx + dy * dy
+            }
+            if (target != null && target.value !in lastSeen) {
+                lastSeen[target.value] = now
+                currentOnBarcodeDetected(target.value)
+            }
+            visible.forEach { if (it in lastSeen) lastSeen[it] = now }
+            return
+        }
+        if (results.isEmpty()) return
         if (preferredBarcodeMatcher != null) {
             mainHandler.post {
                 if (isPaused) return@post
@@ -615,7 +636,7 @@ private fun processImageProxy(
 
         scanner.process(image)
             .addOnSuccessListener { barcodes ->
-                if (barcodes.isNotEmpty()) {
+                run {
                     val results = barcodes.mapNotNull { barcode ->
                         barcode.rawValue?.let { value ->
                             DetectedBarcode(
@@ -627,9 +648,7 @@ private fun processImageProxy(
                         }
                     }.distinctBy { it.value }
 
-                    if (results.isNotEmpty()) {
-                        onBarcodesDetected(results)
-                    }
+                    onBarcodesDetected(results)
                 }
             }
             .addOnFailureListener {

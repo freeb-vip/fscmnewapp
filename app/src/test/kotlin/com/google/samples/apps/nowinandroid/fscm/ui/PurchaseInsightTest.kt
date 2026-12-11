@@ -138,6 +138,193 @@ class PurchaseInsightTest {
     }
 
     @Test
+    fun sharedQueriesReuseTheParentTokenAndRetryOnlyTheFailedGroupPage() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            val group = InsightRow(key = "product:9", groupKey = "product:9")
+            val child = InsightRow(key = "sku:1", sku = "B1")
+            val page = InsightPage(snapshotId = "inventory", analysisSnapshotId = "analysis", queryToken = "credential")
+            var failGroupPage = true
+            source.response = { q ->
+                val number = q.getValue("page").jsonPrimitive.int
+                val pinned = number > 1 || "group_key" in q || "forecast_row_key" in q
+                assertEquals(if (pinned) "credential" else null, q["query_token"]?.jsonPrimitive?.content)
+                assertEquals(if (pinned) "analysis" else null, q["analysis_snapshot_id"]?.jsonPrimitive?.content)
+                assertEquals(if (pinned) "inventory" else null, q["snapshot_id"]?.jsonPrimitive?.content)
+                when {
+                    "forecast_row_key" in q -> {
+                        assertEquals(group.groupKey, q["group_key"]?.jsonPrimitive?.content)
+                        page.copy(items = listOf(child.copy(available = 17)), total = 1)
+                    }
+                    "group_key" in q -> {
+                        if (number == 2 && failGroupPage) throw java.io.IOException("offline")
+                        page.copy(page = number, items = listOf(child.copy(key = "sku:$number")), total = 2)
+                    }
+                    else -> page.copy(page = number, items = listOf(if (number == 1) group else InsightRow(key = "other")), total = 2)
+                }
+            }
+            val vm = PurchaseInsightViewModel(source, Store())
+            vm.enter(session())
+            runCurrent()
+            vm.more()
+            runCurrent()
+            vm.expandGroup(group)
+            runCurrent()
+            vm.loadGroup(group, more = true)
+            runCurrent()
+            assertTrue(vm.state.value.groupError)
+            assertNull(vm.state.value.error)
+            failGroupPage = false
+            vm.loadGroup(group, more = true)
+            runCurrent()
+            assertEquals(listOf("sku:1", "sku:2"), vm.state.value.groupData?.items?.map { it.key })
+            vm.openDetail(child)
+            runCurrent()
+            assertEquals(17L, vm.state.value.detail?.available)
+            assertNull(vm.state.value.detailError)
+            vm.refresh()
+            runCurrent()
+            assertNull(source.queries.last()["query_token"])
+            vm.stop()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun expiredGroupAndForecastReloadOnceWithFreshCredentials() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            val group = InsightRow(key = "product:1", groupKey = "product:1")
+            var issues = 0
+            source.response = { q ->
+                if ("query_token" in q) throw FscmApiException("expired", 409)
+                assertNull(q["snapshot_id"])
+                issues++
+                InsightPage(snapshotId = "fixed", queryToken = "token-$issues", items = listOf(group), total = 1)
+            }
+            val vm = PurchaseInsightViewModel(source, Store())
+            vm.enter(session())
+            runCurrent()
+            vm.expandGroup(group)
+            runCurrent()
+            assertEquals("", vm.state.value.expandedGroup)
+            assertEquals("token-2", vm.state.value.data?.queryToken)
+            assertTrue(runCatching { vm.forecast(group) }.isFailure)
+            runCurrent()
+            assertEquals("token-3", vm.state.value.data?.queryToken)
+            vm.openDetail(group)
+            runCurrent()
+            assertNull(vm.state.value.detail)
+            assertEquals("token-4", vm.state.value.data?.queryToken)
+            assertEquals(7, source.queries.size)
+            vm.stop()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun coldPageBacksOffUntilReadyAndAcceptsAnEmptySearch() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            source.response = {
+                if (source.queries.size <= 3) InsightPage(freshness = "loading") else InsightPage(items = listOf(InsightRow(key = "A")), total = 1)
+            }
+            val vm = PurchaseInsightViewModel(source, Store())
+            vm.enter(session())
+            runCurrent()
+            assertTrue(vm.state.value.resultPending)
+            for (interval in listOf(1_000L, 2_000L, 4_000L)) {
+                val before = source.queries.size
+                advanceTimeBy(interval)
+                assertEquals(before, source.queries.size)
+                runCurrent()
+                assertEquals(before + 1, source.queries.size)
+            }
+            assertEquals("A", vm.state.value.data?.items?.single()?.key)
+            source.response = { InsightPage(freshness = "fresh") }
+            vm.product("absent", true)
+            runCurrent()
+            advanceTimeBy(120_000L)
+            assertEquals(5, source.queries.size)
+            assertFalse(vm.state.value.resultPending)
+            assertNull(vm.state.value.error)
+            assertEquals(0, vm.state.value.data?.total)
+            vm.stop()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun coldRefreshKeepsRowsTimesOutAndCanRetry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            val vm = PurchaseInsightViewModel(source, Store())
+            vm.enter(session())
+            runCurrent()
+            val previous = vm.state.value.data
+            source.response = { InsightPage(freshness = "loading") }
+            vm.refresh()
+            runCurrent()
+            advanceTimeBy(120_000L)
+            runCurrent()
+            assertEquals(previous, vm.state.value.data)
+            assertFalse(vm.state.value.loading)
+            assertTrue(vm.state.value.resultPending)
+            assertNotNull(vm.state.value.error)
+            val calls = source.queries.size
+            advanceTimeBy(60_000L)
+            assertEquals(calls, source.queries.size)
+            source.response = { InsightPage(snapshotId = "new") }
+            vm.retry()
+            runCurrent()
+            assertFalse(vm.state.value.resultPending)
+            assertEquals("new", vm.state.value.data?.snapshotId)
+            vm.stop()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun changingWarehouseCancelsColdQueryAndDiscardsItsLateResponse() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            val late = CompletableDeferred<InsightPage>()
+            source.response = { q ->
+                when {
+                    q.getValue("binding_ids").jsonArray.size == 1 -> InsightPage(snapshotId = "single", queryToken = "new-token")
+                    source.queries.size == 1 -> InsightPage(freshness = "loading")
+                    else -> withContext(NonCancellable) { late.await() }
+                }
+            }
+            val vm = PurchaseInsightViewModel(source, Store())
+            vm.enter(session())
+            runCurrent()
+            advanceTimeBy(1_000L)
+            runCurrent()
+            vm.applyFilter(InsightFilter(warehouses = listOf(2)))
+            runCurrent()
+            late.complete(InsightPage(snapshotId = "old", queryToken = "old-token"))
+            runCurrent()
+            advanceTimeBy(120_000L)
+            assertEquals(3, source.queries.size)
+            assertEquals("new-token", vm.state.value.data?.queryToken)
+            assertNull(source.queries.last()["query_token"])
+            vm.stop()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun catalogCacheIsScopedExpiresAndDoesNotCacheColdPending() = runTest {
         var now = 0L
         val cache = InsightCatalogCache { now }
@@ -248,7 +435,8 @@ class PurchaseInsightTest {
             ignoreUnknownKeys = true
             coerceInputValues = true
         }
-        val page = json.decodeFromString<InsightPage>("""{"items":[{"row_key":"a","sales_quantities":{"30":0,"7":null},"available_qty":9007199254740993,"forecast_daily":1.125,"warnings":null}],"totals":{"sku_count":52,"available_qty":700}}""")
+        val page = json.decodeFromString<InsightPage>("""{"query_token":"credential","items":[{"row_key":"a","sales_quantities":{"30":0,"7":null},"available_qty":9007199254740993,"forecast_daily":1.125,"warnings":null}],"totals":{"sku_count":52,"available_qty":700}}""")
+        assertEquals("credential", page.queryToken)
         assertEquals("0", insightNumber(page.items.single().metric("sales30")))
         assertEquals("—", insightNumber(page.items.single().metric("sales7")))
         assertEquals("9,007,199,254,740,993", insightNumber(page.items.single().available))
@@ -285,7 +473,7 @@ class PurchaseInsightTest {
     @Test
     fun filterUsesServerSnapshotAndExactProductContract() {
         val body = InsightFilter(warehouses = listOf(2, 3), batch = " A，B\nA ", exact = true, hasSales = true, salesDays = 15)
-            .query(" TB1 ", 2, "available", true, "fixed")
+            .query(" TB1 ", 2, "available", true, InsightPage(snapshotId = "fixed"))
         assertEquals("TB1", body["product"]?.jsonPrimitive?.content)
         assertEquals("exact", body["match"]?.jsonPrimitive?.content)
         assertEquals(listOf("A", "B"), body["skus"]?.jsonArray?.map { it.jsonPrimitive.content })

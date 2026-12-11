@@ -40,13 +40,17 @@ import com.google.samples.apps.nowinandroid.fscm.data.operatingDailyScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
@@ -60,6 +64,7 @@ data class PurchaseInsightState(
     val expandedGroup: String = "",
     val groupData: InsightPage? = null,
     val groupLoading: Boolean = false,
+    val groupError: Boolean = false,
 
     val scope: String = "",
     val allowed: Boolean = false,
@@ -77,6 +82,8 @@ data class PurchaseInsightState(
     val data: InsightPage? = null,
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
+    val appendFailed: Boolean = false,
+    val resultPending: Boolean = false,
     val error: String? = null,
     val preferenceError: String? = null,
     val detail: InsightRow? = null,
@@ -104,6 +111,7 @@ class PurchaseInsightViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(PurchaseInsightState())
     val state = mutableState.asStateFlow()
     private var request: Job? = null
+    private var groupRequest: Job? = null
     private var search: Job? = null
     private var catalogRequest: Job? = null
     private var detailRequest: Job? = null
@@ -135,13 +143,14 @@ class PurchaseInsightViewModel @Inject constructor(
         }
         if (!state.value.initialized || System.nanoTime() - catalogLoadedAt >= 300_000_000_000L) {
             loadCatalog()
-        } else if (state.value.data == null && state.value.detail == null) {
+        } else if ((state.value.data == null || state.value.resultPending) && state.value.detail == null) {
             load(false)
         }
     }
 
     fun stop() {
         active = false
+        closeGroup()
         closeDemandSettings()
         generation++
         detailGeneration++
@@ -217,7 +226,8 @@ class PurchaseInsightViewModel @Inject constructor(
         generation++
         request?.cancel()
         closeDetail()
-        mutableState.update { it.copy(loadingMore = false, appliedProduct = it.product.trim()) }
+        closeGroup()
+        mutableState.update { it.copy(loadingMore = false, resultPending = false, appliedProduct = it.product.trim()) }
         loadCatalog(force = true)
     }
 
@@ -226,7 +236,8 @@ class PurchaseInsightViewModel @Inject constructor(
         search?.cancel()
         request?.cancel()
         generation++
-        mutableState.update { it.copy(product = value, data = null, error = null, loading = true, loadingMore = false) }
+        closeGroup()
+        mutableState.update { it.copy(resultPending = false, product = value, data = null, error = null, loading = true, loadingMore = false) }
         search = viewModelScope.launch {
             if (!immediate) delay(400)
             mutableState.update { it.copy(appliedProduct = it.product.trim(), listRevision = it.listRevision + 1) }
@@ -327,34 +338,52 @@ class PurchaseInsightViewModel @Inject constructor(
         }
     }
     fun ranking(dimension: String = state.value.filter.dimension, top: Int = state.value.filter.topLimit) {
-        mutableState.update { it.copy(filter = it.filter.copy(dimension = dimension, topLimit = top), expandedGroup = "", groupData = null) }
+        mutableState.update { it.copy(filter = it.filter.copy(dimension = dimension, topLimit = top), data = null) }
         load(false)
     }
 
-    fun expandGroup(row: InsightRow, more: Boolean = false) {
+    private fun closeGroup() {
+        groupRequest?.cancel()
+        mutableState.update { it.copy(expandedGroup = "", groupData = null, groupLoading = false, groupError = false) }
+    }
+
+    fun expandGroup(row: InsightRow) {
+        if (state.value.expandedGroup == row.groupKey) closeGroup() else loadGroup(row)
+    }
+
+    fun loadGroup(row: InsightRow, more: Boolean = false) {
         val current = state.value
-        if (!more && current.expandedGroup == row.groupKey) {
-            mutableState.update { it.copy(expandedGroup = "", groupData = null) }
-            return
-        }
         val snapshot = current.data ?: return
         val group = row.groupKey
-        val page = if (more) (current.groupData?.page ?: 0) + 1 else 1
-        mutableState.update { it.copy(expandedGroup = group, groupLoading = true, groupData = if (more) it.groupData else null) }
-        viewModelScope.launch {
+        groupRequest?.cancel()
+        val previous = if (more) current.groupData else null
+        val page = (previous?.page ?: 0) + 1
+        mutableState.update { it.copy(expandedGroup = group, groupLoading = true, groupError = false, groupData = previous) }
+        groupRequest = viewModelScope.launch {
             try {
-                val result = source.query(current.filter.query(current.appliedProduct, page, current.sort, false, snapshot.snapshotId, snapshot.analysisSnapshotId, group))
-                if (state.value.expandedGroup == group && state.value.data?.analysisSnapshotId == snapshot.analysisSnapshotId) {
-                    mutableState.update { it.copy(groupLoading = false, groupData = result.copy(items = if (more) current.groupData.orEmptyItems() + result.items else result.items)) }
+                val result = source.query(current.filter.query(current.appliedProduct, page, current.sort, false, snapshot, group))
+                currentCoroutineContext().ensureActive()
+                mutableState.update {
+                    it.copy(groupLoading = false, groupData = result.copy(items = previous?.items.orEmpty() + result.items))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                if (state.value.expandedGroup == group) mutableState.update { it.copy(groupLoading = false, error = "SKU details unavailable") }
+                currentCoroutineContext().ensureActive()
+                if (e is FscmApiException && e.statusCode == 409) {
+                    reloadExpiredSnapshot()
+                } else {
+                    mutableState.update { it.copy(groupLoading = false, groupError = true) }
+                }
             }
         }
     }
 
-    private fun InsightPage?.orEmptyItems(): List<InsightRow> = this?.items.orEmpty()
+    private fun reloadExpiredSnapshot() {
+        closeDetail()
+        mutableState.update { it.copy(data = null, listRevision = it.listRevision + 1) }
+        load(false)
+    }
 
     fun sort(key: String, ascending: Boolean) {
         if (key !in insightSorts) return
@@ -367,9 +396,15 @@ class PurchaseInsightViewModel @Inject constructor(
         val current = state.value
         val snapshot = current.data ?: error("Snapshot unavailable")
         val group = if (row.groupKey.isBlank() && current.filter.dimension == "product") current.expandedGroup else null
-        val body = current.filter.query(current.appliedProduct, 1, current.sort, current.ascending, snapshot.snapshotId, snapshot.analysisSnapshotId, group)
+        val body = current.filter.query(current.appliedProduct, 1, current.sort, current.ascending, snapshot, group)
         val detail = kotlinx.serialization.json.JsonObject(body + ("forecast_row_key" to kotlinx.serialization.json.JsonPrimitive(row.key)))
-        return source.query(detail).items.firstOrNull() ?: error("Snapshot row unavailable")
+        try {
+            return source.query(detail).items.firstOrNull() ?: error("Snapshot row unavailable")
+        } catch (e: FscmApiException) {
+            currentCoroutineContext().ensureActive()
+            if (e.statusCode == 409 && active && state.value.data === snapshot) reloadExpiredSnapshot()
+            throw e
+        }
     }
     fun retry() {
         if (!state.value.initialized) loadCatalog(force = true) else load(false)
@@ -381,40 +416,64 @@ class PurchaseInsightViewModel @Inject constructor(
         if (append && (current.loading || current.loadingMore || current.data == null || current.data.items.size >= current.data.total)) return
         val own = ++generation
         request?.cancel()
+        if (!append) closeGroup()
         if (current.filter.warehouses.isNullOrEmpty()) {
-            mutableState.update { it.copy(data = null, loading = false, loadingMore = false, error = null) }
+            mutableState.update { it.copy(data = null, loading = false, loadingMore = false, resultPending = false, appendFailed = false, error = null) }
             return
         }
         val page = if (append) (current.data?.page ?: 0) + 1 else 1
-        mutableState.update { it.copy(loading = !append, loadingMore = append, error = null) }
+        mutableState.update { it.copy(loading = !append, loadingMore = append, resultPending = false, appendFailed = false, error = null) }
         request = viewModelScope.launch {
             try {
-                val result = source.query(current.filter.query(current.appliedProduct, page, current.sort, current.ascending, if (append) current.data?.snapshotId else null, if (append) current.data?.analysisSnapshotId else null))
+                val body = current.filter.query(current.appliedProduct, page, current.sort, current.ascending, if (append) current.data else null)
+                val result = if (append) source.query(body) else firstPage(body)
                 if (own != generation) return@launch
-                if (append && result.snapshotId != current.data?.snapshotId) {
-                    mutableState.update { it.copy(data = null, loadingMore = false, error = "数据版本已更新，正在重新加载") }
-                    load(false)
+                if (append && (result.snapshotId != current.data?.snapshotId || result.analysisSnapshotId != current.data.analysisSnapshotId || result.queryToken != current.data.queryToken)) {
+                    reloadExpiredSnapshot()
                     return@launch
                 }
                 check(!append || result.items.isNotEmpty() || current.data!!.items.size >= result.total) { "分页数据不完整，请重试" }
                 val items = if (append) (current.data!!.items + result.items).distinctBy { it.key } else result.items
                 check(!append || (result.page == page && (items.size > current.data!!.items.size || items.size >= result.total))) { "分页数据未前进，请重新查询" }
-                mutableState.update { it.copy(data = result.copy(items = items), loading = false, loadingMore = false, expandedGroup = "", groupData = null) }
+                mutableState.update { it.copy(data = result.copy(items = items), loading = false, loadingMore = false, resultPending = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (own != generation) return@launch
                 if (e is FscmApiException && e.statusCode == 409 && append) {
-                    mutableState.update { it.copy(data = null, loadingMore = false) }
-                    load(false)
+                    reloadExpiredSnapshot()
                 } else {
                     mutableState.update {
                         val denied = e is SessionExpiredException || e is FscmApiException && e.statusCode in listOf(401, 403)
-                        it.copy(loading = false, loadingMore = false, initialized = if (denied) false else it.initialized, warehouses = if (denied) emptyList() else it.warehouses, data = if (denied) null else it.data, error = message(e))
+                        it.copy(loading = false, loadingMore = false, appendFailed = append && !denied, resultPending = it.resultPending && e is ResultPreparationTimeout, initialized = if (denied) false else it.initialized, warehouses = if (denied) emptyList() else it.warehouses, data = if (denied) null else it.data, error = message(e))
                     }
                 }
             }
         }
+    }
+
+    private class ResultPreparationTimeout : Exception()
+
+    private suspend fun firstPage(body: JsonObject): InsightPage {
+        var page = source.query(body)
+        if (!page.isPreparing()) return page
+        currentCoroutineContext().ensureActive()
+        mutableState.update { it.copy(resultPending = true) }
+        return withTimeoutOrNull(120_000L) {
+            var interval = 1_000L
+            while (page.isPreparing()) {
+                delay(interval)
+                page = source.query(body)
+                interval = (interval * 2).coerceAtMost(8_000L)
+            }
+            page
+        } ?: throw ResultPreparationTimeout()
+    }
+
+    private fun InsightPage.isPreparing(): Boolean {
+        if (items.isNotEmpty()) return false
+        check(job?.status != "failed" && job?.status != "blocked_auth") { "结果暂不可用，请重试" }
+        return freshness == "loading"
     }
 
     fun closeDetail() {
@@ -426,7 +485,7 @@ class PurchaseInsightViewModel @Inject constructor(
     }
     fun openDetail(row: InsightRow) {
         val current = state.value
-        val snapshot = current.data?.snapshotId?.takeIf { it.isNotBlank() } ?: return
+        if (current.data?.snapshotId.isNullOrBlank()) return
         val own = ++detailGeneration
         request?.cancel()
         generation++
@@ -436,7 +495,7 @@ class PurchaseInsightViewModel @Inject constructor(
         mutableState.update {
             it.copy(
                 detail = row, detailLoading = true, detailError = null, history = null, historyScopes = emptyList(),
-                historyWarehouse = null, historyError = null, historyLoading = false, historyDays = 30, historySource = "", loading = false, loadingMore = false,
+                historyWarehouse = null, historyError = null, historyLoading = false, historyDays = 30, historySource = "", loading = false, loadingMore = false, resultPending = false,
             )
         }
         detailRequest = viewModelScope.launch {
@@ -448,12 +507,6 @@ class PurchaseInsightViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 if (own != detailGeneration) return@launch
-                if (e is FscmApiException && e.statusCode == 409) {
-                    closeDetail()
-                    mutableState.update { it.copy(data = null, error = "快照已过期，正在重新加载") }
-                    load(false)
-                    return@launch
-                }
                 mutableState.update { it.copy(detailLoading = false, detailError = message(e)) }
                 if (e is FscmApiException && e.statusCode in listOf(401, 403)) {
                     closeDetail()

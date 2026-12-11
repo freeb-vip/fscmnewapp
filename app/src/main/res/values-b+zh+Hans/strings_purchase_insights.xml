@@ -48,6 +48,7 @@
     <string name="pi_loading">加载中…</string>
     <string name="pi_totals">全部匹配结果总计</string>
     <string name="pi_load_error">加载失败，请重试</string>
+    <string name="pi_waiting_for_results">正在准备查询结果…</string>
     <string name="pi_preparing">数据准备中，可下拉重试</string>
     <string name="pi_select_warehouses">请选择仓库后查看数据</string>
     <string name="pi_empty">暂无匹配的产品或 SKU</string>

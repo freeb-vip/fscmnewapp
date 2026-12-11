@@ -336,6 +336,7 @@ interface LocalReceivingDao {
 
 @Database(
     entities = [
+        PdaScan::class,
         CrossOrderScanEntity::class,
         CrossOrderCatalogBox::class,
         AutoReceiptIntentEntity::class,
@@ -367,10 +368,11 @@ interface LocalReceivingDao {
         LocalSkuCodeAlias::class,
         ReferenceCacheMeta::class,
     ],
-    version = 23,
+    version = 24,
     exportSchema = false,
 )
 abstract class FscmDatabase : RoomDatabase() {
+    abstract fun pdaScans(): PdaScanDao
     abstract fun autoReceiptDao(): AutoReceiptDao
     abstract fun crossOrderCatalogDao(): CrossOrderCatalogDao
     abstract fun crossOrderScanDao(): CrossOrderScanDao
@@ -435,6 +437,7 @@ object FscmDatabaseModule {
                     MIGRATION_20_21,
                     MIGRATION_21_22,
                     MIGRATION_22_23,
+                    PDA_MIGRATION_23_24,
                 )
                 .build()
         } finally {

@@ -142,7 +142,7 @@ internal fun PurchaseInsightScreen(session: SessionState, onBack: () -> Unit, vi
 @Composable
 internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseInsightViewModel, onBack: () -> Unit) {
     var sheet by rememberSaveable(state.scope) { mutableStateOf("") }
-    var forecastRow by remember(state.scope, state.filter.warehouses) { mutableStateOf<InsightRow?>(null) }
+    var forecastRow by remember(state.scope, state.listRevision, state.data?.snapshotId, state.data?.analysisSnapshotId, state.data?.queryToken) { mutableStateOf<InsightRow?>(null) }
     val listState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val currentState by rememberUpdatedState(state)
@@ -202,7 +202,11 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
                                 if (state.data?.totals != null) TextButton(onClick = { sheet = "totals" }, modifier = Modifier.testTag("insight-totals")) { Text(stringResource(R.string.pi_totals)) }
                             }
                         }
-                        state.error?.let { item { InsightError(stringResource(R.string.pi_load_error), if (state.data == null || state.data.items.size >= state.data.total) vm::retry else vm::more) } }
+                        if (state.error != null) {
+                            item { InsightError(stringResource(if (state.resultPending) R.string.pi_preparing else R.string.pi_load_error), if (state.appendFailed) vm::more else vm::retry) }
+                        } else if (state.resultPending) {
+                            item { Text(stringResource(R.string.pi_waiting_for_results), Modifier.padding(24.dp)) }
+                        }
                         if (!state.loading && state.data?.items.isNullOrEmpty() && state.error == null) {
                             item {
                                 Text(
@@ -260,8 +264,10 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
                                                 InsightMetricGrid(child, state.metrics)
                                             }
                                         }
-                                        state.groupData?.let { group ->
-                                            if (group.items.size < group.total) TextButton(onClick = { vm.expandGroup(row, true) }, enabled = !state.groupLoading) { Text(stringResource(R.string.pi_rank_more)) }
+                                        if (state.groupError) {
+                                            InsightError(stringResource(R.string.pi_load_error)) { vm.loadGroup(row, more = state.groupData != null) }
+                                        } else if (state.groupData?.let { it.items.size < it.total } == true) {
+                                            TextButton(onClick = { vm.loadGroup(row, more = true) }, enabled = !state.groupLoading) { Text(stringResource(R.string.pi_rank_more)) }
                                         }
                                     }
                                 }

@@ -1,0 +1,17 @@
+<resources>
+    <string name="pda_inspection">Scan inspection</string>
+    <string name="pda_packing">Packing verification</string>
+    <string name="pda_scan_hint">Scan an order or tracking number</string>
+    <string name="pda_ready">Scan · Tap for camera</string>
+    <string name="pda_today">Distinct numbers scanned today</string>
+    <string name="pda_camera_permission">Allow camera access to scan</string>
+    <string name="pda_unrecognized">Unrecognized. Scan again.</string>
+    <string name="pda_save_failed">Could not save. Scan again.</string>
+    <string name="pda_pending">Checking</string>
+    <string name="pda_valid">Valid</string>
+    <string name="pda_duplicate">Duplicate</string>
+    <string name="pda_review">Needs review</string>
+    <string name="pda_invalid">Invalid</string>
+    <string name="pda_queued">Awaiting upload</string>
+    <string name="pda_repeat_state">Already scanned here · %1$s</string>
+</resources>

@@ -124,6 +124,7 @@ data class InsightRow(
 
 @Serializable
 data class InsightPage(
+    @SerialName("query_token") val queryToken: String? = null,
     @SerialName("analysis_snapshot_id") val analysisSnapshotId: String = "",
     @SerialName("snapshot_generated_at") val generatedAt: String? = null,
     @SerialName("daily_sales_expired") val dailySalesExpired: Boolean = false,
@@ -182,7 +183,7 @@ data class InsightFilter(
     val anomalies: Boolean = false,
 ) {
     fun count(totalWarehouses: Int): Int = listOf(warehouses?.size != totalWarehouses, sku.isNotBlank(), batch.isNotBlank(), status.isNotBlank(), hasSales, producing, anomalies).count { it }
-    fun query(product: String, page: Int, sort: String, ascending: Boolean, snapshot: String?, analysisSnapshot: String? = null, groupKey: String? = null): JsonObject = buildJsonObject {
+    fun query(product: String, page: Int, sort: String, ascending: Boolean, snapshot: InsightPage? = null, groupKey: String? = null): JsonObject = buildJsonObject {
         put("compact", true)
         put("binding_id", warehouses?.firstOrNull() ?: 0)
         put("binding_ids", JsonArray(warehouses.orEmpty().map(::JsonPrimitive)))
@@ -190,7 +191,8 @@ data class InsightFilter(
         put("dimension", dimension)
         put("sales_period", if (sort.startsWith("sales")) sort.removePrefix("sales") else "30")
         if (topLimit > 0) put("top_limit", topLimit)
-        if (!analysisSnapshot.isNullOrBlank()) put("analysis_snapshot_id", analysisSnapshot)
+        snapshot?.queryToken?.takeIf { it.isNotBlank() }?.let { put("query_token", it) }
+        snapshot?.analysisSnapshotId?.takeIf { it.isNotBlank() }?.let { put("analysis_snapshot_id", it) }
         if (!groupKey.isNullOrBlank()) put("group_key", groupKey)
         put("sku", sku.trim())
         put("match", if (exact) "exact" else "contains")
@@ -204,7 +206,7 @@ data class InsightFilter(
         put("page_size", 20)
         put("sort", sort)
         put("order", if (ascending) "asc" else "desc")
-        if (!snapshot.isNullOrBlank()) put("snapshot_id", snapshot)
+        snapshot?.snapshotId?.takeIf { it.isNotBlank() }?.let { put("snapshot_id", it) }
     }
 }
 

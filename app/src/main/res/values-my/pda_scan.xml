@@ -1,0 +1,17 @@
+<resources>
+    <string name="pda_inspection">စကင်ဖတ်၍ ကုန်စစ်ရန်</string>
+    <string name="pda_packing">ထုပ်ပိုးမှု စစ်ဆေးရန်</string>
+    <string name="pda_scan_hint">အော်ဒါ သို့မဟုတ် ပို့ဆောင်မှုနံပါတ်ကို စကင်ဖတ်ပါ</string>
+    <string name="pda_ready">အသင့်ဖြစ်ပြီ · ကင်မရာဖွင့်ရန် နှိပ်ပါ</string>
+    <string name="pda_today">ယနေ့ စကင်ဖတ်ပြီး နံပါတ်အရေအတွက်</string>
+    <string name="pda_camera_permission">ကင်မရာသုံးခွင့် ပေးပါ</string>
+    <string name="pda_unrecognized">မသိသောကုဒ်၊ ပြန်ဖတ်ပါ</string>
+    <string name="pda_save_failed">မသိမ်းနိုင်ပါ၊ ပြန်ဖတ်ပါ</string>
+    <string name="pda_pending">စစ်ဆေးဆဲ</string>
+    <string name="pda_valid">မှန်ကန်</string>
+    <string name="pda_duplicate">ထပ်နေသည်</string>
+    <string name="pda_review">ပြန်စစ်ရန်</string>
+    <string name="pda_invalid">မမှန်ကန်</string>
+    <string name="pda_queued">တင်ရန်စောင့်ဆိုင်းဆဲ</string>
+    <string name="pda_repeat_state">ဤစက်တွင် ဖတ်ပြီး · %1$s</string>
+</resources>

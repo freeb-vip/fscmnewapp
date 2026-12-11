@@ -1,0 +1,17 @@
+<resources>
+    <string name="pda_inspection">扫码验货</string>
+    <string name="pda_packing">打包验证</string>
+    <string name="pda_scan_hint">扫描订单号或运单号</string>
+    <string name="pda_ready">等待扫码 · 点此开启相机</string>
+    <string name="pda_today">今日已扫单号</string>
+    <string name="pda_camera_permission">请允许使用相机扫码</string>
+    <string name="pda_unrecognized">未识别，请重新扫描</string>
+    <string name="pda_save_failed">未保存，请重扫</string>
+    <string name="pda_pending">待校验</string>
+    <string name="pda_valid">有效</string>
+    <string name="pda_duplicate">重复</string>
+    <string name="pda_review">待复核</string>
+    <string name="pda_invalid">无效</string>
+    <string name="pda_queued">待上传</string>
+    <string name="pda_repeat_state">本机已扫 · %1$s</string>
+</resources>

@@ -37,6 +37,7 @@ data class UserProfile(
 
 @Serializable
 data class NamespaceProfile(
+    val timezone: String = "Asia/Bangkok",
     val id: Long = 0,
     val code: String = "",
     val name: String = "",

@@ -53,10 +53,11 @@ class InboundCollectionMigrationTest {
             dao.insertSnapshot(LocalInboundSnapshotEntity(7, 9, 11, 1, "BOX-1", "1", "1", "normal", "pending", "", eligible = true, snapshotAt = 100))
             val before = dao.itemsForSession(7, 9, 11)
             removeCollectionMetadataColumns(old.openHelper.writableDatabase)
+            old.openHelper.writableDatabase.execSQL("DROP TABLE pda_scans")
             old.openHelper.writableDatabase.version = 17
             old.close()
             val migrated = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries()
-                .addMigrations(FscmDatabaseModule.MIGRATION_17_18, FscmDatabaseModule.MIGRATION_18_19, FscmDatabaseModule.MIGRATION_19_20, FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23).build()
+                .addMigrations(FscmDatabaseModule.MIGRATION_17_18, FscmDatabaseModule.MIGRATION_18_19, FscmDatabaseModule.MIGRATION_19_20, FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23, PDA_MIGRATION_23_24).build()
             try {
                 assertEquals(before, migrated.localInboundDao().itemsForSession(7, 9, 11))
                 val snapshot = migrated.localInboundDao().snapshots(7, 9, 11).single()
