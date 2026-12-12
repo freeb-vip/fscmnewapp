@@ -16,6 +16,7 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.fscm.data.FscmApiException
 import com.google.samples.apps.nowinandroid.fscm.data.InsightCatalog
 import com.google.samples.apps.nowinandroid.fscm.data.InsightCatalogCache
@@ -23,6 +24,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.InsightFilter
 import com.google.samples.apps.nowinandroid.fscm.data.InsightHistory
 import com.google.samples.apps.nowinandroid.fscm.data.InsightHistoryRecord
 import com.google.samples.apps.nowinandroid.fscm.data.InsightHistoryScope
+import com.google.samples.apps.nowinandroid.fscm.data.InsightJob
 import com.google.samples.apps.nowinandroid.fscm.data.InsightPage
 import com.google.samples.apps.nowinandroid.fscm.data.InsightPreferences
 import com.google.samples.apps.nowinandroid.fscm.data.InsightRow
@@ -72,9 +74,9 @@ class PurchaseInsightTest {
         currentNamespace = NamespaceProfile(id = namespace),
         permissions = permissions,
     )
-    private class Store : PurchaseInsightPreferences {
+    private class Store(private val initial: InsightPreferences = InsightPreferences()) : PurchaseInsightPreferences {
         val values = mutableMapOf<String, InsightPreferences>()
-        override suspend fun read(scope: String) = values[scope] ?: InsightPreferences()
+        override suspend fun read(scope: String) = values[scope] ?: initial
         override suspend fun save(scope: String, value: InsightPreferences) {
             values[scope] = value
         }
@@ -112,6 +114,8 @@ class PurchaseInsightTest {
         override suspend fun history(scope: Long, sku: String, dates: List<String>) = historyResponse(scope, sku, dates)
     }
 
+    private fun productStore() = Store(InsightPreferences(filter = InsightFilter(dimension = "product")))
+
     @Test
     fun forecastLoadsOnlyOnDemandUsingTheFixedListSnapshot() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -119,7 +123,7 @@ class PurchaseInsightTest {
             val source = Source()
             val row = InsightRow(key = "product:9", groupKey = "product:9", sku = "B1")
             source.response = { InsightPage(snapshotId = "inventory-fixed", analysisSnapshotId = "analysis-fixed", items = listOf(row), total = 1) }
-            val vm = PurchaseInsightViewModel(source, Store())
+            val vm = PurchaseInsightViewModel(source, productStore())
             vm.enter(session())
             runCurrent()
             assertEquals(1, source.queries.size)
@@ -164,7 +168,7 @@ class PurchaseInsightTest {
                     else -> page.copy(page = number, items = listOf(if (number == 1) group else InsightRow(key = "other")), total = 2)
                 }
             }
-            val vm = PurchaseInsightViewModel(source, Store())
+            val vm = PurchaseInsightViewModel(source, productStore())
             vm.enter(session())
             runCurrent()
             vm.more()
@@ -205,7 +209,7 @@ class PurchaseInsightTest {
                 issues++
                 InsightPage(snapshotId = "fixed", queryToken = "token-$issues", items = listOf(group), total = 1)
             }
-            val vm = PurchaseInsightViewModel(source, Store())
+            val vm = PurchaseInsightViewModel(source, productStore())
             vm.enter(session())
             runCurrent()
             vm.expandGroup(group)
@@ -220,6 +224,85 @@ class PurchaseInsightTest {
             assertNull(vm.state.value.detail)
             assertEquals("token-4", vm.state.value.data?.queryToken)
             assertEquals(7, source.queries.size)
+            vm.stop()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun defaultSkuThenColdProductQueryUsesTheSameWarehousesUntilReady() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            source.response = { body ->
+                when {
+                    body["dimension"]?.jsonPrimitive?.content == "sku" -> InsightPage(snapshotId = "fixed", items = listOf(InsightRow(key = "sku:1")), total = 1)
+                    source.queries.size == 2 -> InsightPage(freshness = "loading")
+                    else -> InsightPage(snapshotId = "fixed", items = listOf(InsightRow(key = "product:1", groupKey = "product:1")), total = 1)
+                }
+            }
+            val vm = PurchaseInsightViewModel(source, Store())
+            vm.enter(session())
+            runCurrent()
+            val initial = source.queries.single()
+            assertEquals("sku", initial.getValue("dimension").jsonPrimitive.content)
+            assertEquals("sales30", initial.getValue("sort").jsonPrimitive.content)
+            assertEquals("desc", initial.getValue("order").jsonPrimitive.content)
+            assertEquals("sku:1", vm.state.value.data?.items?.single()?.key)
+            vm.ranking(dimension = "product")
+            runCurrent()
+            assertTrue(vm.state.value.resultPending)
+            assertNull(vm.state.value.data)
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertEquals(3, source.queries.size)
+            assertEquals(initial["binding_ids"], source.queries.last()["binding_ids"])
+            assertEquals(source.queries[1], source.queries.last())
+            assertEquals("product:1", vm.state.value.data?.items?.single()?.key)
+            assertFalse(vm.state.value.resultPending)
+            vm.stop()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedSourcesStopWaitingAndDeniedRefreshClearsRowsBeforeRetry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            val vm = PurchaseInsightViewModel(source, Store())
+            vm.enter(session())
+            runCurrent()
+            val previous = vm.state.value.data
+            for (failure in listOf(
+                InsightPage(freshness = "loading", job = InsightJob(status = "failed")),
+                InsightPage(freshness = "loading", job = InsightJob(status = "blocked_auth")),
+                InsightPage(freshness = "unavailable"),
+            )) {
+                source.response = { failure }
+                vm.refresh()
+                runCurrent()
+                val calls = source.queries.size
+                advanceTimeBy(121_000)
+                assertEquals(calls, source.queries.size)
+                assertEquals(R.string.pi_sync_failed, vm.state.value.error?.id)
+                assertFalse(vm.state.value.resultPending)
+                assertEquals(previous, vm.state.value.data)
+            }
+            source.response = { throw FscmApiException("denied", 403) }
+            vm.retry()
+            runCurrent()
+            assertEquals(R.string.pi_access_denied, vm.state.value.error?.id)
+            assertNull(vm.state.value.data)
+            assertTrue(vm.state.value.warehouses.isEmpty())
+            val calls = source.catalogCalls
+            source.response = { InsightPage(snapshotId = "restored") }
+            vm.retry()
+            runCurrent()
+            assertEquals(calls + 1, source.catalogCalls)
+            assertEquals("restored", vm.state.value.data?.snapshotId)
             vm.stop()
         } finally {
             Dispatchers.resetMain()
@@ -277,7 +360,7 @@ class PurchaseInsightTest {
             assertEquals(previous, vm.state.value.data)
             assertFalse(vm.state.value.loading)
             assertTrue(vm.state.value.resultPending)
-            assertNotNull(vm.state.value.error)
+            assertEquals(R.string.pi_result_timeout, vm.state.value.error?.id)
             val calls = source.queries.size
             advanceTimeBy(60_000L)
             assertEquals(calls, source.queries.size)
@@ -419,8 +502,9 @@ class PurchaseInsightTest {
             runCurrent()
             assertNotNull(vm.state.value.data)
             assertNotNull(vm.state.value.error)
+            assertEquals(R.string.pi_catalog_error, vm.state.value.error?.id)
             source.catalogResult = { throw FscmApiException("forbidden", 403) }
-            vm.refresh()
+            vm.retry()
             runCurrent()
             assertNull(vm.state.value.data)
             vm.stop()

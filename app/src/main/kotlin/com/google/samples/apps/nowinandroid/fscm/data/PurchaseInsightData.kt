@@ -169,7 +169,7 @@ fun canAccessPurchaseInsights(session: SessionState): Boolean = session.sessionM
 
 @Serializable
 data class InsightFilter(
-    val dimension: String = "product",
+    val dimension: String = "sku",
     val topLimit: Int = 0,
 
     val warehouses: List<Long>? = null,

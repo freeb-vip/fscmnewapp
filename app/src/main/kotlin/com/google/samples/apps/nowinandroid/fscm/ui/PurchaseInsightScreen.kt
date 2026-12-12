@@ -168,7 +168,7 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
         },
     ) { padding ->
         if (!state.allowed) {
-            Text("暂无采购洞察权限，或当前处于离线模式", Modifier.padding(padding).padding(16.dp))
+            Text(stringResource(R.string.pi_access_denied), Modifier.padding(padding).padding(16.dp))
         } else if (state.detail != null) {
             PurchaseInsightDetail(state, vm, Modifier.padding(padding))
         } else {
@@ -188,9 +188,9 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(selected = state.filter.count(state.warehouses.size) > 0, onClick = { sheet = "filter" }, enabled = state.initialized, modifier = Modifier.testTag("insight-filter"), label = { Text(stringResource(R.string.pi_filters, state.filter.count(state.warehouses.size))) })
                     FilterChip(selected = false, onClick = { sheet = "metrics" }, modifier = Modifier.testTag("insight-metrics"), label = { Text(stringResource(R.string.pi_metrics, state.metrics.size)) })
-                    FilterChip(selected = true, onClick = { vm.ranking(dimension = if (state.filter.dimension == "product") "sku" else "product") }, label = { Text(if (state.filter.dimension == "product") stringResource(R.string.pi_rank_products) else "SKU") })
+                    FilterChip(selected = true, enabled = state.initialized, onClick = { vm.ranking(dimension = if (state.filter.dimension == "product") "sku" else "product") }, label = { Text(if (state.filter.dimension == "product") stringResource(R.string.pi_rank_products) else "SKU") })
                     listOf(0, 30, 50).forEach { limit ->
-                        FilterChip(selected = state.filter.topLimit == limit, onClick = { vm.ranking(top = limit) }, label = { Text(if (limit == 0) stringResource(R.string.pi_rank_all) else "TOP$limit") })
+                        FilterChip(selected = state.filter.topLimit == limit, enabled = state.initialized, onClick = { vm.ranking(top = limit) }, label = { Text(if (limit == 0) stringResource(R.string.pi_rank_all) else "TOP$limit") })
                     }
                     FilterChip(selected = false, onClick = { sheet = "sort" }, label = { Text("${insightMetricLabel(state.sort, insightSorts[state.sort].orEmpty())} ${if (state.ascending) "↑" else "↓"}") })
                 }
@@ -198,12 +198,18 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("insight-list"), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if (state.data == null && state.loading) stringResource(R.string.pi_loading) else stringResource(R.string.pi_rank_items, state.data?.total ?: 0), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+                                if (state.data != null || state.loading && !state.resultPending) {
+                                    Text(
+                                        if (state.data != null) stringResource(R.string.pi_rank_items, state.data.total) else stringResource(R.string.pi_loading),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = FscmInkSoft,
+                                    )
+                                }
                                 if (state.data?.totals != null) TextButton(onClick = { sheet = "totals" }, modifier = Modifier.testTag("insight-totals")) { Text(stringResource(R.string.pi_totals)) }
                             }
                         }
                         if (state.error != null) {
-                            item { InsightError(stringResource(if (state.resultPending) R.string.pi_preparing else R.string.pi_load_error), if (state.appendFailed) vm::more else vm::retry) }
+                            item { InsightError(state.error.resolve(), if (state.appendFailed) vm::more else vm::retry) }
                         } else if (state.resultPending) {
                             item { Text(stringResource(R.string.pi_waiting_for_results), Modifier.padding(24.dp)) }
                         }
@@ -212,7 +218,7 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
                                 Text(
                                     stringResource(
                                         when {
-                                            state.catalogPending || state.data?.freshness == "loading" -> R.string.pi_preparing
+                                            state.catalogPending && state.data == null -> R.string.pi_preparing
                                             state.filter.warehouses.isNullOrEmpty() -> R.string.pi_select_warehouses
                                             else -> R.string.pi_empty
                                         },
@@ -298,7 +304,7 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
             state.data?.generatedAt?.let { Text(stringResource(R.string.pi_snapshot_at, it), style = MaterialTheme.typography.bodySmall) }
             state.data?.orderCalculatedAt?.let { Text(stringResource(R.string.pi_orders_at, it), style = MaterialTheme.typography.bodySmall) }
             if (state.data?.dailySalesExpired == true) Text(stringResource(R.string.pi_daily_expired), style = MaterialTheme.typography.bodySmall)
-            if (state.catalogPending || state.data?.freshness == "loading") Text(stringResource(R.string.pi_preparing))
+            if (state.catalogPending) Text(stringResource(R.string.pi_preparing))
             val notices = state.catalogWarnings.size + state.data?.warnings.orEmpty().size + if (state.preferenceError != null) 1 else 0
             if (notices > 0) Text(stringResource(R.string.pi_data_notices, notices))
             if (state.canConfigure && state.filter.warehouses?.size == 1) {

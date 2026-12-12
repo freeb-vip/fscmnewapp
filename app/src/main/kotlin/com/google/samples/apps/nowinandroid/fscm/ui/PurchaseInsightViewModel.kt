@@ -18,6 +18,7 @@ package com.google.samples.apps.nowinandroid.fscm.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.fscm.data.FscmApiException
 import com.google.samples.apps.nowinandroid.fscm.data.InsightDemandSettings
 import com.google.samples.apps.nowinandroid.fscm.data.InsightFilter
@@ -84,7 +85,7 @@ data class PurchaseInsightState(
     val loadingMore: Boolean = false,
     val appendFailed: Boolean = false,
     val resultPending: Boolean = false,
-    val error: String? = null,
+    val error: UiText.Resource? = null,
     val preferenceError: String? = null,
     val detail: InsightRow? = null,
     val detailLoading: Boolean = false,
@@ -168,15 +169,15 @@ class PurchaseInsightViewModel @Inject constructor(
         if (!state.value.allowed || !active) return
         val own = ++catalogGeneration
         catalogRequest?.cancel()
-        mutableState.update { it.copy(loading = true, error = null) }
+        mutableState.update { it.copy(loading = true, appendFailed = false, resultPending = false, error = null) }
         catalogRequest = viewModelScope.launch {
             try {
                 val current = state.value
                 val saved = if (current.initialized) InsightPreferences(current.metrics, current.filter.copy(warehouses = if (current.selectAllByDefault) null else current.filter.warehouses)) else preferences.read(current.scope)
                 val catalog = source.catalog(current.scope, force)
                 if (own != catalogGeneration) return@launch
-                if (catalog.options.isEmpty() && catalog.errors.isNotEmpty() && !current.initialized) {
-                    mutableState.update { it.copy(catalogPending = catalog.pending, catalogWarnings = catalog.errors, loading = false, error = "仓库目录暂不可用，请重试") }
+                if (catalog.options.isEmpty() && catalog.errors.isNotEmpty()) {
+                    mutableState.update { it.copy(catalogPending = catalog.pending, catalogWarnings = catalog.errors, loading = false, error = UiText.Resource(R.string.pi_catalog_error)) }
                     return@launch
                 }
                 // While the catalog is still warming, keep the saved selection until it can be validated.
@@ -211,11 +212,8 @@ class PurchaseInsightViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (own == catalogGeneration) {
-                    mutableState.update {
-                        val denied = e is SessionExpiredException || e is FscmApiException && e.statusCode in listOf(401, 403)
-                        it.copy(loading = false, initialized = if (denied) false else it.initialized, warehouses = if (denied) emptyList() else it.warehouses, data = if (denied) null else it.data, detail = if (denied) null else it.detail, history = if (denied) null else it.history, error = message(e))
-                    }
+                if (own == catalogGeneration && !handleAccessFailure(e)) {
+                    mutableState.update { it.copy(loading = false, error = UiText.Resource(R.string.pi_catalog_error)) }
                 }
             }
         }
@@ -338,7 +336,16 @@ class PurchaseInsightViewModel @Inject constructor(
         }
     }
     fun ranking(dimension: String = state.value.filter.dimension, top: Int = state.value.filter.topLimit) {
-        mutableState.update { it.copy(filter = it.filter.copy(dimension = dimension, topLimit = top), data = null) }
+        if (!state.value.initialized) return
+        search?.cancel()
+        mutableState.update {
+            it.copy(
+                filter = it.filter.copy(dimension = dimension, topLimit = top),
+                appliedProduct = it.product.trim(),
+                data = null,
+                listRevision = it.listRevision + 1,
+            )
+        }
         load(false)
     }
 
@@ -370,6 +377,7 @@ class PurchaseInsightViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
+                if (handleAccessFailure(e)) return@launch
                 if (e is FscmApiException && e.statusCode == 409) {
                     reloadExpiredSnapshot()
                 } else {
@@ -400,14 +408,42 @@ class PurchaseInsightViewModel @Inject constructor(
         val detail = kotlinx.serialization.json.JsonObject(body + ("forecast_row_key" to kotlinx.serialization.json.JsonPrimitive(row.key)))
         try {
             return source.query(detail).items.firstOrNull() ?: error("Snapshot row unavailable")
-        } catch (e: FscmApiException) {
+        } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            if (e.statusCode == 409 && active && state.value.data === snapshot) reloadExpiredSnapshot()
+            if (active && state.value.data === snapshot) {
+                if (e is FscmApiException && e.statusCode == 409) reloadExpiredSnapshot() else handleAccessFailure(e)
+            }
             throw e
         }
     }
+
+    private fun handleAccessFailure(e: Exception): Boolean {
+        val reason = when {
+            e is SessionExpiredException || e is FscmApiException && e.statusCode == 401 -> R.string.session_expired
+            e is FscmApiException && e.statusCode == 403 -> R.string.pi_access_denied
+            else -> return false
+        }
+        generation++
+        catalogGeneration++
+        request?.cancel()
+        catalogRequest?.cancel()
+        search?.cancel()
+        closeGroup()
+        closeDetail()
+        closeDemandSettings()
+        mutableState.update {
+            it.copy(
+                initialized = false, warehouses = emptyList(), catalogPending = false, catalogWarnings = emptyList(),
+                data = null, loading = false, loadingMore = false, appendFailed = false, resultPending = false,
+                error = UiText.Resource(reason),
+            )
+        }
+        return true
+    }
+
     fun retry() {
-        if (!state.value.initialized) loadCatalog(force = true) else load(false)
+        val current = state.value
+        if (!current.initialized || current.error?.id == R.string.pi_catalog_error) loadCatalog(force = true) else load(false)
     }
 
     private fun load(append: Boolean) {
@@ -439,13 +475,23 @@ class PurchaseInsightViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (own != generation) return@launch
+                if (own != generation || handleAccessFailure(e)) return@launch
                 if (e is FscmApiException && e.statusCode == 409 && append) {
                     reloadExpiredSnapshot()
                 } else {
+                    val reason = when (e) {
+                        is ResultPreparationTimeout -> R.string.pi_result_timeout
+                        is ResultUnavailable -> R.string.pi_sync_failed
+                        else -> R.string.pi_load_error
+                    }
                     mutableState.update {
-                        val denied = e is SessionExpiredException || e is FscmApiException && e.statusCode in listOf(401, 403)
-                        it.copy(loading = false, loadingMore = false, appendFailed = append && !denied, resultPending = it.resultPending && e is ResultPreparationTimeout, initialized = if (denied) false else it.initialized, warehouses = if (denied) emptyList() else it.warehouses, data = if (denied) null else it.data, error = message(e))
+                        it.copy(
+                            loading = false,
+                            loadingMore = false,
+                            appendFailed = append,
+                            resultPending = e is ResultPreparationTimeout,
+                            error = UiText.Resource(reason),
+                        )
                     }
                 }
             }
@@ -453,6 +499,7 @@ class PurchaseInsightViewModel @Inject constructor(
     }
 
     private class ResultPreparationTimeout : Exception()
+    private class ResultUnavailable : Exception()
 
     private suspend fun firstPage(body: JsonObject): InsightPage {
         var page = source.query(body)
@@ -472,7 +519,7 @@ class PurchaseInsightViewModel @Inject constructor(
 
     private fun InsightPage.isPreparing(): Boolean {
         if (items.isNotEmpty()) return false
-        check(job?.status != "failed" && job?.status != "blocked_auth") { "结果暂不可用，请重试" }
+        if (freshness == "unavailable" || job?.status == "failed" || job?.status == "blocked_auth") throw ResultUnavailable()
         return freshness == "loading"
     }
 
@@ -508,11 +555,6 @@ class PurchaseInsightViewModel @Inject constructor(
             } catch (e: Exception) {
                 if (own != detailGeneration) return@launch
                 mutableState.update { it.copy(detailLoading = false, detailError = message(e)) }
-                if (e is FscmApiException && e.statusCode in listOf(401, 403)) {
-                    closeDetail()
-                    mutableState.update { it.copy(data = null, error = message(e)) }
-                    return@launch
-                }
             }
             try {
                 val scopes = source.scopes().filter { it.bindingId in current.filter.warehouses.orEmpty() }

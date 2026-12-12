@@ -117,6 +117,27 @@ class PurchaseInsightScreenTest {
     )
 
     @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h800dp")
+    fun waitingAndTimeoutNeverLookLikeAnEmptyResult() {
+        val resources = ApplicationProvider.getApplicationContext<Application>().resources
+        val state = mutableStateOf(PurchaseInsightState(allowed = true, initialized = true, resultPending = true, loading = true))
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                FscmTheme { PurchaseInsightContent(state.value, vm, {}) }
+            }
+        }
+        compose.onNodeWithText(resources.getString(R.string.pi_waiting_for_results)).assertIsDisplayed()
+        compose.runOnIdle {
+            state.value = state.value.copy(loading = false, error = UiText.Resource(R.string.pi_result_timeout))
+        }
+        compose.onNodeWithText(resources.getString(R.string.pi_result_timeout)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.pi_retry)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.pi_rank_items, 0)).assertDoesNotExist()
+        compose.onNodeWithText(resources.getString(R.string.pi_empty)).assertDoesNotExist()
+        capture("timeout-320-large")
+    }
+
+    @Test
     fun searchTotalsFilterAndDetailAreUsable() {
         render()
         compose.onNodeWithText("采购洞察").assertIsDisplayed()

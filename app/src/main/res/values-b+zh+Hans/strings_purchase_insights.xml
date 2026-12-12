@@ -49,7 +49,11 @@
     <string name="pi_totals">全部匹配结果总计</string>
     <string name="pi_load_error">加载失败，请重试</string>
     <string name="pi_waiting_for_results">正在准备查询结果…</string>
-    <string name="pi_preparing">数据准备中，可下拉重试</string>
+    <string name="pi_preparing">仓库目录正在准备中，可下拉重试</string>
+    <string name="pi_catalog_error">仓库目录加载失败，请重试</string>
+    <string name="pi_result_timeout">等待查询结果超时，请稍后重试</string>
+    <string name="pi_sync_failed">数据同步失败，请检查数据源连接或联系管理员</string>
+    <string name="pi_access_denied">请确认已联网，并有权查看采购洞察和所选仓库</string>
     <string name="pi_select_warehouses">请选择仓库后查看数据</string>
     <string name="pi_empty">暂无匹配的产品或 SKU</string>
     <string name="pi_rank_collapse">%1$d 个 SKU · 点击收起</string>
