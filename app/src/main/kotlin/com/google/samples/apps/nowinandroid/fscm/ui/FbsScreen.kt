@@ -20,20 +20,25 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -54,7 +60,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 
 private fun stageText(stage: String) = when (stage) {
     "picking" -> R.string.fbs_picking
@@ -116,44 +126,55 @@ fun FbsScreen(id: Long?, scopeKey: String, onOpen: (Long) -> Unit) {
             }, modifier = Modifier.fillMaxSize())
         }
     }
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier = Modifier.fillMaxSize().background(FscmPageTop), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         state.message?.let { item { Text(stringResource(it)) } }
         if (id == null) {
             item {
-                OutlinedButton({
-                    completed = !completed
-                    page = 1
-                }, enabled = !state.busy) {
-                    Text(stringResource(if (completed) R.string.shipping_pending else R.string.shipping_shipped))
-                }
-                OutlinedTextField(keyword, { keyword = it }, label = { Text(stringResource(R.string.fbs_search)) }, singleLine = true)
-                Button(onClick = { if (page == 1) vm.list(keyword, page, completed) else page = 1 }, enabled = !state.busy) { Text(stringResource(R.string.fbs_find)) }
-            }
-            items(state.orders, key = { it.id }) { order ->
-                Card(onClick = { onOpen(order.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(order.shopNumber)
-                        Text(order.number)
-                        Text(stringResource(stageText(order.stage)))
+                PrimaryTabRow(selectedTabIndex = if (completed) 1 else 0) {
+                    listOf(R.string.shipping_pending, R.string.shipping_shipped).forEachIndexed { index, label ->
+                        Tab(selected = completed == (index == 1), enabled = !state.busy, onClick = {
+                            completed = index == 1
+                            page = 1
+                        }, text = { Text(stringResource(label)) })
                     }
                 }
             }
-            if (!state.busy && state.orders.isEmpty()) item { Text(stringResource(R.string.fbs_empty)) }
+            item {
+                BusinessSearchField(
+                    keyword,
+                    stringResource(R.string.fbs_search),
+                    { keyword = it },
+                    onSearch = { if (page == 1) vm.list(keyword, page, completed) else page = 1 },
+                    onClear = {
+                        keyword = ""
+                        if (page == 1) vm.list("", page, completed) else page = 1
+                    },
+                    enabled = !state.busy,
+                )
+            }
+            items(state.orders, key = { it.id }) { order ->
+                FscmCard(Modifier.fillMaxWidth(), onClick = { onOpen(order.id) }, spacing = 8) {
+                    Text(order.number, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = FscmBrandDeep)
+                    StatusChip(stringResource(stageText(order.stage)), FscmBrandDeep)
+                    Text(order.shopNumber, color = FscmInkSoft)
+                }
+            }
+            if (!state.busy && state.message == null && state.orders.isEmpty()) item { BusinessEmpty(stringResource(R.string.fbs_empty)) }
             if (page > 1) item { OutlinedButton({ page-- }, enabled = !state.busy) { Text(stringResource(R.string.fbs_prev)) } }
             if (page * 30 < state.total) item { OutlinedButton({ page++ }, enabled = !state.busy) { Text(stringResource(R.string.fbs_next)) } }
         } else if (detail != null) {
             val order = detail.order
             item {
                 Text(order.shopNumber)
-                Text(order.number)
-                Text(stringResource(stageText(order.stage)))
+                Text(order.number, color = FscmBrandDeep, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                StatusChip(stringResource(stageText(order.stage)), FscmBrandDeep)
                 if (order.pickup.isNotBlank()) Text(order.pickup)
                 if (order.packages > 0) Text(stringResource(R.string.fbs_packages) + " · " + order.packages)
             }
             if (picking) {
                 items(order.lines.groupBy { it.code }.toList()) { (sku, lines) ->
-                    Card(Modifier.fillMaxWidth()) {
+                    FscmCard(Modifier.fillMaxWidth(), padding = 0) {
                         Column(Modifier.padding(12.dp)) {
                             val image = lines.first().image
                             if (image.isNotBlank()) AsyncImage(image, null, Modifier.size(56.dp))
@@ -165,7 +186,7 @@ fun FbsScreen(id: Long?, scopeKey: String, onOpen: (Long) -> Unit) {
                 }
             } else {
                 items(order.lines) { line ->
-                    Card(Modifier.fillMaxWidth()) {
+                    FscmCard(Modifier.fillMaxWidth(), padding = 0) {
                         Column(Modifier.padding(12.dp)) {
                             if (line.image.isNotBlank()) AsyncImage(line.image, null, Modifier.size(56.dp))
                             Text(line.code)
@@ -182,7 +203,7 @@ fun FbsScreen(id: Long?, scopeKey: String, onOpen: (Long) -> Unit) {
                 item {
                     OutlinedTextField(code, { code = it }, label = { Text(stringResource(R.string.fbs_scan)) }, singleLine = true)
                     OutlinedButton({ requestCamera("scan") }) { Text(stringResource(R.string.fbs_camera)) }
-                    Button({ vm.action("pick", code.trim()) }, enabled = !state.busy && code.isNotBlank()) { Text(stringResource(R.string.fbs_pick)) }
+                    Button({ vm.action("pick", code.trim()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !state.busy && code.isNotBlank()) { Text(stringResource(R.string.fbs_pick)) }
                 }
             }
             item {
@@ -208,20 +229,24 @@ fun FbsScreen(id: Long?, scopeKey: String, onOpen: (Long) -> Unit) {
                 else -> emptyList()
             }
             items(photos) { (kind, title) ->
-                OutlinedButton({ requestCamera(kind) }, enabled = !state.busy) { Text(stringResource(title)) }
+                OutlinedButton({ requestCamera(kind) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !state.busy) { Text(stringResource(title)) }
                 Text(stringResource(R.string.fbs_uploaded, detail.files.count { it.kind == kind }))
             }
             if (order.stage == "packing") {
                 item {
-                    Button({ vm.action("pack", packages = packages.toIntOrNull() ?: 0) }, enabled = !state.busy && (packages.toIntOrNull() ?: 0) > 0 && detail.files.any { it.kind == "packing" }) { Text(stringResource(R.string.fbs_pack)) }
+                    Button({ vm.action("pack", packages = packages.toIntOrNull() ?: 0) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !state.busy && (packages.toIntOrNull() ?: 0) > 0 && detail.files.any { it.kind == "packing" }) { Text(stringResource(R.string.fbs_pack)) }
                 }
             }
             if (order.stage == "pickup") {
                 item {
-                    Button({ vm.action("ship") }, enabled = !state.busy && photos.all { (kind, _) -> detail.files.any { it.kind == kind } }) { Text(stringResource(R.string.fbs_ship)) }
+                    Button({ vm.action("ship") }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !state.busy && photos.all { (kind, _) -> detail.files.any { it.kind == kind } }) { Text(stringResource(R.string.fbs_ship)) }
                 }
             }
         }
-        if (id != null) item { OutlinedButton({ vm.detail(id) }, enabled = !state.busy) { Text(stringResource(R.string.fbs_retry)) } }
+        if (state.message != null && state.message != R.string.fbs_saved) {
+            item {
+                OutlinedButton({ if (id != null) vm.detail(id) else vm.list(keyword, page, completed) }, enabled = !state.busy) { Text(stringResource(R.string.fbs_retry)) }
+            }
+        }
     }
 }

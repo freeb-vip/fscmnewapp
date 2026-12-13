@@ -44,21 +44,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.fscm.data.CentralReceiptStatistics
 import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionSummary
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingSession
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
-
-private val ProgressBrand = Color(0xFF1677FF)
-private val ProgressTrack = Color(0xFFE6F0FF)
-private val ProgressStroke = Color(0xFFDCE7F5)
-private val ProgressInk = Color(0xFF172033)
-private val ProgressMuted = Color(0xFF66758A)
-private val ProgressSuccess = Color(0xFF389E0D)
-private val ProgressWarning = Color(0xFFD48806)
-private val ProgressDanger = Color(0xFFCF1322)
 
 internal data class FscmProgressMetrics(
     val total: Int,
@@ -126,7 +125,7 @@ internal fun FscmProgressOverview(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(8.dp),
         color = Color.White,
-        border = BorderStroke(1.dp, ProgressStroke),
+        border = BorderStroke(1.dp, FscmStrokeSoft),
     ) {
         Column {
             Row(
@@ -136,13 +135,13 @@ internal fun FscmProgressOverview(
                 Text(
                     text = title,
                     modifier = Modifier.weight(1f),
-                    color = ProgressInk,
+                    color = FscmInkStrong,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = "${metrics.percentage}%",
-                    color = ProgressBrand,
+                    color = FscmBrandMain,
                     fontSize = 32.sp,
                     lineHeight = 36.sp,
                     fontWeight = FontWeight.Bold,
@@ -155,29 +154,29 @@ internal fun FscmProgressOverview(
                     .padding(horizontal = 16.dp)
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp)),
-                color = ProgressBrand,
-                trackColor = ProgressTrack,
+                color = FscmBrandMain,
+                trackColor = FscmBrandSoft,
             )
             Column(Modifier.padding(top = 14.dp)) {
                 Row(Modifier.fillMaxWidth()) {
-                    ProgressMetricCell(totalLabel, metrics.total, ProgressInk, Modifier.weight(1f))
-                    VerticalDivider(Modifier.height(88.dp), color = ProgressStroke)
+                    ProgressMetricCell(totalLabel, metrics.total, FscmInkStrong, Modifier.weight(1f))
+                    VerticalDivider(Modifier.height(88.dp), color = FscmStrokeSoft)
                     ProgressMetricCell(
                         pendingLabel,
                         metrics.pending,
-                        ProgressWarning,
+                        FscmWarningInk,
                         Modifier.weight(1f),
                         onClick = onPendingClick,
                     )
                 }
-                HorizontalDivider(color = ProgressStroke)
+                HorizontalDivider(color = FscmStrokeSoft)
                 Row(Modifier.fillMaxWidth()) {
-                    ProgressMetricCell(completedLabel, metrics.completed, ProgressSuccess, Modifier.weight(1f), onClick = onCompletedClick)
-                    VerticalDivider(Modifier.height(88.dp), color = ProgressStroke)
+                    ProgressMetricCell(completedLabel, metrics.completed, FscmSuccessInk, Modifier.weight(1f), onClick = onCompletedClick)
+                    VerticalDivider(Modifier.height(88.dp), color = FscmStrokeSoft)
                     ProgressMetricCell(
                         exceptionLabel,
                         metrics.exception,
-                        ProgressDanger,
+                        FscmDangerInk,
                         Modifier.weight(1f),
                         onClick = onExceptionClick,
                     )
@@ -233,9 +232,9 @@ private fun ProgressMetricCell(
         }
         Text(
             text = label,
-            color = if (valueColor == ProgressDanger) ProgressDanger else ProgressMuted,
+            color = if (valueColor == FscmDangerInk) FscmDangerInk else FscmInkSoft,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (valueColor == ProgressDanger) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (valueColor == FscmDangerInk) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
         )
     }

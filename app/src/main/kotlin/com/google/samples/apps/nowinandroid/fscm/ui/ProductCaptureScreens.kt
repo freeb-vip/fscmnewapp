@@ -40,8 +40,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -81,7 +79,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.google.samples.apps.nowinandroid.R
-import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.CaptureShot
 import com.google.samples.apps.nowinandroid.fscm.data.CaptureTask
@@ -90,6 +87,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.ProductCaptureRepository
 import com.google.samples.apps.nowinandroid.fscm.data.ShippingScope
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerInputMode
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerManager
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -239,9 +237,9 @@ internal fun ProductCaptureListScreen(onOpen: (Long) -> Unit, scopeKey: String) 
                 if (state.error != null) item { CaptureRetry(state.error!!) { model.list(tab, state.page) } }
                 if (state.rows.isEmpty() && !state.working && state.error == null) item { Text(stringResource(R.string.capture_empty), Modifier.padding(16.dp)) }
                 items(state.rows, key = { it.id }) { task ->
-                    Card(onClick = { onOpen(task.id) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = FscmSurfaceRaised)) {
+                    FscmCard(onClick = { onOpen(task.id) }, modifier = Modifier.fillMaxWidth(), padding = 0) {
                         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AsyncImage(task.imageUrl, contentDescription = null, modifier = Modifier.size(80.dp))
+                            OrderProductImage(task.imageUrl.orEmpty(), task.productName.orEmpty())
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(task.productName, style = MaterialTheme.typography.titleMedium)
                                 Text(task.sku, color = MaterialTheme.colorScheme.primary)

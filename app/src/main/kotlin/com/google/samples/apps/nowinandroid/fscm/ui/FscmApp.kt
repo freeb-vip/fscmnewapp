@@ -37,7 +37,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -120,10 +119,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,6 +173,23 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.google.samples.apps.nowinandroid.BuildConfig
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDanger
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageBottom
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccess
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceMuted
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmTeal
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmTheme
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarning
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.core.model.data.DisplayMode
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.BoxLabel
@@ -213,6 +231,8 @@ import com.google.samples.apps.nowinandroid.fscm.device.ScannerRuntimeState
 import com.google.samples.apps.nowinandroid.fscm.device.TerminalFindConnectionStatus
 import com.google.samples.apps.nowinandroid.fscm.device.TerminalFindService
 import com.google.samples.apps.nowinandroid.fscm.device.TerminalFindState
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmStatusChip
 import okhttp3.Headers
 import java.io.Serializable
 import java.text.SimpleDateFormat
@@ -221,21 +241,12 @@ import java.util.Locale
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareAlertDialog as AlertDialog
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareBackHandler as BackHandler
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareDialog as Dialog
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmBadge as Badge
 
-private val BrandMain = Color(0xFF1677FF)
-private val BrandDeep = Color(0xFF0958D9)
-private val BrandSoft = Color(0xFFE8F1FF)
-private val PageTop = Color(0xFFF5F8FF)
-private val PageBottom = Color(0xFFEFF4FB)
-private val SurfaceRaised = Color(0xFFFFFFFF)
-private val SurfaceMuted = Color(0xFFF6F9FD)
-private val StrokeSoft = Color(0xFFDCE7F5)
-private val InkStrong = Color(0xFF172033)
-private val InkSoft = Color(0xFF66758A)
-private val Success = Color(0xFF52C41A)
-private val Warning = Color(0xFFFAAD14)
-private val Danger = Color(0xFFFF4D4F)
-private val Teal = Color(0xFF13A8A8)
+private val Success = FscmSuccess
+private val Warning = FscmWarning
+private val Danger = FscmDanger
+private val Teal = FscmTeal
 
 @Composable
 fun FscmApp(
@@ -328,7 +339,7 @@ fun FscmApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .background(Brush.verticalGradient(listOf(PageTop, PageBottom))),
+                        .background(Brush.verticalGradient(listOf(FscmPageTop, FscmPageBottom))),
                 ) {
                     when {
                         startupState is FscmStartupUiState.Restoring ->
@@ -439,7 +450,7 @@ private fun AppUpdateDialog(
                                     R.string.app_update_download_progress,
                                     (progress * 100).toInt(),
                                 ),
-                                color = InkSoft,
+                                color = FscmInkSoft,
                             )
                         }
                     }
@@ -450,10 +461,10 @@ private fun AppUpdateDialog(
                 if (!release?.releaseNotes.isNullOrBlank()) {
                     Text(
                         stringResource(R.string.app_update_release_notes),
-                        color = InkStrong,
+                        color = FscmInkStrong,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(release.releaseNotes, color = InkSoft)
+                    Text(release.releaseNotes, color = FscmInkSoft)
                 }
             }
         },
@@ -493,44 +504,23 @@ private fun AppUpdateDialog(
 }
 
 @Composable
-private fun FscmTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = androidx.compose.material3.lightColorScheme(
-            primary = BrandMain,
-            onPrimary = Color.White,
-            primaryContainer = BrandSoft,
-            onPrimaryContainer = BrandDeep,
-            secondary = BrandDeep,
-            secondaryContainer = Color(0xFFE6F7FF),
-            background = PageBottom,
-            surface = SurfaceRaised,
-            surfaceVariant = SurfaceMuted,
-            outlineVariant = StrokeSoft,
-            error = Danger,
-        ),
-        typography = MaterialTheme.typography,
-        content = content,
-    )
-}
-
-@Composable
 private fun LoadingScreen(label: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            CircularProgressIndicator(color = BrandMain)
-            Text(label, color = InkSoft)
+            CircularProgressIndicator(color = FscmBrandMain)
+            Text(label, color = FscmInkSoft)
         }
     }
 }
 
 @Composable
 private fun fscmTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = BrandMain,
-    unfocusedBorderColor = StrokeSoft,
+    focusedBorderColor = FscmBrandMain,
+    unfocusedBorderColor = FscmStrokeSoft,
     focusedContainerColor = Color.White,
     unfocusedContainerColor = Color.White,
-    cursorColor = BrandMain,
-    focusedLabelColor = BrandMain,
+    cursorColor = FscmBrandMain,
+    focusedLabelColor = FscmBrandMain,
 )
 
 @Composable
@@ -562,19 +552,19 @@ private fun LoginScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(BrandMain),
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(FscmBrandMain),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(stringResource(R.string.brand_mark), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
                 }
                 Column {
-                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = InkStrong, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.mobile_workbench), color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = FscmInkStrong, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.mobile_workbench), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                 }
             }
             FscmCard(padding = 20) {
-                Text(stringResource(R.string.account_login), color = InkStrong, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-                Text(stringResource(R.string.account_login_description), color = InkSoft, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.account_login), color = FscmInkStrong, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                Text(stringResource(R.string.account_login_description), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(18.dp))
                 OutlinedTextField(
                     value = username,
@@ -588,7 +578,7 @@ private fun LoginScreen(
                     keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
                     enabled = !state.submitting,
                     singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = fscmTextFieldColors(),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -610,7 +600,7 @@ private fun LoginScreen(
                     enabled = !state.submitting,
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = fscmTextFieldColors(),
                 )
                 if (state.requiresCaptcha) {
@@ -636,14 +626,14 @@ private fun LoginScreen(
                                     if (loginEnabled) onLogin(username.trim(), password, captchaAnswer)
                                 },
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = fscmTextFieldColors(),
                         )
                         OutlinedButton(
                             onClick = { onRefreshCaptcha(username.trim()) },
                             modifier = Modifier.width(124.dp),
                             enabled = !state.isLocked && !state.submitting && !state.refreshingCaptcha,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 15.dp),
                         ) {
                             if (state.refreshingCaptcha) {
@@ -680,17 +670,17 @@ private fun LoginScreen(
                                 security.remainingAttempts,
                             )
                         },
-                        color = if (state.isLocked) Danger else Warning,
+                        color = if (state.isLocked) FscmDangerInk else FscmWarningInk,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 Spacer(Modifier.height(18.dp))
                 Button(
                     onClick = { onLogin(username.trim(), password, captchaAnswer) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     enabled = loginEnabled,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandMain),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = FscmBrandMain),
                     contentPadding = PaddingValues(vertical = 14.dp),
                 ) {
                     if (state.submitting) {
@@ -737,7 +727,7 @@ internal sealed interface FeatureRoute : Serializable {
     data object Tickets : FeatureRoute
     data class TicketDetail(val id: Long) : FeatureRoute
     data object SupplierOrders : FeatureRoute
-    data class SupplierOrderDetail(val id: Long, val returnToPaymentBillId: Long? = null) : FeatureRoute
+    data class SupplierOrderDetail(val id: Long, val returnToPaymentBillId: Long? = null, val returnToBills: Boolean = false) : FeatureRoute
     data object ManufacturerPaymentBills : FeatureRoute
     data class ManufacturerPaymentBillDetail(val id: Long) : FeatureRoute
     data object CameraScanner : FeatureRoute
@@ -777,7 +767,7 @@ private fun FeatureRoute.parentRoute(): FeatureRoute = when (this) {
         ReceivingProductBusiness.Inbound -> FeatureRoute.InboundSession(documentId)
     }
     is FeatureRoute.SupplierOrderDetail -> returnToPaymentBillId?.let { FeatureRoute.ManufacturerPaymentBillDetail(it) }
-        ?: FeatureRoute.SupplierOrders
+        ?: if (returnToBills) FeatureRoute.ManufacturerPaymentBills else FeatureRoute.SupplierOrders
     is FeatureRoute.ManufacturerPaymentBillDetail -> FeatureRoute.ManufacturerPaymentBills
     is FeatureRoute.ProductCaptureDetail -> FeatureRoute.ProductCaptureList
     is FeatureRoute.FbsDetail -> FeatureRoute.FbsList
@@ -858,7 +848,7 @@ private fun MainShell(
             workbenchViewModel.clearSearch()
         }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().padding(vertical = 24.dp)) {
-                Column(Modifier.padding(16.dp).clip(RoundedCornerShape(16.dp)).background(SurfaceRaised).padding(16.dp)) {
+                Column(Modifier.padding(16.dp).clip(RoundedCornerShape(16.dp)).background(FscmSurfaceRaised).padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.common_search), modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
                         IconButton(onClick = {
@@ -921,6 +911,7 @@ private fun MainShell(
         }
     }
 
+    val tabs = key(session.user?.id, session.currentNamespace?.id, presentation.style) { rememberSaveableStateHolder() }
     if (featureRoute !is FeatureRoute.None) {
         FeatureScreen(
             workbenchViewModel = workbenchViewModel,
@@ -956,8 +947,8 @@ private fun MainShell(
         bottomBar = {
             if (presentation.style != "warehouse") {
                 NavigationBar(
-                    containerColor = Color.White.copy(alpha = 0.96f),
-                    tonalElevation = 8.dp,
+                    containerColor = FscmSurfaceRaised,
+                    tonalElevation = 0.dp,
                 ) {
                     MainTab.entries.forEach { tab ->
                         NavigationBarItem(
@@ -966,11 +957,11 @@ private fun MainShell(
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(stringResource(tab.titleRes)) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = BrandMain,
-                                selectedTextColor = BrandDeep,
-                                indicatorColor = BrandSoft,
-                                unselectedIconColor = InkSoft,
-                                unselectedTextColor = InkSoft,
+                                selectedIconColor = FscmBrandMain,
+                                selectedTextColor = FscmBrandDeep,
+                                indicatorColor = FscmBrandSoft,
+                                unselectedIconColor = FscmInkSoft,
+                                unselectedTextColor = FscmInkSoft,
                             ),
                         )
                     }
@@ -979,78 +970,80 @@ private fun MainShell(
         },
     ) { padding ->
         Box(Modifier.padding(padding)) {
-            when (selectedTab) {
-                MainTab.Workbench -> when {
-                    !presentationReady -> LoadingScreen(stringResource(R.string.connecting_fscm))
-                    presentation.style == "warehouse" -> WarehouseStyleScreen(
+            tabs.SaveableStateProvider(selectedTab.name) {
+                when (selectedTab) {
+                    MainTab.Workbench -> when {
+                        !presentationReady -> LoadingScreen(stringResource(R.string.connecting_fscm))
+                        presentation.style == "warehouse" -> WarehouseStyleScreen(
+                            session = session,
+                            presentation = presentation,
+                            state = warehouseState,
+                            personalPins = workbenchViewModel.mobileAppUsage.collectAsStateWithLifecycle().value.warehousePins,
+                            badges = workbenchViewModel.badges.collectAsStateWithLifecycle().value,
+                            onReadEvent = { workbenchViewModel.readBadgeEvent(session, it) },
+                            onTogglePin = { workbenchViewModel.toggleWarehousePin(session, it) },
+                            onProfile = { selectedTab = MainTab.Profile },
+                            onRefresh = { workbenchViewModel.loadStyle(session, force = true) },
+                            onOpenApp = { app ->
+                                if (openAppEntry(context, app, { featureRoute = it }) { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }) {
+                                    workbenchViewModel.recordMobileAppUsage(session, app.key)
+                                }
+                            },
+                        )
+                        presentation.style == "operations" -> OperationsStyleScreen(
+                            session = session,
+                            state = operationsState,
+                            realtimeState = realtimeState,
+                            onRealtime = { featureRoute = FeatureRoute.RealtimeData },
+                            onRealtimeSelect = realtimeViewModel::select,
+                            onSearch = {
+                                homeSearchOpen = true
+                                workbenchViewModel.load(session)
+                            },
+                            onDaily = { featureRoute = FeatureRoute.DailyDetail },
+                            onTodos = { featureRoute = FeatureRoute.Todos },
+                            onTodo = { featureRoute = FeatureRoute.TodoDetail(it) },
+                            onRefresh = {
+                                workbenchViewModel.loadStyle(session, force = true)
+                                realtimeViewModel.refresh()
+                            },
+                        )
+                        else -> WorkbenchScreen(
+                            session = session,
+                            pendingSyncCount = pendingSyncCount,
+                            onOpenFeature = { featureRoute = it },
+                            viewModel = workbenchViewModel,
+                            realtimeState = realtimeState,
+                            onRealtimeRefresh = realtimeViewModel::refresh,
+                            onRealtimeSelect = realtimeViewModel::select,
+                            onSearch = { homeSearchOpen = true },
+                            displayPolicy = displayPolicy,
+                        )
+                    }
+                    MainTab.Apps -> AppsScreen(
                         session = session,
-                        presentation = presentation,
-                        state = warehouseState,
-                        personalPins = workbenchViewModel.mobileAppUsage.collectAsStateWithLifecycle().value.warehousePins,
-                        badges = workbenchViewModel.badges.collectAsStateWithLifecycle().value,
-                        onReadEvent = { workbenchViewModel.readBadgeEvent(session, it) },
-                        onTogglePin = { workbenchViewModel.toggleWarehousePin(session, it) },
-                        onProfile = { selectedTab = MainTab.Profile },
-                        onRefresh = { workbenchViewModel.loadStyle(session, force = true) },
-                        onOpenApp = { app ->
-                            if (openAppEntry(context, app, { featureRoute = it }) { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }) {
-                                workbenchViewModel.recordMobileAppUsage(session, app.key)
-                            }
-                        },
-                    )
-                    presentation.style == "operations" -> OperationsStyleScreen(
-                        session = session,
-                        state = operationsState,
-                        realtimeState = realtimeState,
-                        onRealtime = { featureRoute = FeatureRoute.RealtimeData },
-                        onRealtimeSelect = realtimeViewModel::select,
-                        onSearch = {
-                            homeSearchOpen = true
-                            workbenchViewModel.load(session)
-                        },
-                        onDaily = { featureRoute = FeatureRoute.DailyDetail },
-                        onTodos = { featureRoute = FeatureRoute.Todos },
-                        onTodo = { featureRoute = FeatureRoute.TodoDetail(it) },
-                        onRefresh = {
-                            workbenchViewModel.loadStyle(session, force = true)
-                            realtimeViewModel.refresh()
-                        },
-                    )
-                    else -> WorkbenchScreen(
-                        session = session,
-                        pendingSyncCount = pendingSyncCount,
                         onOpenFeature = { featureRoute = it },
                         viewModel = workbenchViewModel,
-                        realtimeState = realtimeState,
-                        onRealtimeRefresh = realtimeViewModel::refresh,
-                        onRealtimeSelect = realtimeViewModel::select,
-                        onSearch = { homeSearchOpen = true },
+                        displayPolicy = displayPolicy,
+                    )
+                    MainTab.Messages -> MessagesScreen(
+                        session = session,
+                        viewModel = workbenchViewModel,
+                        displayPolicy = displayPolicy,
+                    )
+                    MainTab.Profile -> ProfileScreen(
+                        onOpenFeature = { featureRoute = it },
+                        session = session,
+                        onLogout = onLogout,
+                        onSwitchNamespace = onSwitchNamespace,
+                        language = language,
+                        onUpdateLanguage = onUpdateLanguage,
+                        displayMode = displayMode,
+                        onUpdateDisplayMode = onUpdateDisplayMode,
+                        onCheckForUpdate = onCheckForUpdate,
                         displayPolicy = displayPolicy,
                     )
                 }
-                MainTab.Apps -> AppsScreen(
-                    session = session,
-                    onOpenFeature = { featureRoute = it },
-                    viewModel = workbenchViewModel,
-                    displayPolicy = displayPolicy,
-                )
-                MainTab.Messages -> MessagesScreen(
-                    session = session,
-                    viewModel = workbenchViewModel,
-                    displayPolicy = displayPolicy,
-                )
-                MainTab.Profile -> ProfileScreen(
-                    onOpenFeature = { featureRoute = it },
-                    session = session,
-                    onLogout = onLogout,
-                    onSwitchNamespace = onSwitchNamespace,
-                    language = language,
-                    onUpdateLanguage = onUpdateLanguage,
-                    displayMode = displayMode,
-                    onUpdateDisplayMode = onUpdateDisplayMode,
-                    onCheckForUpdate = onCheckForUpdate,
-                    displayPolicy = displayPolicy,
-                )
             }
         }
     }
@@ -1099,14 +1092,20 @@ private fun FeatureScreen(
         } else {
             null
         }
+    val billList: ManufacturerPaymentBillsViewModel? = if (route is FeatureRoute.ManufacturerPaymentBillDetail || route == FeatureRoute.ManufacturerPaymentBills) {
+        hiltViewModel(key = "bills-${session.user?.id}-${session.currentNamespace?.id}")
+    } else {
+        null
+    }
     val manufacturerPaymentBillDetailViewModel: ManufacturerPaymentBillDetailViewModel? =
         if (route is FeatureRoute.ManufacturerPaymentBillDetail) {
-            hiltViewModel(key = "manufacturer-payment-bill-${route.id}")
+            hiltViewModel(key = "manufacturer-payment-bill-${session.user?.id}-${session.currentNamespace?.id}-${route.id}")
         } else {
             null
         }
     val manufacturerPaymentBillDetailState = if (manufacturerPaymentBillDetailViewModel != null) {
         val state by manufacturerPaymentBillDetailViewModel.state.collectAsStateWithLifecycle()
+        LaunchedEffect(state.message) { if (state.message != null) billList?.invalidate() }
         state
     } else {
         null
@@ -1212,7 +1211,7 @@ private fun FeatureScreen(
                                                 .align(Alignment.TopEnd)
                                                 .offset(x = 8.dp, y = (-8).dp),
                                         ) {
-                                            Badge(supplierState.appliedFilters.activeCount.toString(), BrandMain)
+                                            Badge(supplierState.appliedFilters.activeCount.toString(), FscmBrandMain)
                                         }
                                     }
                                 }
@@ -1265,9 +1264,13 @@ private fun FeatureScreen(
                     viewModel = requireNotNull(receivingDetailViewModel),
                 )
                 FeatureRoute.InboundManagement -> InboundSessionListScreen(
+                    viewModel = hiltViewModel(key = "inbound-list-${session.user?.id}-${session.currentNamespace?.id}"),
                     onOpenSession = { onNavigate(FeatureRoute.InboundSession(it)) },
                 )
-                is FeatureRoute.InboundSession -> InboundSessionScreen(route.id)
+                is FeatureRoute.InboundSession -> InboundSessionScreen(
+                    route.id,
+                    viewModel = hiltViewModel(key = "inbound-${session.user?.id}-${session.currentNamespace?.id}-${route.id}"),
+                )
                 FeatureRoute.CentralReceivingList -> CentralReceivingScreen(
                     onOpenDetail = { onNavigate(FeatureRoute.CentralReceivingDetail(it)) },
                 )
@@ -1286,8 +1289,9 @@ private fun FeatureScreen(
                 )
                 is FeatureRoute.SupplierOrderDetail -> SupplierOrderDetailScreen(route.id)
                 FeatureRoute.ManufacturerPaymentBills -> ManufacturerPaymentBillsScreen(
+                    viewModel = requireNotNull(billList),
                     onOpenBill = { onNavigate(FeatureRoute.ManufacturerPaymentBillDetail(it)) },
-                    onOpenSupplierOrder = { onNavigate(FeatureRoute.SupplierOrderDetail(it)) },
+                    onOpenSupplierOrder = { onNavigate(FeatureRoute.SupplierOrderDetail(it, returnToBills = true)) },
                 )
                 is FeatureRoute.ManufacturerPaymentBillDetail -> ManufacturerPaymentBillDetailScreen(
                     id = route.id,
@@ -1349,7 +1353,7 @@ private fun FscmTopBar(
 ) {
     val scanner = LocalScannerManager.current
     TopAppBar(
-        title = { Text(title, color = InkStrong, fontWeight = FontWeight.Bold) },
+        title = { Text(title, color = FscmInkStrong, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = {
@@ -1361,7 +1365,7 @@ private fun FscmTopBar(
             }
         },
         actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = FscmSurfaceRaised),
     )
 }
 
@@ -1426,13 +1430,13 @@ private fun WorkbenchScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(session.currentNamespace?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.common_search), tint = BrandMain) }
+                    IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.common_search), tint = FscmBrandMain) }
                 }
             }
             if (session.isOffline) {
                 item {
-                    Text(stringResource(R.string.operation_offline_summary, pendingSyncCount, formatOfflineExpiry(session.offlineLeaseExpiresAt)), color = InkSoft)
-                    if (session.connectivityMode == ConnectivityMode.EdgeOnly) Text(stringResource(R.string.operation_edge_available), color = BrandMain)
+                    Text(stringResource(R.string.operation_offline_summary, pendingSyncCount, formatOfflineExpiry(session.offlineLeaseExpiresAt)), color = FscmInkSoft)
+                    if (session.connectivityMode == ConnectivityMode.EdgeOnly) Text(stringResource(R.string.operation_edge_available), color = FscmBrandMain)
                 }
             }
             if (realtimeState.allowed) {
@@ -1445,7 +1449,7 @@ private fun WorkbenchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Brush.linearGradient(listOf(BrandMain, BrandDeep)))
+                            .background(Brush.linearGradient(listOf(FscmBrandMain, FscmBrandDeep)))
                             .padding(12.dp),
                     ) {
                         AppGrid(
@@ -1483,7 +1487,7 @@ private fun WorkbenchScreen(
                     .offset(y = with(density) { pullDistancePx.coerceAtMost(refreshThresholdPx).toDp() + 8.dp })
                     .size(28.dp),
                 strokeWidth = 3.dp,
-                color = BrandMain,
+                color = FscmBrandMain,
             )
         }
     }
@@ -1525,7 +1529,7 @@ private fun WorkbenchSearchPanel(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(Brush.linearGradient(listOf(BrandMain, BrandDeep)))
+            .background(Brush.linearGradient(listOf(FscmBrandMain, FscmBrandDeep)))
             .padding(12.dp),
     ) {
         SearchPanel(
@@ -1590,7 +1594,7 @@ private fun SearchPanel(
             placeholder = {
                 Text(
                     stringResource(R.string.operation_search_features),
-                    color = InkSoft,
+                    color = FscmInkSoft,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -1598,14 +1602,14 @@ private fun SearchPanel(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Color.Transparent,
                 unfocusedBorderColor = Color.Transparent,
-                cursorColor = BrandMain,
+                cursorColor = FscmBrandMain,
             ),
             leadingIcon = {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = BrandMain, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = FscmBrandMain, modifier = Modifier.size(20.dp))
             },
             trailingIcon = {
                 IconButton(onClick = onScan) {
-                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.business_camera_scan), tint = BrandMain)
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.business_camera_scan), tint = FscmBrandMain)
                 }
             },
             singleLine = true,
@@ -1694,7 +1698,7 @@ private fun BusinessCard(
                 if (count > 0) Badge(count.toString(), Danger)
             }
             Spacer(Modifier.height(if (displayPolicy.isCompact) 6.dp else 8.dp))
-            Text(localizedAppTitle(app), color = InkStrong, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Text(localizedAppTitle(app), color = FscmInkStrong, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
         }
         AppActionsMenu(
             expanded = menuExpanded,
@@ -1752,7 +1756,7 @@ private fun AppsScreen(
                 OutlinedButton(
                     onClick = { showHiddenApps = true },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(14.dp),
                 ) {
                     Icon(Icons.Rounded.VisibilityOff, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -1820,7 +1824,7 @@ private fun AppGrid(
                     Spacer(Modifier.height(if (displayPolicy.isCompact) 6.dp else 7.dp))
                     Text(
                         localizedAppTitle(app),
-                        color = InkStrong,
+                        color = FscmInkStrong,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1944,10 +1948,10 @@ private fun MessagesScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.messages), style = MaterialTheme.typography.headlineMedium, color = InkStrong, fontWeight = FontWeight.Black)
-                    Text(stringResource(R.string.messages_summary, todos.size + overview?.announcements.orEmpty().size), color = InkSoft)
+                    Text(stringResource(R.string.messages), style = MaterialTheme.typography.headlineMedium, color = FscmInkStrong, fontWeight = FontWeight.Black)
+                    Text(stringResource(R.string.messages_summary, todos.size + overview?.announcements.orEmpty().size), color = FscmInkSoft)
                 }
-                Icon(Icons.Rounded.FilterList, contentDescription = null, tint = BrandMain)
+                Icon(Icons.Rounded.FilterList, contentDescription = null, tint = FscmBrandMain)
             }
         }
         if (state.loading) item { LinearLoadingCard(stringResource(R.string.loading_messages)) }
@@ -1962,12 +1966,12 @@ private fun MessagesScreen(
 
 @Composable
 private fun MessagesPreview(overview: MobileWorkbenchOverview?, displayPolicy: FscmDisplayPolicy) {
-    FscmCard(padding = if (displayPolicy.isCompact) 14 else 18) {
+    FscmCard(padding = if (displayPolicy.isCompact) 12 else 16) {
         SectionHeader(stringResource(R.string.message_preview), "")
         val todos = overview?.todos.orEmpty().take(3)
         val announcements = overview?.announcements.orEmpty().take(2)
         if (todos.isEmpty() && announcements.isEmpty()) {
-            Text(stringResource(R.string.no_messages), color = InkSoft, modifier = Modifier.padding(vertical = 18.dp))
+            Text(stringResource(R.string.no_messages), color = FscmInkSoft, modifier = Modifier.padding(vertical = 18.dp))
         }
         todos.forEach { MessageRow(it.title, it.description.ifBlank { it.content }, stringResource(R.string.message_todo), it.status, it.updatedAt, compact = true, displayPolicy = displayPolicy) }
         announcements.forEach { MessageRow(it.title, it.content, stringResource(R.string.message_announcement), "notice", it.publishedAt, compact = true, displayPolicy = displayPolicy) }
@@ -1987,8 +1991,8 @@ private fun MessageRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (compact) Color.Transparent else Color.White.copy(alpha = 0.92f))
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (compact) Color.Transparent else FscmSurfaceRaised)
             .padding(
                 horizontal = if (compact) {
                     0.dp
@@ -2007,16 +2011,16 @@ private fun MessageRow(
             ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title.ifBlank { type }, color = InkStrong, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(shortTime(time), color = InkSoft, style = MaterialTheme.typography.labelSmall)
+            Text(title.ifBlank { type }, color = FscmInkStrong, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(shortTime(time), color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusChip(type, BrandMain)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            StatusChip(type, FscmBrandDeep)
             StatusChip(localizedStatusText(status), if (status in listOf("done", "completed", "notice")) Success else Warning)
         }
         if (description.isNotBlank()) {
-            Text(description, color = InkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            Text(description, color = FscmInkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -2042,7 +2046,7 @@ internal fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(displayPolicy.sectionSpacing()),
     ) {
         item {
-            FscmCard(padding = displayPolicy.cardPadding(), containerColor = BrandDeep) {
+            FscmCard(padding = displayPolicy.cardPadding(), containerColor = FscmBrandDeep) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(if (displayPolicy.isCompact) 52.dp else 58.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White)
@@ -2057,7 +2061,7 @@ internal fun ProfileScreen(
         }
         item {
             FscmCard(modifier = Modifier.fillMaxWidth(), padding = displayPolicy.cardPadding()) {
-                Text(stringResource(R.string.profile_workspace), color = InkStrong, fontWeight = FontWeight.Black)
+                Text(stringResource(R.string.profile_workspace), color = FscmInkStrong, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(10.dp))
                 session.namespaces.forEach { namespace ->
                     NamespaceRow(namespace, selected = namespace.id == session.currentNamespace?.id, onSwitchNamespace)
@@ -2099,7 +2103,7 @@ internal fun ProfileScreen(
             OutlinedButton(
                 onClick = onLogout,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger),
                 border = BorderStroke(1.dp, Danger.copy(alpha = 0.32f)),
             ) {
@@ -2200,10 +2204,10 @@ private fun SettingsNavigationCard(
     FscmCard(modifier = Modifier.clickable(onClick = onClick), padding = displayPolicy.cardPadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = InkStrong, fontWeight = FontWeight.Bold)
-                subtitle?.let { Text(it, color = InkSoft, style = MaterialTheme.typography.bodySmall) }
+                Text(title, color = FscmInkStrong, fontWeight = FontWeight.Bold)
+                subtitle?.let { Text(it, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall) }
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = InkSoft)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = FscmInkSoft)
         }
     }
 }
@@ -2261,8 +2265,8 @@ private fun TerminalFindSettingsCard(
     FscmCard(padding = displayPolicy.cardPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.terminal_find_title), color = InkStrong, fontWeight = FontWeight.Black)
-                Text(statusText, color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.terminal_find_title), color = FscmInkStrong, fontWeight = FontWeight.Black)
+                Text(statusText, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                 if (state.lastError.isNotBlank()) {
                     Text(state.lastError, color = Danger, style = MaterialTheme.typography.bodySmall)
                 }
@@ -2353,7 +2357,7 @@ private fun LanguageOption(
     ) {
         RadioButton(selected = selected, onClick = null)
         Spacer(Modifier.width(8.dp))
-        Text(label, color = InkStrong)
+        Text(label, color = FscmInkStrong)
     }
 }
 
@@ -2376,16 +2380,16 @@ private fun NamespaceRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) BrandSoft else Color.Transparent)
+            .background(if (selected) FscmBrandSoft else Color.Transparent)
             .clickable { onSwitchNamespace(namespace.id) }
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Workspaces, contentDescription = null, tint = if (selected) BrandMain else InkSoft)
+        Icon(Icons.Rounded.Workspaces, contentDescription = null, tint = if (selected) FscmBrandMain else FscmInkSoft)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(namespace.name, color = InkStrong, fontWeight = FontWeight.Bold)
-            Text(namespace.role.ifBlank { namespace.roleCode }, color = InkSoft, style = MaterialTheme.typography.labelMedium)
+            Text(namespace.name, color = FscmInkStrong, fontWeight = FontWeight.Bold)
+            Text(namespace.role.ifBlank { namespace.roleCode }, color = FscmInkSoft, style = MaterialTheme.typography.labelMedium)
         }
         if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Success)
     }
@@ -2455,12 +2459,12 @@ private fun ProductManagementScreen(
                     color = when {
                         isLocalCatalog && state.catalogStale -> Warning
                         isLocalCatalog -> Success
-                        else -> BrandMain
+                        else -> FscmBrandMain
                     },
                     containerColor = when {
                         isLocalCatalog && state.catalogStale -> Warning.copy(alpha = 0.12f)
                         isLocalCatalog -> Success.copy(alpha = 0.12f)
-                        else -> BrandSoft
+                        else -> FscmBrandSoft
                     },
                 )
             }
@@ -2485,14 +2489,14 @@ private fun ProductManagementScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(PageTop)
+                            .background(FscmPageTop)
                             .padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = InkSoft,
+                            tint = FscmInkSoft,
                             modifier = Modifier.size(20.dp),
                         )
                         val clipboardManager = LocalClipboardManager.current
@@ -2502,7 +2506,7 @@ private fun ProductManagementScreen(
                             placeholder = {
                                 Text(
                                     stringResource(R.string.product_manual_search),
-                                    color = InkSoft,
+                                    color = FscmInkSoft,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             },
@@ -2510,19 +2514,19 @@ private fun ProductManagementScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = Color.Transparent,
                                 unfocusedBorderColor = Color.Transparent,
-                                cursorColor = BrandMain,
+                                cursorColor = FscmBrandMain,
                             ),
                             trailingIcon = {
                                 Row {
                                     if (state.query.isNotEmpty()) {
                                         IconButton(onClick = { viewModel.setQuery("") }) {
-                                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.product_clear), tint = InkSoft, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.product_clear), tint = FscmInkSoft, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                     IconButton(onClick = {
                                         clipboardManager.getText()?.text?.let { viewModel.setQuery(it) }
                                     }) {
-                                        Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.product_paste), tint = BrandMain, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.product_paste), tint = FscmBrandMain, modifier = Modifier.size(18.dp))
                                     }
                                     ExactSearchButton(state.exactSearch, viewModel::toggleExactSearch)
                                 }
@@ -2538,7 +2542,7 @@ private fun ProductManagementScreen(
                                 cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
                             }
                         }) {
-                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.scan_receiving), tint = BrandMain)
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.scan_receiving), tint = FscmBrandMain)
                         }
                     }
                 }
@@ -2546,7 +2550,7 @@ private fun ProductManagementScreen(
                 Text(
                     stringResource(R.string.product_related_skus),
                     style = MaterialTheme.typography.titleSmall,
-                    color = InkStrong,
+                    color = FscmInkStrong,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -2604,7 +2608,7 @@ private fun ExactSearchButton(exactSearch: Boolean, onClick: () -> Unit) {
         Icon(
             imageVector = Icons.Rounded.CheckCircle,
             contentDescription = "精确查找",
-            tint = if (exactSearch) BrandMain else InkSoft,
+            tint = if (exactSearch) FscmBrandMain else FscmInkSoft,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -2682,7 +2686,7 @@ private fun SkuItem(
                 modifier = Modifier
                     .size(70.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(SurfaceMuted),
+                    .background(FscmSurfaceMuted),
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -2690,25 +2694,25 @@ private fun SkuItem(
                     text = skuName,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = InkStrong,
+                    color = FscmInkStrong,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(sku.code, style = MaterialTheme.typography.labelLarge, color = BrandMain, fontWeight = FontWeight.Black)
+                    Text(sku.code, style = MaterialTheme.typography.labelLarge, color = FscmBrandMain, fontWeight = FontWeight.Black)
                     Spacer(Modifier.width(4.dp))
                     if (printing) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else if (directPrint) {
-                        Icon(Icons.Rounded.Print, contentDescription = stringResource(R.string.product_print_label), tint = BrandMain.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Print, contentDescription = stringResource(R.string.product_print_label), tint = FscmBrandMain.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
                     } else {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = BrandMain.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = FscmBrandMain.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
                     }
                 }
                 Text(
                     listOfNotNull(sku.spec.takeIf { it.isNotBlank() }, sku.color.takeIf { it.isNotBlank() }, sku.size.takeIf { it.isNotBlank() }).joinToString(" / "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = InkSoft,
+                    color = FscmInkSoft,
                 )
             }
         }
@@ -2745,13 +2749,13 @@ private fun ReceivingSessionCard(session: ReceivingSession, onOpenDetail: (Long)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(session.code, color = InkStrong, fontWeight = FontWeight.Black)
-                Text(session.containerNo.ifBlank { session.warehouseName }, color = InkSoft)
+                Text(session.code, color = FscmInkStrong, fontWeight = FontWeight.Black)
+                Text(session.containerNo.ifBlank { session.warehouseName }, color = FscmInkSoft)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusChip(localizedStatusText(session.status), if (session.status == "completed") Success else Warning)
                 if (session.localCached) {
-                    StatusChip(stringResource(R.string.receiving_local), BrandMain)
+                    StatusChip(stringResource(R.string.receiving_local), FscmBrandMain)
                 }
             }
         }
@@ -2894,12 +2898,12 @@ private fun ReceivingDetailScreen(
                 )
             }
             item {
-                FscmCard(containerColor = BrandSoft) {
+                FscmCard(containerColor = FscmBrandSoft) {
                     SectionHeader(stringResource(R.string.business_recent_scans), "")
                     session.scanItems.take(10).forEach { item ->
                         ScanItemRow(item, onVoid = { viewModel.voidScan(sessionId, item) })
                     }
-                    if (session.scanItems.isEmpty()) Text(stringResource(R.string.receiving_no_scan_records), color = InkSoft, modifier = Modifier.padding(vertical = 12.dp))
+                    if (session.scanItems.isEmpty()) Text(stringResource(R.string.receiving_no_scan_records), color = FscmInkSoft, modifier = Modifier.padding(vertical = 12.dp))
                 }
             }
         } else if (state.loading) {
@@ -2917,11 +2921,11 @@ private fun ScanItemRow(item: ReceivingScanItem, onVoid: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(item.boxNo.ifBlank { item.labelCode.ifBlank { item.boxUid } }, color = InkStrong, fontWeight = FontWeight.Bold)
+            Text(item.boxNo.ifBlank { item.labelCode.ifBlank { item.boxUid } }, color = FscmInkStrong, fontWeight = FontWeight.Bold)
             if (item.rawCode.isNotBlank() && !item.rawCode.equals(item.labelCode, ignoreCase = true)) {
-                Text(item.rawCode, color = BrandDeep, style = MaterialTheme.typography.labelSmall)
+                Text(item.rawCode, color = FscmBrandDeep, style = MaterialTheme.typography.labelSmall)
             }
-            Text(stringResource(R.string.receiving_pieces_per_box, item.skuCode.ifBlank { "-" }, item.boxQty.takeIf { it > 0 } ?: item.qtyPerCarton), color = InkSoft, style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.receiving_pieces_per_box, item.skuCode.ifBlank { "-" }, item.boxQty.takeIf { it > 0 } ?: item.qtyPerCarton), color = FscmInkSoft, style = MaterialTheme.typography.labelMedium)
         }
         StatusChip(localizedStatusText(item.status), if (item.status == "normal") Success else Warning)
         TextButton(onClick = onVoid) { Text(stringResource(R.string.common_cancel)) }
@@ -2932,27 +2936,27 @@ private fun ScanItemRow(item: ReceivingScanItem, onVoid: () -> Unit) {
 private fun MiniStat(
     label: String,
     value: Int,
-    color: Color = BrandMain,
+    color: Color = FscmBrandMain,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(SurfaceMuted)
+            .background(FscmSurfaceMuted)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(value.toString(), color = color, fontWeight = FontWeight.Black)
-        Text(label, color = InkSoft, style = MaterialTheme.typography.labelSmall)
+        Text(label, color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
     }
 }
 
 @Composable
 private fun PageTitle(title: String, subtitle: String) {
     Column {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = InkStrong, fontWeight = FontWeight.Black)
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = FscmInkStrong, fontWeight = FontWeight.Black)
         Spacer(Modifier.height(3.dp))
-        Text(subtitle, color = InkSoft, style = MaterialTheme.typography.bodyMedium)
+        Text(subtitle, color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -2962,11 +2966,11 @@ private fun SectionHeader(title: String, trailing: String, onTrailing: (() -> Un
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = InkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(title, color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         if (trailing.isNotBlank()) {
             Text(
                 trailing,
-                color = BrandMain,
+                color = FscmBrandMain,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = if (onTrailing != null) Modifier.clickable(onClick = onTrailing) else Modifier,
@@ -2975,32 +2979,14 @@ private fun SectionHeader(title: String, trailing: String, onTrailing: (() -> Un
     }
 }
 
-@Composable
-private fun FscmCard(
-    modifier: Modifier = Modifier,
-    padding: Int = 18,
-    containerColor: Color = SurfaceRaised,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        border = BorderStroke(1.dp, if (containerColor == SurfaceRaised) StrokeSoft.copy(alpha = 0.78f) else Color.Transparent),
-    ) {
-        Column(Modifier.padding(padding.dp), content = content)
-    }
-}
-
 private fun FscmDisplayPolicy.pageContentPadding(): PaddingValues {
-    val horizontal = if (isCompact) 12.dp else 18.dp
+    val horizontal = if (isCompact) 12.dp else 16.dp
     return PaddingValues(start = horizontal, top = horizontal, end = horizontal, bottom = if (isCompact) 18.dp else 24.dp)
 }
 
 private fun FscmDisplayPolicy.sectionSpacing() = if (isCompact) 12.dp else 16.dp
 
-private fun FscmDisplayPolicy.cardPadding() = if (isCompact) 14 else 18
+private fun FscmDisplayPolicy.cardPadding() = if (isCompact) 12 else 16
 
 @StringRes
 internal fun localAppTitleResource(key: String): Int? = when (key) {
@@ -3079,37 +3065,8 @@ private fun localizedAppDescription(app: MobileAppEntry): String =
     }
 
 @Composable
-internal fun StatusChip(text: String, color: Color) {
-    StatusChip(text = text, color = color, containerColor = color.copy(alpha = 0.10f))
-}
-
-@Composable
-private fun StatusChip(text: String, color: Color, containerColor: Color) {
-    Text(
-        text,
-        color = color,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(containerColor)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    )
-}
-
-@Composable
-private fun Badge(text: String, color: Color) {
-    Text(
-        text,
-        color = Color.White,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Black,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(color)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
-}
+internal fun StatusChip(text: String, color: Color, containerColor: Color = color.copy(alpha = 0.09f)) =
+    FscmStatusChip(text, color, containerColor)
 
 @Composable
 private fun LinearLoadingCard(text: String) {
@@ -3117,7 +3074,7 @@ private fun LinearLoadingCard(text: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(12.dp))
-            Text(text, color = InkSoft)
+            Text(text, color = FscmInkSoft)
         }
     }
 }
@@ -3126,7 +3083,7 @@ private fun LinearLoadingCard(text: String) {
 internal fun FscmErrorCard(message: UiText, onRetry: () -> Unit) {
     FscmCard(modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.error_title), color = Danger, fontWeight = FontWeight.Bold)
-        Text(message.resolve(), color = InkSoft, modifier = Modifier.padding(vertical = 8.dp))
+        Text(message.resolve(), color = FscmInkSoft, modifier = Modifier.padding(vertical = 8.dp))
         TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
             Icon(Icons.Rounded.Refresh, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -3151,7 +3108,7 @@ private fun EmptyCard(text: String) {
     FscmCard(modifier = Modifier.fillMaxWidth()) {
         Text(
             text,
-            color = InkSoft,
+            color = FscmInkSoft,
             modifier = Modifier
                 .padding(vertical = 20.dp)
                 .align(Alignment.CenterHorizontally),
@@ -3191,7 +3148,7 @@ private fun GlobalSearchResultsOverlay(
             }
             if (state.loading) {
                 Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandMain)
+                    CircularProgressIndicator(color = FscmBrandMain)
                 }
             } else if (state.error != null) {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -3201,7 +3158,7 @@ private fun GlobalSearchResultsOverlay(
                 val hits = state.data?.hits.orEmpty()
                 if (hits.isEmpty()) {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.search_no_results), color = InkSoft)
+                        Text(stringResource(R.string.search_no_results), color = FscmInkSoft)
                     }
                 } else {
                     LazyColumn(
@@ -3236,9 +3193,9 @@ private fun SearchHitRow(hit: GlobalSearchHit, onClick: () -> Unit) {
                 .clip(RoundedCornerShape(8.dp))
                 .background(
                     when (hit.businessType.toBusinessTypeCode()) {
-                        BusinessTypeCode.SkuDetail -> BrandMain.copy(alpha = 0.1f)
-                        BusinessTypeCode.BoxLabelDetail -> Color(0xFF722ED1).copy(alpha = 0.1f)
-                        else -> BrandSoft
+                        BusinessTypeCode.SkuDetail -> FscmBrandMain.copy(alpha = 0.1f)
+                        BusinessTypeCode.BoxLabelDetail -> FscmBrandDeep.copy(alpha = 0.1f)
+                        else -> FscmBrandSoft
                     },
                 ),
             contentAlignment = Alignment.Center,
@@ -3251,23 +3208,23 @@ private fun SearchHitRow(hit: GlobalSearchHit, onClick: () -> Unit) {
                 },
                 contentDescription = null,
                 tint = when (hit.businessType.toBusinessTypeCode()) {
-                    BusinessTypeCode.SkuDetail -> BrandMain
-                    BusinessTypeCode.BoxLabelDetail -> Color(0xFF722ED1)
-                    else -> BrandMain
+                    BusinessTypeCode.SkuDetail -> FscmBrandMain
+                    BusinessTypeCode.BoxLabelDetail -> FscmBrandDeep
+                    else -> FscmBrandMain
                 },
                 modifier = Modifier.size(20.dp),
             )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(localApp?.let { localizedAppTitle(it) } ?: hit.title, color = InkStrong, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(localApp?.let { localizedAppTitle(it) } ?: hit.title, color = FscmInkStrong, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val subtitle = localApp?.let { localizedAppDescription(it) } ?: hit.subtitle
             if (subtitle.isNotBlank()) {
-                Text(subtitle, color = InkSoft, style = MaterialTheme.typography.labelSmall)
+                Text(subtitle, color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
             }
         }
         if (hit.status.isNotBlank()) {
-            StatusChip(hit.status, BrandMain)
+            StatusChip(hit.status, FscmBrandMain)
         }
     }
 }
@@ -3466,7 +3423,7 @@ private fun LabelPrintDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text(stringResource(R.string.device_loading_nodes), color = InkSoft)
+                            Text(stringResource(R.string.device_loading_nodes), color = FscmInkSoft)
                         }
                     }
                     state.options.isNotEmpty() -> {
@@ -3485,10 +3442,10 @@ private fun LabelPrintDialog(
                                     enabled = !state.submitting,
                                 )
                                 Column(Modifier.weight(1f)) {
-                                    Text(option.node.nodeName, fontWeight = FontWeight.Bold, color = InkStrong)
+                                    Text(option.node.nodeName, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                                     Text(
                                         "${option.template.displayName()} · ${option.template.printerName}",
-                                        color = InkSoft,
+                                        color = FscmInkSoft,
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -3496,7 +3453,7 @@ private fun LabelPrintDialog(
                                 }
                                 StatusChip(
                                     stringResource(if (option.localReachable) R.string.device_local_reachable else R.string.device_remote_queue),
-                                    if (option.localReachable) Success else BrandMain,
+                                    if (option.localReachable) Success else FscmBrandMain,
                                 )
                             }
                         }
@@ -3577,7 +3534,7 @@ internal fun BoxMarkPrintAction(
         onClick = onPrint,
         enabled = printEnabled && !submitting && !loadingOptions,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(14.dp),
     ) {
         if (submitting || loadingOptions) {
             CircularProgressIndicator(
@@ -3624,8 +3581,8 @@ private fun BoxLabelDetailCard(
         val clipboardManager = LocalClipboardManager.current
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(label.labelCode.ifBlank { stringResource(R.string.device_unassigned_code) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = InkStrong)
-                Text(stringResource(R.string.device_unique_id, label.boxUid), style = MaterialTheme.typography.labelMedium, color = InkSoft)
+                Text(label.labelCode.ifBlank { stringResource(R.string.device_unassigned_code) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = FscmInkStrong)
+                Text(stringResource(R.string.device_unique_id, label.boxUid), style = MaterialTheme.typography.labelMedium, color = FscmInkSoft)
             }
             StatusChip(
                 if (label.localFallback) stringResource(R.string.device_offline_parsed) else localizedStatusText(label.status),
@@ -3634,7 +3591,7 @@ private fun BoxLabelDetailCard(
                 } else if (label.status == "received") {
                     Success
                 } else {
-                    BrandMain
+                    FscmBrandMain
                 },
             )
         }
@@ -3693,7 +3650,7 @@ private fun BoxLabelDetailCard(
                 onClick = print,
                 enabled = printEnabled && !printSubmitting,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
             ) {
                 if (printSubmitting) {
                     CircularProgressIndicator(
@@ -3726,7 +3683,7 @@ private fun BoxLabelDetailCard(
         }
 
         Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.device_related_documents), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = InkStrong)
+        Text(stringResource(R.string.device_related_documents), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = FscmInkStrong)
         Spacer(Modifier.height(8.dp))
 
         DocumentRefRow(
@@ -3776,7 +3733,7 @@ internal fun BoxMarkPrintDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 label?.let {
-                    Text(it.labelCode, fontWeight = FontWeight.Bold, color = InkStrong)
+                    Text(it.labelCode, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                     Text(it.skuItems.joinToString(" / ") { sku -> "${sku.skuCode} × ${sku.qtyPerBox}" })
                     Text("计划箱内数量 ${it.plannedBoxQty} · ${it.dimensionText()}")
                     Spacer(Modifier.height(12.dp))
@@ -3795,18 +3752,18 @@ internal fun BoxMarkPrintDialog(
                             enabled = !submitting,
                         )
                         Column(Modifier.weight(1f)) {
-                            Text(option.node.nodeName.ifBlank { option.node.nodeId }, fontWeight = FontWeight.Bold, color = InkStrong)
+                            Text(option.node.nodeName.ifBlank { option.node.nodeId }, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                             Text(
                                 "${option.template.displayName()} · ${option.template.printerName}",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = InkSoft,
+                                color = FscmInkSoft,
                             )
                         }
                         StatusChip(
                             stringResource(if (option.localReachable) R.string.device_local_print else R.string.device_remote_queue),
-                            if (option.localReachable) Success else BrandMain,
+                            if (option.localReachable) Success else FscmBrandMain,
                         )
                     }
                 }
@@ -3816,7 +3773,7 @@ internal fun BoxMarkPrintDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(stringResource(R.string.device_print_copies), color = InkStrong, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.device_print_copies), color = FscmInkStrong, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { onCopiesChange(-1) }, enabled = copies > 1 && !submitting) {
                             Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.device_decrease_copies))
@@ -3843,8 +3800,8 @@ internal fun BoxMarkPrintDialog(
 @Composable
 private fun DetailItem(label: String, value: String) {
     Row(Modifier.padding(vertical = 4.dp)) {
-        Text(label, modifier = Modifier.width(80.dp), color = InkSoft, style = MaterialTheme.typography.bodyMedium)
-        Text(value, color = InkStrong, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(label, modifier = Modifier.width(80.dp), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
+        Text(value, color = FscmInkStrong, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -3855,10 +3812,10 @@ private fun CopyableDetailItem(
     clipboardManager: androidx.compose.ui.platform.ClipboardManager = LocalClipboardManager.current,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-        Text(label, modifier = Modifier.width(80.dp), color = InkSoft, style = MaterialTheme.typography.bodyMedium)
+        Text(label, modifier = Modifier.width(80.dp), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
         Text(
             value.ifBlank { "-" },
-            color = InkStrong,
+            color = FscmInkStrong,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -3870,7 +3827,7 @@ private fun CopyableDetailItem(
             enabled = value.isNotBlank(),
             modifier = Modifier.size(36.dp),
         ) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.common_copy), tint = BrandMain)
+            Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.common_copy), tint = FscmBrandMain)
         }
     }
 }
@@ -3890,14 +3847,14 @@ private fun DocumentRefRow(
             .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
             .padding(vertical = 6.dp),
     ) {
-        Text(label, modifier = Modifier.width(80.dp), color = InkSoft, style = MaterialTheme.typography.labelSmall)
-        Text(ref.code, color = BrandMain, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        StatusChip(localizedStatusText(ref.status), InkSoft)
+        Text(label, modifier = Modifier.width(80.dp), color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
+        Text(ref.code, color = FscmBrandMain, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        StatusChip(localizedStatusText(ref.status), FscmInkSoft)
         if (onClick != null) {
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = stringResource(R.string.device_view_detail, label),
-                tint = BrandMain,
+                tint = FscmBrandMain,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -3957,7 +3914,7 @@ private fun PdaModeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(BrandSoft.copy(alpha = 0.5f))
+                .background(FscmBrandSoft.copy(alpha = 0.5f))
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -3965,14 +3922,14 @@ private fun PdaModeScreen(
                 Icon(
                     Icons.Rounded.QrCodeScanner,
                     contentDescription = null,
-                    tint = BrandMain,
+                    tint = FscmBrandMain,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = stringResource(if (state.loading) R.string.device_scanning else R.string.feature_pda_scan_mode),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = BrandDeep,
+                    color = FscmBrandDeep,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
@@ -3995,12 +3952,12 @@ private fun PdaModeScreen(
         ) {
             if (state.query.isNotBlank()) {
                 item {
-                    FscmCard(modifier = Modifier.fillMaxWidth(), containerColor = BrandSoft.copy(alpha = 0.55f)) {
+                    FscmCard(modifier = Modifier.fillMaxWidth(), containerColor = FscmBrandSoft.copy(alpha = 0.55f)) {
                         SectionHeader(stringResource(R.string.business_recent_scans), "")
                         Spacer(Modifier.height(8.dp))
                         Text(
                             state.query,
-                            color = BrandDeep,
+                            color = FscmBrandDeep,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
                         )
@@ -4020,7 +3977,7 @@ private fun PdaModeScreen(
                         Text(
                             stringResource(R.string.device_scan_result, state.query),
                             style = MaterialTheme.typography.labelMedium,
-                            color = InkSoft,
+                            color = FscmInkSoft,
                             modifier = Modifier.padding(bottom = 8.dp, start = 4.dp),
                         )
                         when (result) {
@@ -4045,14 +4002,14 @@ private fun PdaModeScreen(
                                 Icons.Rounded.QrCode,
                                 contentDescription = null,
                                 modifier = Modifier.size(80.dp),
-                                tint = StrokeSoft,
+                                tint = FscmStrokeSoft,
                             )
                             Spacer(Modifier.height(16.dp))
-                            Text(stringResource(R.string.device_waiting_scan), color = InkSoft)
+                            Text(stringResource(R.string.device_waiting_scan), color = FscmInkSoft)
                             Text(
                                 stringResource(R.string.device_scan_instruction),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = InkSoft.copy(alpha = 0.7f),
+                                color = FscmInkSoft.copy(alpha = 0.7f),
                             )
                         }
                     }
@@ -4136,7 +4093,7 @@ private fun LabelPrintScreen(
         item {
             FscmCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.device_label_content), modifier = Modifier.weight(1f), color = InkStrong, fontWeight = FontWeight.Black)
+                    Text(stringResource(R.string.device_label_content), modifier = Modifier.weight(1f), color = FscmInkStrong, fontWeight = FontWeight.Black)
                     StatusChip(stringResource(if (intentMode) R.string.device_broadcast_mode else R.string.device_keyboard_mode), if (intentMode) Success else Warning)
                 }
                 Spacer(Modifier.height(10.dp))
@@ -4157,7 +4114,7 @@ private fun LabelPrintScreen(
                     modifier = Modifier
                         .fillMaxWidth(),
                     placeholder = { Text(stringResource(R.string.device_enter_scan_value)) },
-                    leadingIcon = { Icon(Icons.Rounded.QrCode, contentDescription = null, tint = BrandMain) },
+                    leadingIcon = { Icon(Icons.Rounded.QrCode, contentDescription = null, tint = FscmBrandMain) },
                     trailingIcon = {
                         Row {
                             if (state.content.isNotEmpty()) {
@@ -4196,7 +4153,7 @@ private fun LabelPrintScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.device_available_templates), modifier = Modifier.weight(1f), color = InkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.device_available_templates), modifier = Modifier.weight(1f), color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
                 IconButton(onClick = viewModel::loadOptions, enabled = !state.loadingOptions) {
                     if (state.loadingOptions) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -4249,13 +4206,13 @@ private fun LabelPrintTemplateTile(
 ) {
     Card(
         modifier = modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = if (selected) BrandSoft else SurfaceRaised),
-        border = BorderStroke(1.dp, if (selected) BrandMain else StrokeSoft),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = if (selected) FscmBrandSoft else FscmSurfaceRaised),
+        border = BorderStroke(1.dp, if (selected) FscmBrandMain else FscmStrokeSoft),
     ) {
         Column(Modifier.fillMaxSize().padding(12.dp)) {
             Box(
-                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(BrandMain),
+                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(FscmBrandMain),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.Print, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -4263,7 +4220,7 @@ private fun LabelPrintTemplateTile(
             Spacer(Modifier.height(7.dp))
             Text(
                 option.template.displayName(),
-                color = InkStrong,
+                color = FscmInkStrong,
                 fontWeight = FontWeight.Black,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 2,
@@ -4272,7 +4229,7 @@ private fun LabelPrintTemplateTile(
             Spacer(Modifier.weight(1f))
             Text(
                 "${option.template.widthMM} × ${option.template.heightMM} mm · ${stringResource(labelLayoutResource(option.template.layoutStyle))}",
-                color = InkSoft,
+                color = FscmInkSoft,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -4281,14 +4238,14 @@ private fun LabelPrintTemplateTile(
                 Text(
                     option.node.nodeName,
                     modifier = Modifier.weight(1f),
-                    color = InkSoft,
+                    color = FscmInkSoft,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     stringResource(if (option.localReachable) R.string.device_local_print else R.string.device_remote_queue),
-                    color = if (option.localReachable) Success else BrandMain,
+                    color = if (option.localReachable) Success else FscmBrandMain,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -4313,10 +4270,10 @@ private fun LabelPrintConfirmationDialog(
         title = { Text(stringResource(R.string.device_confirm_label_print), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(option.template.displayName(), color = InkStrong, fontWeight = FontWeight.Bold)
-                Text("${option.node.nodeName} · ${option.template.printerName}", color = InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(labelLayoutResource(option.template.layoutStyle)), color = InkSoft)
-                Text(content, color = InkStrong, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(option.template.displayName(), color = FscmInkStrong, fontWeight = FontWeight.Bold)
+                Text("${option.node.nodeName} · ${option.template.printerName}", color = FscmInkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(labelLayoutResource(option.template.layoutStyle)), color = FscmInkSoft)
+                Text(content, color = FscmInkStrong, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.device_print_copies), modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
                     IconButton(onClick = { onCopiesChange(-1) }, enabled = copies > 1 && !submitting) {
@@ -4384,8 +4341,8 @@ private fun EdgeNodesScreen(
         item {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.device_edge_service_nodes), color = InkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
-                    Text(stringResource(R.string.edge_nodes_summary, nodes.size, nodes.count { it.localReachable }), color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.device_edge_service_nodes), color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.edge_nodes_summary, nodes.size, nodes.count { it.localReachable }), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = viewModel::load, enabled = !state.loading) {
                     if (state.loading && nodes.isNotEmpty()) {
@@ -4398,12 +4355,12 @@ private fun EdgeNodesScreen(
         }
         item {
             FscmCard {
-                Text(stringResource(R.string.edge_auto_policy), color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.edge_auto_policy), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { if (state.discovering) viewModel.cancelDiscovery() else viewModel.discover() }, enabled = !state.loading) {
                     Text(stringResource(if (state.discovering) R.string.edge_cancel_discovery else R.string.edge_discover))
                 }
                 if (state.discovering) LinearProgressIndicator(Modifier.fillMaxWidth())
-                state.discoveryMessage?.let { Text(it, color = InkSoft) }
+                state.discoveryMessage?.let { Text(it, color = FscmInkSoft) }
             }
         }
         if (state.loading && nodes.isEmpty()) item { LinearLoadingCard(stringResource(R.string.device_loading_edge_nodes)) }
@@ -4431,18 +4388,18 @@ private fun EdgeNodeListCard(
     FscmCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDetail)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(node.nodeName.ifBlank { node.nodeId }, color = InkStrong, fontWeight = FontWeight.Black)
-                Text(node.nodeId, color = InkSoft, style = MaterialTheme.typography.labelMedium)
+                Text(node.nodeName.ifBlank { node.nodeId }, color = FscmInkStrong, fontWeight = FontWeight.Black)
+                Text(node.nodeId, color = FscmInkSoft, style = MaterialTheme.typography.labelMedium)
             }
             StatusChip(
                 stringResource(if (status.localReachable) R.string.device_local_reachable else R.string.device_remote_available),
-                if (status.localReachable) Success else BrandMain,
+                if (status.localReachable) Success else FscmBrandMain,
             )
-            if (isDefault) StatusChip(stringResource(R.string.device_default_node), BrandMain)
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = InkSoft)
+            if (isDefault) StatusChip(stringResource(R.string.device_default_node), FscmBrandMain)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = FscmInkSoft)
         }
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.device_printer_template_summary, node.printInventory.printers.count { it.status == "ready" }, node.printInventory.printers.size, node.printInventory.templates.count { it.available }, node.printInventory.templates.size), color = InkSoft, style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.device_printer_template_summary, node.printInventory.printers.count { it.status == "ready" }, node.printInventory.printers.size, node.printInventory.templates.count { it.available }, node.printInventory.templates.size), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = onSetDefault, enabled = !isDefault) { Text(stringResource(R.string.device_set_default_node)) }
     }
 }
@@ -4466,7 +4423,7 @@ private fun EdgeNodeDetailScreen(
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             FscmCard(modifier = Modifier.fillMaxWidth()) {
-                Text(node.nodeName.ifBlank { node.nodeId }, color = InkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+                Text(node.nodeName.ifBlank { node.nodeId }, color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
                 DiagnosticText(stringResource(R.string.device_node_id), node.nodeId)
                 DiagnosticText(stringResource(R.string.device_lan_address), node.lanBaseUrl.ifBlank { stringResource(R.string.common_unavailable) })
                 DiagnosticText(stringResource(R.string.device_connection_type), stringResource(if (status.localReachable) R.string.device_local_connection else R.string.device_backend_queue))
@@ -4476,12 +4433,12 @@ private fun EdgeNodeDetailScreen(
         if (isDefault) {
             item {
                 FscmCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.device_sku_quick_print), color = InkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.device_sku_quick_print), color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(value = state.skuLabelPrefix, onValueChange = viewModel::updateSkuLabelPrefix, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.device_label_prefix)) }, singleLine = true)
                     skuTemplates.forEach { option ->
                         Row(Modifier.fillMaxWidth().clickable { viewModel.selectSkuTemplate(node.id, option.template.code) }, verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = option.template.code == state.defaultSkuPrintTemplateCode, onClick = { viewModel.selectSkuTemplate(node.id, option.template.code) })
-                            Text(option.template.displayName(), color = InkStrong, modifier = Modifier.weight(1f))
+                            Text(option.template.displayName(), color = FscmInkStrong, modifier = Modifier.weight(1f))
                         }
                     }
                     if (skuTemplates.isEmpty()) Text(stringResource(R.string.device_no_print_nodes), color = Warning)
@@ -4489,18 +4446,18 @@ private fun EdgeNodeDetailScreen(
             }
             item {
                 FscmCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.device_box_mark_quick_print), color = InkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.device_box_mark_quick_print), color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
                     boxTemplates.forEach { option ->
                         Row(Modifier.fillMaxWidth().clickable { viewModel.selectBoxMarkTemplate(node.id, option.template.code) }, verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = option.template.code == state.defaultBoxMarkPrintTemplateCode, onClick = { viewModel.selectBoxMarkTemplate(node.id, option.template.code) })
-                            Text(option.template.displayName(), color = InkStrong, modifier = Modifier.weight(1f))
+                            Text(option.template.displayName(), color = FscmInkStrong, modifier = Modifier.weight(1f))
                         }
                     }
                     if (boxTemplates.isEmpty()) Text(stringResource(R.string.device_no_box_mark_nodes), color = Warning)
                 }
             }
         } else {
-            item { Text(stringResource(R.string.device_node_detail_default_hint), color = InkSoft) }
+            item { Text(stringResource(R.string.device_node_detail_default_hint), color = FscmInkSoft) }
         }
     }
 }
@@ -4532,12 +4489,12 @@ private fun PdaSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            FscmCard(modifier = Modifier.fillMaxWidth(), containerColor = BrandSoft.copy(alpha = 0.5f)) {
+            FscmCard(modifier = Modifier.fillMaxWidth(), containerColor = FscmBrandSoft.copy(alpha = 0.5f)) {
                 SectionHeader(stringResource(R.string.feature_pda_settings), stringResource(R.string.device_global_mode))
                 Spacer(Modifier.height(8.dp))
                 Text(
                     stringResource(R.string.device_settings_description),
-                    color = InkSoft,
+                    color = FscmInkSoft,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -4624,8 +4581,8 @@ private fun ScannerModeButton(
         Button(
             onClick = onClick,
             modifier = modifier,
-            shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = BrandMain),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = FscmBrandMain),
         ) {
             Text(title)
         }
@@ -4633,7 +4590,7 @@ private fun ScannerModeButton(
         OutlinedButton(
             onClick = onClick,
             modifier = modifier,
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(14.dp),
         ) {
             Text(title)
         }
@@ -4657,7 +4614,7 @@ private fun ScannerDiagnosticsCard(
             Text(stringResource(R.string.device_event_recording), modifier = Modifier.weight(1f))
             androidx.compose.material3.Switch(checked = scannerState.eventRecording, onCheckedChange = onRecordingChange)
         }
-        Text(stringResource(R.string.device_event_privacy), style = MaterialTheme.typography.bodySmall, color = InkSoft)
+        Text(stringResource(R.string.device_event_privacy), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
         Text(stringResource(R.string.device_event_count, scannerState.inputEvents.size), style = MaterialTheme.typography.bodySmall)
         DiagnosticText(stringResource(R.string.device_build_info), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) / Android ${Build.VERSION.RELEASE} / ${Build.MANUFACTURER} ${Build.MODEL}")
         scannerState.inputEvents.takeLast(8).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -4668,7 +4625,7 @@ private fun ScannerDiagnosticsCard(
                 stringResource(if (scannerState.registered) R.string.device_receiver_enabled else R.string.device_waiting_resume),
                 if (scannerState.registered) Success else Warning,
             )
-            StatusChip(stringResource(R.string.device_action_count, scannerState.profile.actions.size), BrandMain)
+            StatusChip(stringResource(R.string.device_action_count, scannerState.profile.actions.size), FscmBrandMain)
             StatusChip(stringResource(R.string.device_extra_count, scannerState.profile.extraKeys.size), Teal)
             StatusChip(
                 when (scannerState.effectiveMode) {
@@ -4752,14 +4709,14 @@ private fun ScannerDiagnosticsCard(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 onClick = onCopy,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 Text(stringResource(R.string.device_copy_diagnostics))
             }
             OutlinedButton(
                 onClick = onClear,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 Text(stringResource(R.string.device_clear_results))
@@ -4774,13 +4731,13 @@ private fun DiagnosticText(label: String, value: String) {
         Text(
             label,
             modifier = Modifier.width(86.dp),
-            color = InkSoft,
+            color = FscmInkSoft,
             style = MaterialTheme.typography.labelMedium,
         )
         Text(
             value,
             modifier = Modifier.weight(1f),
-            color = InkStrong,
+            color = FscmInkStrong,
             style = MaterialTheme.typography.labelMedium,
         )
     }
@@ -4833,12 +4790,12 @@ private fun SkuDetailCard(sku: Sku, onPrint: (() -> Unit)? = null) {
                 modifier = Modifier
                     .size(100.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(SurfaceMuted),
+                    .background(FscmSurfaceMuted),
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(sku.code, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = BrandMain)
-                Text(sku.name.ifBlank { sku.product?.name ?: stringResource(R.string.product_unnamed_sku) }, style = MaterialTheme.typography.bodyMedium, color = InkStrong, fontWeight = FontWeight.Bold)
+                Text(sku.code, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = FscmBrandMain)
+                Text(sku.name.ifBlank { sku.product?.name ?: stringResource(R.string.product_unnamed_sku) }, style = MaterialTheme.typography.bodyMedium, color = FscmInkStrong, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -4849,9 +4806,9 @@ private fun SkuDetailCard(sku: Sku, onPrint: (() -> Unit)? = null) {
 
         sku.product?.let { product ->
             Spacer(Modifier.height(12.dp))
-            Divider(color = StrokeSoft, thickness = 0.5.dp)
+            Divider(color = FscmStrokeSoft, thickness = 0.5.dp)
             Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.device_product_info), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = InkStrong)
+            Text(stringResource(R.string.device_product_info), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = FscmInkStrong)
             Spacer(Modifier.height(8.dp))
             DetailItem(stringResource(R.string.device_product_name), product.name)
             DetailItem(stringResource(R.string.device_product_code), product.code)

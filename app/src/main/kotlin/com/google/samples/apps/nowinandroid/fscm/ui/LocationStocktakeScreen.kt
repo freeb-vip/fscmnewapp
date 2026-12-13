@@ -22,6 +22,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -79,6 +81,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.CountTask
 import com.google.samples.apps.nowinandroid.fscm.data.OfflineCodeOption
@@ -190,7 +194,7 @@ fun LocationStocktakeScreen(session: SessionState, viewModel: LocationStocktakeV
                                         Text(stringResource(R.string.st_verified_quantity), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text("${record?.verifiedQuantity ?: "—"} ${task.unit}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                                         Text(stringResource(R.string.st_verified_time, stocktakeTime(record?.verifiedAt)), style = MaterialTheme.typography.bodySmall)
-                                        Button(onClick = { viewModel.quick(keepLocation = true) }, enabled = state.canQuick, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.st_continue_quick)) }
+                                        Button(onClick = { viewModel.quick(keepLocation = true) }, enabled = state.canQuick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.st_continue_quick)) }
                                     }
                                 }
                             }
@@ -203,7 +207,7 @@ fun LocationStocktakeScreen(session: SessionState, viewModel: LocationStocktakeV
                                         StocktakeIdentity(state.location, state.sku)
                                         Text("${state.pending!!.countedQuantity} ${task.unit}", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                                         Text(stringResource(R.string.st_pending))
-                                        Button(onClick = { viewModel.submit() }, enabled = !state.submitting && state.canWrite, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (state.submitting) R.string.st_submitting else R.string.st_recover)) }
+                                        Button(onClick = { viewModel.submit() }, enabled = !state.submitting && state.canWrite, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(if (state.submitting) R.string.st_submitting else R.string.st_recover)) }
                                     }
                                 }
                             }
@@ -318,14 +322,14 @@ internal fun StocktakeIdentity(location: String, sku: String) {
 
 @Composable
 private fun CountTaskCard(task: CountTask, claim: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Card(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, disabledContainerColor = MaterialTheme.colorScheme.surface, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+    Card(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, FscmStrokeSoft), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, disabledContainerColor = MaterialTheme.colorScheme.surface, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(task.sku.ifBlank { stringResource(R.string.st_choose_sku) }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(task.locationCode.ifBlank { stringResource(R.string.st_choose_location) }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(task.locationCode.ifBlank { stringResource(R.string.st_choose_location) }, color = FscmBrandDeep, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(task.draftQuantity?.let { "$it ${task.unit}" } ?: stringResource(R.string.st_to_count), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
-            Text(stringResource(countTaskStatusResource(task.status)), color = MaterialTheme.colorScheme.primary)
+            StatusChip(stringResource(countTaskStatusResource(task.status)), FscmBrandDeep)
             if (task.productName.isNotBlank()) Text(task.productName, style = MaterialTheme.typography.bodySmall)
             if (task.operatorName.isNotBlank()) Text(stringResource(R.string.st_operator, task.operatorName, stocktakeTime(task.claimedAt)), style = MaterialTheme.typography.bodySmall)
             Text(stocktakeTime(task.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -336,7 +340,7 @@ private fun CountTaskCard(task: CountTask, claim: Boolean, enabled: Boolean, onC
 
 @Composable
 internal fun StocktakeChoice(stock: StocktakeStock, showSku: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Card(onClick = onClick, enabled = enabled && (stock.onHand?.let { it >= 0 } == true), modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, disabledContainerColor = MaterialTheme.colorScheme.surface, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+    Card(onClick = onClick, enabled = enabled && (stock.onHand?.let { it >= 0 } == true), modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, FscmStrokeSoft), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, disabledContainerColor = MaterialTheme.colorScheme.surface, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (showSku) stock.sku else stock.locationCode, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -413,7 +417,7 @@ internal fun StocktakeQuantityPanel(state: LocationStocktakeUiState, onQuantity:
             Text(stringResource(R.string.st_delta, delta?.let { if (it > 0) "+$it" else "$it" } ?: "—"), color = if (delta != null && delta != 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             if (state.expired) Text(stringResource(R.string.st_expired), color = MaterialTheme.colorScheme.error)
             if (state.expired || state.lookup == null) OutlinedButton(onClick = onRequery, enabled = !state.locked) { Text(stringResource(R.string.st_query_again)) }
-            Button(onClick = onFinish, enabled = state.readyToSubmit, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.st_finish)) }
+            Button(onClick = onFinish, enabled = state.readyToSubmit, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.st_finish)) }
         }
     }
 }

@@ -17,6 +17,9 @@
 package com.google.samples.apps.nowinandroid.fscm.ui
 
 import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.samples.apps.nowinandroid.R
@@ -26,7 +29,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillBucket
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillDetail
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillGroup
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillQuery
-import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillSummary
+import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerFilteredSummary
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerPaymentBillRepository
 import com.google.samples.apps.nowinandroid.fscm.data.PaymentAttachment
 import com.google.samples.apps.nowinandroid.fscm.data.PaymentConfigOption
@@ -52,7 +55,9 @@ data class ManufacturerPaymentBillsUiState(
     val endDate: String = "",
     val showFilters: Boolean = false,
     val groups: List<ManufacturerBillGroup> = emptyList(),
-    val summary: ManufacturerBillSummary = ManufacturerBillSummary(),
+    val filteredSummary: ManufacturerFilteredSummary? = null,
+    val appliedQuery: String = "",
+    val retryMore: Boolean = false,
     val page: Int = 0,
     val total: Int = 0,
     val hasMore: Boolean = false,
@@ -66,7 +71,31 @@ class ManufacturerPaymentBillsViewModel @Inject constructor(
     private val _state = MutableStateFlow(ManufacturerPaymentBillsUiState())
     val state = _state.asStateFlow()
 
-    fun load(reset: Boolean = true) {
+    val listState = LazyListState()
+    val expanded = mutableStateMapOf<Long, Boolean>()
+
+    private var lastLoaded = 0L
+    private var invalidated = false
+
+    fun invalidate() {
+        invalidated = true
+    }
+
+    fun resume() {
+        if (invalidated || state.value.page == 0 || SystemClock.elapsedRealtime() - lastLoaded >= 60_000) {
+            load(restorePages = true)
+        }
+    }
+
+    fun search() {
+        if (state.value.loading || state.value.loadingMore) return
+        expanded.clear()
+        listState.requestScrollToItem(0)
+        _state.update { it.copy(groups = emptyList(), appliedQuery = it.query.trim(), filteredSummary = null, page = 0, hasMore = false) }
+        load()
+    }
+
+    fun load(reset: Boolean = true, restorePages: Boolean = false) {
         val current = _state.value
         if (current.loading || current.loadingMore) return
         val nextPage = if (reset) 1 else current.page + 1
@@ -74,23 +103,29 @@ class ManufacturerPaymentBillsViewModel @Inject constructor(
         viewModelScope.launch {
             val snapshot = _state.value
             runCatching {
-                repository.groups(
-                    ManufacturerBillQuery(
-                        bucket = snapshot.bucket,
-                        keyword = snapshot.query,
-                        startDate = snapshot.startDate,
-                        endDate = snapshot.endDate,
-                        page = nextPage,
-                    ),
-                )
+                val lastPage = if (restorePages) snapshot.page.coerceAtLeast(1) else nextPage
+                val pages = (nextPage..lastPage).map { pageNumber ->
+                    repository.groups(
+                        ManufacturerBillQuery(
+                            bucket = snapshot.bucket,
+                            keyword = snapshot.appliedQuery,
+                            startDate = snapshot.startDate,
+                            endDate = snapshot.endDate,
+                            page = pageNumber,
+                        ),
+                    )
+                }
+                pages.last().copy(items = pages.flatMap { it.items }.distinctBy { it.supplierOrder.id })
             }.onSuccess { page ->
+                lastLoaded = SystemClock.elapsedRealtime()
+                invalidated = false
                 _state.update { state ->
                     val groups = if (reset) page.items else (state.groups + page.items).distinctBy { it.supplierOrder.id }
                     state.copy(
                         loading = false,
                         loadingMore = false,
                         groups = groups,
-                        summary = page.summary,
+                        filteredSummary = page.filteredSummary,
                         page = page.page,
                         total = page.total,
                         hasMore = groups.size < page.total,
@@ -101,6 +136,7 @@ class ManufacturerPaymentBillsViewModel @Inject constructor(
                     it.copy(
                         loading = false,
                         loadingMore = false,
+                        retryMore = !reset,
                         error = error.paymentBillMessage(R.string.manufacturer_bills_load_failed),
                     )
                 }
@@ -109,8 +145,9 @@ class ManufacturerPaymentBillsViewModel @Inject constructor(
     }
 
     fun setBucket(bucket: ManufacturerBillBucket) {
+        if (bucket == state.value.bucket || state.value.loading || state.value.loadingMore) return
         _state.update { it.copy(bucket = bucket) }
-        load(true)
+        search()
     }
 
     fun setQuery(value: String) = _state.update { it.copy(query = value) }
@@ -127,7 +164,7 @@ class ManufacturerPaymentBillsViewModel @Inject constructor(
                 showFilters = false,
             )
         }
-        load(true)
+        search()
     }
 
     fun consumeError() = _state.update { it.copy(error = null) }
@@ -351,7 +388,7 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
         val detail = state.detail ?: return
         val error = validateManufacturerBillAction(state, detail)
         if (error != null) {
-            _state.update { it.copy(error = UiText.Dynamic(error)) }
+            _state.update { it.copy(error = error) }
         } else {
             _state.update { it.copy(confirmSubmit = true, error = null) }
         }
@@ -478,45 +515,47 @@ internal fun preferredPaymentOption(current: String, options: List<PaymentConfig
 internal fun validateManufacturerBillAction(
     state: ManufacturerPaymentBillDetailUiState,
     detail: ManufacturerBillDetail,
-): String? {
-    val action = state.action ?: return "请选择操作"
+): UiText? {
+    val action = state.action ?: return UiText.Resource(R.string.mb_action_required)
     val bill = detail.bill
     // The confirmation dialog may outlive a refresh, so re-check server-owned state before submission.
-    if (bill.approvalProvider != "local") return "企微审批账单不能在 App 内处理"
+    if (bill.approvalProvider != "local") return UiText.Resource(R.string.mb_wecom)
     if (action == ManufacturerBillAction.Reject) {
-        if (bill.status != "submitted") return "仅待付款账单可驳回"
-        return if (state.remark.isBlank()) "请填写驳回原因" else null
+        if (bill.status != "submitted") return UiText.Resource(R.string.mb_not_rejectable)
+        return if (state.remark.isBlank()) UiText.Resource(R.string.mb_reason_required) else null
     }
-    if (action == ManufacturerBillAction.Approve && bill.status != "submitted") return "仅待付款账单可付款"
+    if (action == ManufacturerBillAction.Approve && bill.status != "submitted") return UiText.Resource(R.string.mb_not_payable)
     if (action == ManufacturerBillAction.Pay && (bill.status != "partial_paid" || bill.paymentStrategy != "deposit_payment")) {
-        return "当前账单不支持继续分次付款"
+        return UiText.Resource(R.string.mb_no_split)
     }
-    if (detail.paymentExecution?.canExecute == false) return detail.paymentExecution.blockedReason.ifBlank { "当前账单不能执行付款" }
-    if (!state.isCreditApproval && state.paymentInfoId == null) return "请选择厂家付款信息"
-    if (state.paymentMethod.isBlank()) return "请选择付款方式"
-    if (state.paymentSource.isBlank()) return "请选择付款来源"
+    if (detail.paymentExecution?.canExecute == false) return detail.paymentExecution.blockedReason.takeIf(String::isNotBlank)?.let(UiText::Dynamic) ?: UiText.Resource(R.string.mb_blocked)
+    if (!state.isCreditApproval && state.paymentInfoId == null) return UiText.Resource(R.string.mb_choose_info)
+    if (state.paymentMethod.isBlank()) return UiText.Resource(R.string.mb_choose_method)
+    if (state.paymentSource.isBlank()) return UiText.Resource(R.string.mb_choose_source)
     if (state.isCreditApproval) {
-        if (state.chengyisheOrderNo.isBlank()) return "请填写诚意赊订单号"
+        if (state.chengyisheOrderNo.isBlank()) return UiText.Resource(R.string.mb_enter_id)
     }
-    val amount = state.amount.toDoubleOrNull() ?: return "请输入有效付款金额"
-    if (!amount.isFinite() || amount <= 0) return "实付金额必须大于 0"
-    if (amount > bill.remainingAmount + 0.001) return "付款金额不能超过剩余应付金额"
+    val amount = state.amount.toDoubleOrNull() ?: return UiText.Resource(R.string.mb_enter_amount)
+    if (!amount.isFinite() || amount <= 0) return UiText.Resource(R.string.mb_positive)
+    if (amount > bill.remainingAmount + 0.001) return UiText.Resource(R.string.mb_excess)
     if (action == ManufacturerBillAction.Approve && state.partialPayment && amount >= bill.remainingAmount - 0.001) {
-        return "预付定金必须小于剩余应付金额"
+        return UiText.Resource(R.string.mb_deposit_limit)
     }
     if (action == ManufacturerBillAction.Approve && !state.partialPayment && kotlin.math.abs(amount - bill.remainingAmount) > 0.001) {
-        return "标准付款必须一次付清"
+        return UiText.Resource(R.string.mb_must_full)
     }
     if (action == ManufacturerBillAction.Pay && !state.paymentDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
-        return "付款日期格式应为 YYYY-MM-DD"
+        return UiText.Resource(R.string.mb_date_error)
     }
     return null
 }
 
-private fun Throwable.paymentBillMessage(fallback: Int): UiText =
-    (this as? FscmApiException)?.serverMessage?.takeIf(String::isNotBlank)?.let(UiText::Dynamic)
-        ?: message?.takeIf(String::isNotBlank)?.let(UiText::Dynamic)
-        ?: UiText.Resource(fallback)
+private fun Throwable.paymentBillMessage(fallback: Int): UiText = when {
+    this is FscmApiException && statusCode in listOf(401, 403) -> UiText.Resource(R.string.mb_access)
+    this is FscmApiException && statusCode == 409 -> UiText.Resource(R.string.mb_changed)
+    this is java.io.IOException -> UiText.Resource(R.string.mb_network)
+    else -> UiText.Resource(fallback)
+}
 
 private fun Double.moneyInput(): String = "%.2f".format(Locale.US, this)
 

@@ -25,22 +25,22 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.data.util.NetworkMonitor
 import com.google.samples.apps.nowinandroid.fscm.data.AutoPurchaseReceivingRepository
 import com.google.samples.apps.nowinandroid.fscm.data.AutoReceiptScanSnapshot
@@ -63,6 +64,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.ReceiptRecord
 import com.google.samples.apps.nowinandroid.fscm.data.SessionStore
 import com.google.samples.apps.nowinandroid.fscm.data.receiptTaskActive
 import com.google.samples.apps.nowinandroid.fscm.data.receiptTaskRetryable
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -279,14 +281,19 @@ internal fun purchaseReceiptStatus(status: String): String = when (status) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PurchaseReceivingCard(sessionId: Long) {
+fun PurchaseReceivingCard(sessionId: Long, onOverlayChange: (Boolean) -> Unit = {}) {
     val viewModel: PurchaseReceivingViewModel = hiltViewModel(key = "purchase-receiving-$sessionId")
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val overlay = state.detailsOpen || state.crossRecord != null || state.attemptJob.isNotBlank() || state.historyOpen
+    DisposableEffect(overlay) {
+        onOverlayChange(overlay)
+        onDispose { onOverlayChange(false) }
+    }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(sessionId, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.follow(sessionId) }
     }
-    Card(Modifier.fillMaxWidth()) {
+    FscmCard(Modifier.fillMaxWidth(), padding = 0) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("采购入库", style = MaterialTheme.typography.titleMedium)
@@ -340,11 +347,11 @@ fun PurchaseReceivingCard(sessionId: Long) {
                 Text("未入库包含失败、处理中和待核实；扫码同步不代表采购入库成功。", style = MaterialTheme.typography.bodySmall)
                 if (state.message.isNotBlank()) Text(state.message, color = MaterialTheme.colorScheme.error)
                 if (state.selectedTab == 0) {
-                    OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("产品名称 / 编码 / SKU") })
+                    BusinessSearchField(query, stringResource(R.string.ui_product_search), { query = it }, onSearch = { query = query.trim() }, onClear = { query = "" })
                     val products = state.data?.products.orEmpty().filter { product -> (listOf(product.productCode, product.productName) + product.skuCodes).any { it.contains(query.trim(), ignoreCase = true) } }
                     LazyColumn(Modifier.heightIn(max = 520.dp)) {
                         items(products, key = { it.productId }) { product -> ReceiptProductRow(product) }
-                        if (products.isEmpty()) item { Text("暂无匹配产品", Modifier.padding(vertical = 16.dp)) }
+                        if (products.isEmpty()) item { BusinessEmpty(stringResource(R.string.ui_no_products)) }
                     }
                 } else {
                     LazyColumn(Modifier.heightIn(max = 520.dp)) {

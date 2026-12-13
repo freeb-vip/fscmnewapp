@@ -25,10 +25,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,22 +44,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Payment
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -67,19 +65,22 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,10 +89,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,26 +103,32 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillBucket
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillGroup
+import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerFilteredSummary
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerPaymentBill
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerPaymentInfo
 import com.google.samples.apps.nowinandroid.fscm.data.PaymentAttachment
 import com.google.samples.apps.nowinandroid.fscm.data.PaymentConfigOption
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Locale
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareAlertDialog as AlertDialog
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareBackHandler as BackHandler
-
-private val BillBackground = Color(0xFFF5F8FF)
-private val BillStroke = Color(0xFFDCE8FA)
-private val BillInk = Color(0xFF102A43)
-private val BillMuted = Color(0xFF6B7C93)
-private val BillBlue = Color(0xFF1677FF)
-private val BillDeepBlue = Color(0xFF0958D9)
-private val BillSuccess = Color(0xFF389E0D)
-private val BillWarning = Color(0xFFD48806)
-private val BillDanger = Color(0xFFCF1322)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,8 +138,8 @@ fun ManufacturerPaymentBillsScreen(
     viewModel: ManufacturerPaymentBillsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val expanded = remember { mutableStateMapOf<Long, Boolean>() }
-    LaunchedEffect(Unit) { viewModel.load(true) }
+    val expanded = viewModel.expanded
+    LaunchedEffect(viewModel) { viewModel.resume() }
 
     if (state.showFilters) {
         ManufacturerBillFilterSheet(
@@ -142,92 +150,87 @@ fun ManufacturerPaymentBillsScreen(
         )
     }
 
-    PullToRefreshBox(
-        isRefreshing = state.loading,
-        onRefresh = { viewModel.load(true) },
-        modifier = Modifier.fillMaxSize().background(BillBackground),
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item {
-                ManufacturerBillSummaryCard(state.summary)
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = viewModel::setQuery,
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("厂家、产品编码、订单或账单") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.load(true) }),
-                    )
-                    IconButton(onClick = viewModel::openFilters) {
-                        Icon(Icons.Rounded.FilterList, contentDescription = "筛选", tint = BillBlue)
-                    }
-                }
-            }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ManufacturerBillBucket.entries.forEach { bucket ->
-                        FilterChip(
-                            selected = state.bucket == bucket,
-                            onClick = { viewModel.setBucket(bucket) },
-                            label = {
-                                Text(
-                                    when (bucket) {
-                                        ManufacturerBillBucket.Draft -> "草稿"
-                                        ManufacturerBillBucket.PendingPayment -> "待付款"
-                                        ManufacturerBillBucket.Paid -> "已付款"
-                                    },
-                                )
-                            },
+    Column(Modifier.fillMaxSize().background(FscmPageTop)) {
+        val enabled = !state.loading && !state.loadingMore
+        PrimaryTabRow(selectedTabIndex = state.bucket.ordinal) {
+            ManufacturerBillBucket.entries.forEach { bucket ->
+                Tab(
+                    selected = state.bucket == bucket,
+                    enabled = enabled,
+                    onClick = { viewModel.setBucket(bucket) },
+                    text = {
+                        Text(
+                            stringResource(
+                                when (bucket) {
+                                    ManufacturerBillBucket.Draft -> R.string.status_draft
+                                    ManufacturerBillBucket.PendingPayment -> R.string.mb_pending
+                                    ManufacturerBillBucket.Paid -> R.string.mb_paid
+                                },
+                            ),
                         )
-                    }
-                }
-            }
-            state.error?.let { error ->
-                item {
-                    BillNotice(error.resolve(), BillDanger) {
-                        TextButton(onClick = {
-                            viewModel.consumeError()
-                            viewModel.load(true)
-                        }) { Text("重试") }
-                    }
-                }
-            }
-            if (!state.loading && state.groups.isEmpty()) {
-                item { BillEmpty("暂无符合条件的厂家账单") }
-            }
-            items(state.groups, key = { it.supplierOrder.id }) { group ->
-                val isExpanded = expanded[group.supplierOrder.id] ?: (group.billCount == 1)
-                ManufacturerBillGroupCard(
-                    group = group,
-                    expanded = isExpanded,
-                    onToggle = { expanded[group.supplierOrder.id] = !isExpanded },
-                    onOpenBill = onOpenBill,
-                    onOpenSupplierOrder = onOpenSupplierOrder,
+                    },
                 )
             }
-            if (state.hasMore) {
-                item {
-                    OutlinedButton(
-                        onClick = { viewModel.load(false) },
-                        enabled = !state.loadingMore,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (state.loadingMore) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("加载更多")
+        }
+        BusinessSearchField(
+            state.query, stringResource(R.string.mb_search), viewModel::setQuery, viewModel::search,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            onClear = {
+                viewModel.setQuery("")
+                viewModel.applyFilters("", "")
+            },
+            onFilter = viewModel::openFilters,
+            filtered = state.startDate.isNotEmpty() || state.endDate.isNotEmpty(),
+            enabled = enabled,
+        )
+        PullToRefreshBox(isRefreshing = state.loading, onRefresh = { viewModel.load() }, modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = viewModel.listState,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (state.startDate.isNotBlank() || state.endDate.isNotBlank()) {
+                    item {
+                        TextButton(onClick = viewModel::openFilters, enabled = enabled) { Text(listOf(state.startDate, state.endDate).joinToString(" – ")) }
+                    }
+                }
+                state.filteredSummary?.let { summary -> item { ManufacturerBillSummaryCard(summary, state.bucket) } }
+                state.error?.let { error ->
+                    item {
+                        BillNotice(error.resolve(), FscmDangerInk) {
+                            TextButton(onClick = {
+                                viewModel.consumeError()
+                                viewModel.load(!state.retryMore)
+                            }) { Text(stringResource(R.string.common_retry)) }
+                        }
+                    }
+                }
+                if (!state.loading && state.error == null && state.groups.isEmpty()) {
+                    item { BillEmpty(stringResource(R.string.mb_empty)) }
+                }
+                items(state.groups, key = { it.supplierOrder.id }) { group ->
+                    val isExpanded = expanded[group.supplierOrder.id] ?: (group.billCount == 1)
+                    ManufacturerBillGroupCard(
+                        group = group,
+                        expanded = isExpanded,
+                        onToggle = { expanded[group.supplierOrder.id] = !isExpanded },
+                        onOpenBill = onOpenBill,
+                        onOpenSupplierOrder = onOpenSupplierOrder,
+                    )
+                }
+                if (state.hasMore) {
+                    item {
+                        OutlinedButton(
+                            onClick = { viewModel.load(false) },
+                            enabled = enabled,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (state.loadingMore) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(stringResource(R.string.shipping_more))
+                            }
                         }
                     }
                 }
@@ -237,25 +240,33 @@ fun ManufacturerPaymentBillsScreen(
 }
 
 @Composable
-private fun ManufacturerBillSummaryCard(summary: com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillSummary) {
-    BillCard(containerColor = Color(0xFFEEF6FF)) {
-        Text("待付款金额", color = BillMuted, style = MaterialTheme.typography.labelLarge)
-        Text(
-            money("CNY", summary.pendingAmount),
-            color = BillDeepBlue,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Black,
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("待付款 ${summary.pending} 笔", color = BillWarning, fontWeight = FontWeight.SemiBold)
-            Text("已付 ${summary.paid} 笔 · ${money("CNY", summary.paidAmount)}", color = BillMuted)
+private fun amountLabel(bucket: ManufacturerBillBucket) = stringResource(
+    when (bucket) {
+        ManufacturerBillBucket.Draft -> R.string.mb_total
+        ManufacturerBillBucket.PendingPayment -> R.string.mb_balance
+        ManufacturerBillBucket.Paid -> R.string.mb_paid_total
+    },
+)
+
+@Composable
+internal fun ManufacturerBillSummaryCard(summary: ManufacturerFilteredSummary, bucket: ManufacturerBillBucket) {
+    if (summary.total == 0L || summary.amounts(bucket).isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+        Text(amountLabel(bucket) + " · " + stringResource(R.string.mb_count, summary.total), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
+        summary.amounts(bucket).toSortedMap().forEach { (currency, amount) ->
+            Text(money(currency, amount), color = FscmBrandDeep, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
     }
 }
 
+private fun ManufacturerPaymentBill.focusAmount(): Double = when (status) {
+    "paid" -> paidTotalAmount
+    in pendingPaymentStatuses -> remainingAmount
+    else -> totalAmount
+}
+
 @Composable
-private fun ManufacturerBillGroupCard(
+internal fun ManufacturerBillGroupCard(
     group: ManufacturerBillGroup,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -263,75 +274,64 @@ private fun ManufacturerBillGroupCard(
     onOpenSupplierOrder: (Long) -> Unit,
 ) {
     val order = group.supplierOrder
-    BillCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name.orEmpty().ifBlank { "未绑定厂家" } },
-                    color = BillInk,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TextButton(onClick = { onOpenSupplierOrder(order.id) }, contentPadding = PaddingValues(0.dp)) {
-                    Text(order.code.ifBlank { "厂家订单 #${order.id}" }, color = BillBlue)
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+    val single = group.bills.singleOrNull()?.bill
+    val open = if (single != null) ({ onOpenBill(single.id) }) else onToggle
+    FscmCard(Modifier.fillMaxWidth(), onClick = open, spacing = 8) {
+        Text(order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name.orEmpty().ifBlank { stringResource(R.string.mb_no_supplier) } }, style = MaterialTheme.typography.titleMedium, color = FscmInkStrong, fontWeight = FontWeight.Bold)
+        if (single != null) {
+            ManufacturerBillRow(single)
+        } else {
+            val bills = group.bills.map { it.bill }
+            val bucket = when (bills.firstOrNull()?.status) {
+                "paid" -> ManufacturerBillBucket.Paid
+                "draft" -> ManufacturerBillBucket.Draft
+                else -> ManufacturerBillBucket.PendingPayment
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(amountLabel(bucket) + " · " + stringResource(R.string.mb_count, bills.size), Modifier.weight(1f), color = FscmInkSoft)
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, stringResource(if (expanded) R.string.mb_collapse else R.string.mb_expand), tint = FscmBrandDeep)
+            }
+            bills.groupBy { it.currency.uppercase(Locale.ROOT) }.toSortedMap().forEach { (currency, rows) ->
+                Text(money(currency, rows.sumOf { it.focusAmount() }), style = MaterialTheme.typography.titleLarge, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+            }
+            if (expanded) {
+                bills.forEach { bill ->
+                    HorizontalDivider(color = FscmStrokeSoft)
+                    Column(Modifier.fillMaxWidth().clickable { onOpenBill(bill.id) }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ManufacturerBillRow(bill)
+                    }
                 }
             }
-            IconButton(onClick = onToggle) {
-                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = if (expanded) "收起账单" else "展开账单")
+        }
+        HorizontalDivider(color = FscmStrokeSoft)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onOpenSupplierOrder(order.id) }, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(order.code.ifBlank { "#${order.id}" }, color = FscmBrandDeep, fontWeight = FontWeight.SemiBold)
+                order.purchaseOrder?.code?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.mb_purchase, it), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft) }
             }
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.feature_supplier_order_detail), tint = FscmBrandDeep)
         }
-        val purchaseCode = order.purchaseOrder?.code.orEmpty()
-        if (purchaseCode.isNotBlank()) Text("采购单：$purchaseCode", color = BillMuted)
-        Text(
-            "产品：" + group.productRefs.take(2).joinToString("、") { it.code }.ifBlank { "-" } +
-                if (group.productRefs.size > 2) " 等 ${group.productRefs.size - 2} 个" else "",
-            color = BillMuted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BillStatusPill("草稿 ${group.bills.count { it.bill.status == "draft" }}", BillMuted)
-            BillStatusPill("待付款 ${group.bills.count { it.bill.status in pendingPaymentStatuses }}", BillWarning)
-            BillStatusPill("已付款 ${group.bills.count { it.bill.status == "paid" }}", BillSuccess)
-        }
-        group.currencyAmounts.toSortedMap().forEach { (currency, amount) ->
-            Text(money(currency, amount), color = BillDeepBlue, fontWeight = FontWeight.Bold)
-        }
-        if (expanded) {
-            HorizontalDivider(color = BillStroke)
-            group.bills.forEachIndexed { index, item ->
-                ManufacturerBillRow(item.bill, onOpenBill)
-                if (index < group.bills.lastIndex) HorizontalDivider(color = BillStroke.copy(alpha = 0.65f))
-            }
-        }
+        if (group.productRefs.isNotEmpty()) Text(group.productRefs.joinToString(" · ") { it.code }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
     }
 }
 
 @Composable
-private fun ManufacturerBillRow(bill: ManufacturerPaymentBill, onOpenBill: (Long) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { onOpenBill(bill.id) }.padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(bill.billNo.ifBlank { "账单 #${bill.id}" }, color = BillInk, fontWeight = FontWeight.SemiBold)
-                BillStatusPill(paymentBillStatusText(bill.status), paymentBillStatusColor(bill.status))
-            }
-            Text(
-                "总额 ${money(bill.currency, bill.totalAmount)} · 已付 ${money(bill.currency, bill.paidTotalAmount)}",
-                color = BillMuted,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text("剩余 ${money(bill.currency, bill.remainingAmount)}", color = BillDeepBlue, fontWeight = FontWeight.Bold)
-        }
-        if (bill.approvalProvider == "local" && (bill.status == "submitted" || (bill.status == "partial_paid" && bill.paymentStrategy == "deposit_payment"))) {
-            OutlinedButton(onClick = { onOpenBill(bill.id) }) { Text(stringResource(R.string.manufacturer_bill_payment_details)) }
-        } else {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "查看详情", tint = BillBlue)
+private fun ManufacturerBillRow(bill: ManufacturerPaymentBill) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(bill.billNo.ifBlank { "#${bill.id}" }, color = FscmBrandDeep, fontWeight = FontWeight.SemiBold)
+        BillStatusPill(paymentBillStatusText(bill.status), paymentBillStatusColor(bill.status))
+    }
+    val label = when (bill.status) {
+        "paid" -> R.string.mb_paid_total
+        in pendingPaymentStatuses -> R.string.mb_balance
+        else -> R.string.mb_total
+    }
+    Text(stringResource(label), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+    Text(money(bill.currency, bill.focusAmount()), color = FscmBrandDeep, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    if (bill.status in pendingPaymentStatuses) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.mb_total) + "  " + money(bill.currency, bill.totalAmount), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+            Text(stringResource(R.string.mb_paid_total) + "  " + money(bill.currency, bill.paidTotalAmount), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
         }
     }
 }
@@ -344,15 +344,43 @@ private fun ManufacturerBillFilterSheet(
     onDismiss: () -> Unit,
     onApply: (String, String) -> Unit,
 ) {
-    var startDate by remember(initialStartDate) { mutableStateOf(initialStartDate) }
-    var endDate by remember(initialEndDate) { mutableStateOf(initialEndDate) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("筛选厂家账单", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            OutlinedTextField(startDate, { startDate = it }, label = { Text("开始日期") }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(endDate, { endDate = it }, label = { Text("结束日期") }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { onApply(startDate, endDate) }, modifier = Modifier.fillMaxWidth()) { Text("应用筛选") }
-            Spacer(Modifier.height(12.dp))
+    var start by rememberSaveable { mutableStateOf(initialStartDate) }
+    var end by rememberSaveable { mutableStateOf(initialEndDate) }
+    var picking by rememberSaveable { mutableStateOf("") }
+    val today = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.mb_dates), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (picking.isBlank()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(R.string.mb_today to today, R.string.mb_week to today.minusDays(6), R.string.mb_month to today.withDayOfMonth(1)).forEach { (label, from) ->
+                        FilterChip(selected = start == from.toString() && end == today.toString(), onClick = {
+                            start = from.toString()
+                            end = today.toString()
+                        }, label = { Text(stringResource(label)) })
+                    }
+                }
+                OutlinedButton(onClick = { picking = "start" }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.mb_start) + "  " + start) }
+                OutlinedButton(onClick = { picking = "end" }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.mb_end) + "  " + end) }
+                val valid = end.isBlank() || start <= end
+                if (!valid) Text(stringResource(R.string.mb_range_error), color = FscmDangerInk)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = { onApply("", "") }) { Text(stringResource(R.string.oe_clear)) }
+                    Button(onClick = { onApply(start, end) }, enabled = valid, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.mb_apply)) }
+                }
+            } else {
+                val value = if (picking == "start") start else end
+                val picker = rememberDatePickerState(initialSelectedDateMillis = value.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() })
+                DatePicker(state = picker, title = null, headline = null, showModeToggle = false)
+                Row {
+                    TextButton(onClick = { picking = "" }) { Text(stringResource(R.string.common_cancel)) }
+                    Button(onClick = {
+                        val date = Instant.ofEpochMilli(requireNotNull(picker.selectedDateMillis)).atZone(ZoneOffset.UTC).toLocalDate().toString()
+                        if (picking == "start") start = date else end = date
+                        picking = ""
+                    }, enabled = picker.selectedDateMillis != null, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_confirm)) }
+                }
+            }
         }
     }
 }
@@ -378,10 +406,10 @@ fun ManufacturerPaymentBillDetailScreen(
     }
     if (state.confirmSubmit) {
         val actionText = when (state.action) {
-            ManufacturerBillAction.Reject -> "确认驳回厂家账单？"
-            ManufacturerBillAction.Approve -> "确认通过并支付 ${money(bill?.currency.orEmpty(), state.amount.toDoubleOrNull() ?: 0.0)}？"
-            ManufacturerBillAction.Pay -> "确认登记本次付款 ${money(bill?.currency.orEmpty(), state.amount.toDoubleOrNull() ?: 0.0)}？"
-            null -> "确认操作？"
+            ManufacturerBillAction.Reject -> stringResource(R.string.mb_reject_question)
+            ManufacturerBillAction.Approve -> stringResource(R.string.mb_approve_question, money(bill?.currency.orEmpty(), state.amount.toDoubleOrNull() ?: 0.0))
+            ManufacturerBillAction.Pay -> stringResource(R.string.mb_pay_question, money(bill?.currency.orEmpty(), state.amount.toDoubleOrNull() ?: 0.0))
+            null -> stringResource(R.string.common_confirm)
         }
         AlertDialog(
             onDismissRequest = viewModel::cancelSubmit,
@@ -389,19 +417,19 @@ fun ManufacturerPaymentBillDetailScreen(
             text = {
                 if (state.action != ManufacturerBillAction.Reject) {
                     val remaining = ((bill?.remainingAmount ?: 0.0) - (state.amount.toDoubleOrNull() ?: 0.0)).coerceAtLeast(0.0)
-                    Text("厂家：${detail?.counterparty?.manufacturer?.name.orEmpty().ifBlank { "-" }}\n操作后剩余：${money(bill?.currency.orEmpty(), remaining)}")
+                    Text(stringResource(R.string.mb_summary, detail?.counterparty?.manufacturer?.name.orEmpty().ifBlank { "-" }, money(bill?.currency.orEmpty(), remaining)))
                 } else {
                     Text(state.remark)
                 }
             },
-            confirmButton = { Button(onClick = { viewModel.confirmSubmit(id) }) { Text("确认") } },
-            dismissButton = { TextButton(onClick = viewModel::cancelSubmit) { Text("取消") } },
+            confirmButton = { Button(onClick = { viewModel.confirmSubmit(id) }) { Text(stringResource(R.string.common_confirm)) } },
+            dismissButton = { TextButton(onClick = viewModel::cancelSubmit) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (state.confirmDiscard) {
         AlertDialog(
             onDismissRequest = viewModel::cancelDiscard,
-            title = { Text("附件尚未提交") },
+            title = { Text(stringResource(R.string.mb_unsubmitted)) },
             text = { Text(stringResource(R.string.manufacturer_bill_discard_files)) },
             confirmButton = {
                 TextButton(
@@ -410,50 +438,50 @@ fun ManufacturerPaymentBillDetailScreen(
                         viewModel.discardAttachmentsAndCloseAction()
                         if (navigate) onBack()
                     },
-                ) { Text("放弃") }
+                ) { Text(stringResource(R.string.mb_discard)) }
             },
-            dismissButton = { TextButton(onClick = viewModel::cancelDiscard) { Text("继续编辑") } },
+            dismissButton = { TextButton(onClick = viewModel::cancelDiscard) { Text(stringResource(R.string.mb_edit)) } },
         )
     }
 
-    Column(Modifier.fillMaxSize().background(BillBackground)) {
+    Column(Modifier.fillMaxSize().background(FscmPageTop)) {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            state.error?.let { error -> item { BillNotice(error.resolve(), BillDanger) { TextButton(onClick = { viewModel.load(id) }) { Text("重试") } } } }
-            state.message?.let { message -> item { BillNotice(message.resolve(), BillSuccess) { TextButton(onClick = viewModel::consumeNotice) { Text("知道了") } } } }
-            if (state.loading && bill == null) item { BillLoading("正在加载厂家账单") }
+            state.error?.let { error -> item { BillNotice(error.resolve(), FscmDangerInk) { TextButton(onClick = { viewModel.load(id) }) { Text(stringResource(R.string.common_retry)) } } } }
+            state.message?.let { message -> item { BillNotice(message.resolve(), FscmSuccessInk) { TextButton(onClick = viewModel::consumeNotice) { Text(stringResource(R.string.common_close)) } } } }
+            if (state.loading && bill == null) item { BillLoading(stringResource(R.string.loading)) }
             bill?.let { current ->
-                item { BillAmountCard(current) }
+                item { BillAmountCard(current, detail.counterparty.manufacturer?.name.orEmpty()) }
                 detail.paymentExecution?.takeIf { !it.canExecute }?.let { execution ->
-                    item { BillNotice(execution.blockedReason.ifBlank { "当前账单不能执行付款" }, BillDanger) }
+                    item { BillNotice(execution.blockedReason.ifBlank { stringResource(R.string.mb_blocked) }, FscmDangerInk) }
                 }
                 if (current.approvalProvider != "local") {
-                    item { BillNotice("该账单由企业微信审批，App 仅提供查看", BillWarning) }
+                    item { BillNotice(stringResource(R.string.mb_wecom), FscmWarningInk) }
                 }
                 if (current.status == "credit_pending_repayment") {
-                    item { BillNotice("诚意赊账单请到 Web 端处理兑付", BillWarning) }
+                    item { BillNotice(stringResource(R.string.mb_web), FscmWarningInk) }
                 }
-                item { ManufacturerAndOrderCard(detail, onOpenSupplierOrder) }
                 item { BillPaymentInformationCard(current, detail.counterparty.paymentInfos) }
+                item { ManufacturerAndOrderCard(detail, onOpenSupplierOrder) }
                 detail.sourceDetail?.takeIf { it.items.isNotEmpty() }?.let { source ->
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("产品明细", color = BillInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            if (source.items.size > 3) TextButton(onClick = { showAllItems = !showAllItems }) { Text(if (showAllItems) "收起" else "展开全部 ${source.items.size} 项") }
+                            Text(stringResource(R.string.mb_products), color = FscmInkStrong, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            if (source.items.size > 3) TextButton(onClick = { showAllItems = !showAllItems }) { Text(if (showAllItems) stringResource(R.string.mb_collapse) else stringResource(R.string.mb_all, source.items.size)) }
                         }
                     }
                     items(if (showAllItems) source.items else source.items.take(3), key = { it.supplierOrderItemId }) { item ->
                         BillCard {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(item.productCode.ifBlank { item.skuCode.ifBlank { "产品" } }, color = BillInk, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                Text(money(item.currency, item.totalAmount), color = BillDeepBlue, fontWeight = FontWeight.Bold)
+                                Text(item.productCode.ifBlank { item.skuCode.ifBlank { stringResource(R.string.mb_products) } }, color = FscmInkStrong, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(money(item.currency, item.totalAmount), color = FscmBrandDeep, fontWeight = FontWeight.Bold)
                             }
-                            Text(item.productName.ifBlank { item.skuName.ifBlank { "未命名产品" } }, color = BillMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("SKU ${item.skuCode.ifBlank { "-" }} · ${item.boxCount} 箱 · ${item.totalQty} 件", color = BillMuted)
-                            Text("单价 ${money(item.currency, item.unitPrice)}", color = BillMuted)
+                            Text(item.productName.ifBlank { item.skuName.ifBlank { stringResource(R.string.business_unnamed_product) } }, color = FscmInkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.mb_item, item.skuCode.ifBlank { "-" }, item.boxCount, item.totalQty), color = FscmInkSoft)
+                            Text(stringResource(R.string.mb_unit) + "  " + money(item.currency, item.unitPrice), color = FscmInkSoft)
                         }
                     }
                 }
@@ -461,11 +489,11 @@ fun ManufacturerPaymentBillDetailScreen(
                 if (current.approverName.isNotBlank() || current.approvalRemark.isNotBlank()) {
                     item {
                         BillCard {
-                            Text("付款处理信息", color = BillInk, fontWeight = FontWeight.Bold)
-                            if (current.approverName.isNotBlank()) Text("处理人：${current.approverName}", color = BillMuted)
-                            if (current.approvedAt.isNotBlank()) Text("处理时间：${current.approvedAt.displayDateTime()}", color = BillMuted)
-                            if (current.approvalRemark.isNotBlank()) Text("备注：${current.approvalRemark}", color = BillMuted)
-                            if (current.approvalException) Text(current.approvalExceptionReason.ifBlank { "付款处理状态异常" }, color = BillDanger, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.mb_log), color = FscmInkStrong, fontWeight = FontWeight.Bold)
+                            if (current.approverName.isNotBlank()) Text(stringResource(R.string.mb_actor) + "  ${current.approverName}", color = FscmInkSoft)
+                            if (current.approvedAt.isNotBlank()) Text(stringResource(R.string.mb_time) + "  ${current.approvedAt.displayDateTime()}", color = FscmInkSoft)
+                            if (current.approvalRemark.isNotBlank()) Text(stringResource(R.string.mb_note) + "  ${current.approvalRemark}", color = FscmInkSoft)
+                            if (current.approvalException) Text(current.approvalExceptionReason.ifBlank { stringResource(R.string.mb_error) }, color = FscmDangerInk, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -497,19 +525,19 @@ internal fun ManufacturerBillPaymentActions(
     if (bill.approvalProvider != "local") return
     val approve = bill.status == "submitted"
     if (!approve && !(canExecute && bill.status == "partial_paid" && bill.paymentStrategy == "deposit_payment")) return
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
+    BusinessFooter {
+        FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (approve) {
-                TextButton(onClick = onReject, enabled = !submitting) { Text(stringResource(R.string.business_reject)) }
+                TextButton(onClick = onReject, enabled = !submitting) { Text(stringResource(R.string.business_reject), color = FscmDangerInk) }
             }
             Button(
                 onClick = if (approve) onApprove else onPay,
                 enabled = !submitting && canExecute,
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                modifier = (if (LocalDensity.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp < 350) Modifier.fillMaxWidth() else Modifier.weight(1f)).heightIn(min = 56.dp),
             ) {
                 Icon(Icons.Rounded.Payment, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -523,17 +551,12 @@ internal fun ManufacturerBillPaymentActions(
 }
 
 @Composable
-private fun BillAmountCard(bill: ManufacturerPaymentBill) {
-    BillCard(containerColor = Color(0xFFEEF6FF)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(bill.billNo.ifBlank { "厂家账单 #${bill.id}" }, color = BillInk, fontWeight = FontWeight.Bold)
-            BillStatusPill(paymentBillStatusText(bill.status), paymentBillStatusColor(bill.status))
-        }
-        Text(money(bill.currency, if (bill.status == "paid") bill.paidTotalAmount else bill.remainingAmount), color = BillDeepBlue, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
-        Text(if (bill.status == "paid") "实付金额" else "剩余应付", color = BillMuted)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("账单 ${money(bill.currency, bill.totalAmount)}", color = BillMuted)
-            Text("已付 ${money(bill.currency, bill.paidTotalAmount)}", color = BillSuccess)
+private fun BillAmountCard(bill: ManufacturerPaymentBill, manufacturer: String) {
+    BillCard {
+        Text(manufacturer.ifBlank { stringResource(R.string.mb_no_supplier) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        ManufacturerBillRow(bill)
+        if (bill.totalAmount > 0 && bill.status in pendingPaymentStatuses) {
+            LinearProgressIndicator(progress = { (bill.paidTotalAmount / bill.totalAmount).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), trackColor = FscmBrandSoft)
         }
     }
 }
@@ -546,20 +569,20 @@ private fun ManufacturerAndOrderCard(
     val manufacturer = detail.counterparty.manufacturer
     val related = detail.paymentExecution?.relatedSupplierOrders?.firstOrNull()
     BillCard {
-        Text("厂家与订单", color = BillInk, fontWeight = FontWeight.Bold)
-        Text(manufacturer?.shortName.orEmpty().ifBlank { manufacturer?.name.orEmpty().ifBlank { "未绑定厂家" } }, color = BillInk, style = MaterialTheme.typography.titleMedium)
-        manufacturer?.code?.takeIf(String::isNotBlank)?.let { Text("厂家编码：$it", color = BillMuted) }
+        Text(stringResource(R.string.mb_linked), color = FscmInkStrong, fontWeight = FontWeight.Bold)
+        Text(manufacturer?.shortName.orEmpty().ifBlank { manufacturer?.name.orEmpty().ifBlank { stringResource(R.string.mb_no_supplier) } }, color = FscmInkStrong, style = MaterialTheme.typography.titleMedium)
+        manufacturer?.code?.takeIf(String::isNotBlank)?.let { Text(stringResource(R.string.mb_code) + "  $it", color = FscmInkSoft) }
         related?.let { order ->
-            HorizontalDivider(color = BillStroke)
+            HorizontalDivider(color = FscmStrokeSoft)
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onOpenSupplierOrder(order.id) }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("厂家订单：${order.code.ifBlank { "#${order.id}" }}", color = BillBlue, fontWeight = FontWeight.SemiBold)
-                    if (order.purchaseOrderCode.isNotBlank()) Text("采购单：${order.purchaseOrderCode}", color = BillMuted)
+                    Text(stringResource(R.string.feature_supplier_orders) + "  ${order.code.ifBlank { "#${order.id}" }}", color = FscmBrandMain, fontWeight = FontWeight.SemiBold)
+                    if (order.purchaseOrderCode.isNotBlank()) Text(stringResource(R.string.mb_purchase, order.purchaseOrderCode), color = FscmInkSoft)
                 }
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "查看厂家订单", tint = BillBlue)
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = stringResource(R.string.feature_supplier_order_detail), tint = FscmBrandMain)
             }
         }
     }
@@ -569,23 +592,23 @@ private fun ManufacturerAndOrderCard(
 private fun BillPaymentInformationCard(bill: ManufacturerPaymentBill, infos: List<ManufacturerPaymentInfo>) {
     val selectedInfo = infos.firstOrNull { it.id == bill.manufacturerPaymentInfoId }
     BillCard {
-        Text("付款信息", color = BillInk, fontWeight = FontWeight.Bold)
-        Text("实付金额：${money(bill.currency, bill.paidTotalAmount)}", color = BillDeepBlue, fontWeight = FontWeight.SemiBold)
-        Text("付款方式：${bill.paymentMethod.ifBlank { "未记录" }}", color = BillInk)
-        Text("付款来源：${bill.paymentSource.ifBlank { "未记录" }}", color = BillInk)
-        Text("付款人：${bill.payer.ifBlank { "未记录" }}", color = BillMuted)
-        Text("付款时间：${bill.paymentDate.ifBlank { bill.paidAt }.displayDateTime().ifBlank { "未记录" }}", color = BillMuted)
-        if (bill.chengyisheOrderNo.isNotBlank()) Text("诚意赊订单号：${bill.chengyisheOrderNo}", color = BillMuted)
-        HorizontalDivider(color = BillStroke)
-        Text("厂家收款信息", color = BillInk, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.mb_info), color = FscmInkStrong, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.mb_actual) + "  ${money(bill.currency, bill.paidTotalAmount)}", color = FscmBrandDeep, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.mb_method) + "  ${bill.paymentMethod.ifBlank { stringResource(R.string.oe_not_recorded) }}", color = FscmInkStrong)
+        Text(stringResource(R.string.mb_source) + "  ${bill.paymentSource.ifBlank { stringResource(R.string.oe_not_recorded) }}", color = FscmInkStrong)
+        Text(stringResource(R.string.mb_payer) + "  ${bill.payer.ifBlank { stringResource(R.string.oe_not_recorded) }}", color = FscmInkSoft)
+        Text(stringResource(R.string.mb_date) + "  ${bill.paymentDate.ifBlank { bill.paidAt }.displayDateTime().ifBlank { stringResource(R.string.oe_not_recorded) }}", color = FscmInkSoft)
+        if (bill.chengyisheOrderNo.isNotBlank()) Text(stringResource(R.string.mb_id) + "  ${bill.chengyisheOrderNo}", color = FscmInkSoft)
+        HorizontalDivider(color = FscmStrokeSoft)
+        Text(stringResource(R.string.mb_account), color = FscmInkStrong, fontWeight = FontWeight.SemiBold)
         if (selectedInfo == null) {
-            Text(if (bill.manufacturerPaymentInfoId == null) "未选择厂家收款信息" else "原收款信息已不可用", color = BillMuted)
+            Text(if (bill.manufacturerPaymentInfoId == null) stringResource(R.string.mb_none) else stringResource(R.string.mb_gone), color = FscmInkSoft)
         } else {
-            Text(selectedInfo.displayLabel(), color = BillMuted)
-            if (selectedInfo.accountNo.isNotBlank()) Text("账号：${selectedInfo.accountNo}", color = BillInk)
-            if (selectedInfo.bankBranch.isNotBlank()) Text("开户支行：${selectedInfo.bankBranch}", color = BillMuted)
+            Text(selectedInfo.displayLabel(), color = FscmInkSoft)
+            if (selectedInfo.accountNo.isNotBlank()) Text(stringResource(R.string.mb_number) + "  ${selectedInfo.accountNo}", color = FscmInkStrong)
+            if (selectedInfo.bankBranch.isNotBlank()) Text(stringResource(R.string.mb_branch) + "  ${selectedInfo.bankBranch}", color = FscmInkSoft)
             if (selectedInfo.qrImageUrl.isNotBlank()) ManufacturerPaymentQrLink(selectedInfo.qrImageUrl)
-            if (selectedInfo.remark.isNotBlank()) Text(selectedInfo.remark, color = BillMuted)
+            if (selectedInfo.remark.isNotBlank()) Text(selectedInfo.remark, color = FscmInkSoft)
         }
     }
 }
@@ -596,16 +619,16 @@ private fun BillAttachmentHistoryCard(
     payments: List<com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillPayment>,
 ) {
     BillCard {
-        Text("付款凭据与记录", color = BillInk, fontWeight = FontWeight.Bold)
-        Text(if (billAttachments.isEmpty()) "暂无付款凭据" else "付款凭据 · ${billAttachments.size} 个（点击查看）", color = BillMuted)
+        Text(stringResource(R.string.mb_history), color = FscmInkStrong, fontWeight = FontWeight.Bold)
+        Text(if (billAttachments.isEmpty()) stringResource(R.string.mb_no_files) else stringResource(R.string.mb_files, billAttachments.size), color = FscmInkSoft)
         billAttachments.forEach { attachment -> AttachmentLink(attachment) }
         payments.forEachIndexed { index, payment ->
-            HorizontalDivider(color = BillStroke)
-            Text("第 ${index + 1} 笔实付 · ${money(payment.currency, payment.amount)}", color = BillDeepBlue, fontWeight = FontWeight.Bold)
-            Text("${payment.paymentDate.ifBlank { payment.createdAt }.displayDateTime()} · ${payment.payer.ifBlank { "未填写付款人" }}", color = BillMuted)
-            Text("付款方式：${payment.paymentMethod.ifBlank { "未记录" }}", color = BillMuted)
-            Text("付款来源：${payment.paymentSource.ifBlank { "未记录" }}", color = BillMuted)
-            if (payment.remark.isNotBlank()) Text(payment.remark, color = BillMuted)
+            HorizontalDivider(color = FscmStrokeSoft)
+            Text("#${index + 1}  " + money(payment.currency, payment.amount), color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+            Text("${payment.paymentDate.ifBlank { payment.createdAt }.displayDateTime()} · ${payment.payer.ifBlank { stringResource(R.string.oe_not_recorded) }}", color = FscmInkSoft)
+            Text(stringResource(R.string.mb_method) + "  ${payment.paymentMethod.ifBlank { stringResource(R.string.oe_not_recorded) }}", color = FscmInkSoft)
+            Text(stringResource(R.string.mb_source) + "  ${payment.paymentSource.ifBlank { stringResource(R.string.oe_not_recorded) }}", color = FscmInkSoft)
+            if (payment.remark.isNotBlank()) Text(payment.remark, color = FscmInkSoft)
             payment.attachments.forEach { AttachmentLink(it) }
         }
     }
@@ -627,33 +650,33 @@ private fun ManufacturerBillActionSheet(
             else -> true
         }
     }
-    ModalBottomSheet(onDismissRequest = viewModel::closeAction) {
+    ModalBottomSheet(onDismissRequest = viewModel::closeAction, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().imePadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 Text(
                     when (action) {
-                        ManufacturerBillAction.Approve -> "付款并审核账单"
-                        ManufacturerBillAction.Reject -> "驳回厂家账单"
-                        ManufacturerBillAction.Pay -> "登记后续付款"
+                        ManufacturerBillAction.Approve -> stringResource(R.string.mb_action_review)
+                        ManufacturerBillAction.Reject -> stringResource(R.string.mb_action_reject)
+                        ManufacturerBillAction.Pay -> stringResource(R.string.mb_action_pay)
                     },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
             }
-            state.error?.let { error -> item { BillNotice(error.resolve(), BillDanger) } }
+            state.error?.let { error -> item { BillNotice(error.resolve(), FscmDangerInk) } }
             if (action == ManufacturerBillAction.Reject) {
                 item {
-                    OutlinedTextField(state.remark, viewModel::setRemark, label = { Text("驳回原因（必填）") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(state.remark, viewModel::setRemark, label = { Text(stringResource(R.string.mb_reason)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 }
             } else {
                 if (infos.isNotEmpty() || !state.isCreditApproval) {
                     item {
-                        Text("厂家付款信息", fontWeight = FontWeight.SemiBold)
-                        if (infos.isEmpty()) Text("该厂家没有可用的付款信息", color = BillDanger)
+                        Text(stringResource(R.string.mb_account), fontWeight = FontWeight.SemiBold)
+                        if (infos.isEmpty()) Text(stringResource(R.string.mb_unavailable), color = FscmDangerInk)
                     }
                 }
                 items(infos, key = { it.id }) { info ->
@@ -668,8 +691,8 @@ private fun ManufacturerBillActionSheet(
                 if (action == ManufacturerBillAction.Approve && !state.isCreditApproval) {
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = !state.partialPayment, onClick = { viewModel.setPartialPayment(false) }, label = { Text("一次付清") })
-                            FilterChip(selected = state.partialPayment, onClick = { viewModel.setPartialPayment(true) }, label = { Text("预付定金") })
+                            FilterChip(selected = !state.partialPayment, onClick = { viewModel.setPartialPayment(false) }, label = { Text(stringResource(R.string.mb_full)) })
+                            FilterChip(selected = state.partialPayment, onClick = { viewModel.setPartialPayment(true) }, label = { Text(stringResource(R.string.mb_deposit)) })
                         }
                     }
                 }
@@ -678,8 +701,8 @@ private fun ManufacturerBillActionSheet(
                         value = state.amount,
                         onValueChange = viewModel::setAmount,
                         enabled = !state.submitting && !state.isCreditApproval,
-                        label = { Text("实付金额（${bill.currency}）") },
-                        supportingText = { Text("账单金额 ${money(bill.currency, bill.totalAmount)} · 剩余 ${money(bill.currency, bill.remainingAmount)}") },
+                        label = { Text(stringResource(R.string.mb_actual) + " (${bill.currency})") },
+                        supportingText = { Text(stringResource(R.string.mb_total) + " " + money(bill.currency, bill.totalAmount) + " · " + stringResource(R.string.mb_balance) + " " + money(bill.currency, bill.remainingAmount)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -687,7 +710,7 @@ private fun ManufacturerBillActionSheet(
                 }
                 item {
                     PaymentOptionSelector(
-                        label = "付款方式（必选）",
+                        label = stringResource(R.string.mb_method) + " *",
                         value = state.paymentMethod,
                         options = if (action == ManufacturerBillAction.Pay) state.paymentMethods.filterNot { it.name == CREDIT_PAYMENT_METHOD } else state.paymentMethods,
                         onSelect = viewModel::setPaymentMethod,
@@ -698,7 +721,7 @@ private fun ManufacturerBillActionSheet(
                         OutlinedTextField(
                             value = state.chengyisheOrderNo,
                             onValueChange = viewModel::setChengyisheOrderNo,
-                            label = { Text("诚意赊订单号（必填）") },
+                            label = { Text(stringResource(R.string.mb_id) + " *") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -706,17 +729,17 @@ private fun ManufacturerBillActionSheet(
                 }
                 item {
                     PaymentOptionSelector(
-                        label = "付款来源（必选）",
+                        label = stringResource(R.string.mb_source) + " *",
                         value = state.paymentSource,
                         options = if (state.isCreditApproval) emptyList() else state.paymentSources,
                         onSelect = viewModel::setPaymentSource,
                     )
                 }
                 if (action == ManufacturerBillAction.Pay) {
-                    item { OutlinedTextField(state.payer, viewModel::setPayer, label = { Text("付款人（选填）") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(state.paymentDate, viewModel::setPaymentDate, label = { Text("付款日期") }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                    item { OutlinedTextField(state.payer, viewModel::setPayer, label = { Text(stringResource(R.string.mb_payer) + " · " + stringResource(R.string.mb_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                    item { OutlinedTextField(state.paymentDate, viewModel::setPaymentDate, label = { Text(stringResource(R.string.mb_paydate)) }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                 }
-                item { OutlinedTextField(state.remark, viewModel::setRemark, label = { Text("备注（选填）") }, minLines = 2, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(state.remark, viewModel::setRemark, label = { Text(stringResource(R.string.mb_note) + " · " + stringResource(R.string.mb_optional)) }, minLines = 2, modifier = Modifier.fillMaxWidth()) }
                 item { PendingAttachmentPicker(state, viewModel) }
             }
             item {
@@ -728,7 +751,7 @@ private fun ManufacturerBillActionSheet(
                     if (state.submitting) {
                         CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                     } else {
-                        Text(if (action == ManufacturerBillAction.Reject) "确认驳回" else "核对并确认")
+                        Text(if (action == ManufacturerBillAction.Reject) stringResource(R.string.mb_reject) else stringResource(R.string.mb_check))
                     }
                 }
             }
@@ -756,7 +779,7 @@ private fun PaymentOptionSelector(
             readOnly = true,
             enabled = options.isNotEmpty(),
             label = { Text(label) },
-            placeholder = { Text(if (options.isEmpty()) "后台暂无可用选项" else "请选择") },
+            placeholder = { Text(if (options.isEmpty()) stringResource(R.string.mb_options) else stringResource(R.string.mb_choose)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
@@ -792,14 +815,14 @@ private fun PendingAttachmentPicker(
         camera.launch(requireNotNull(cameraUri))
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchCamera() else Toast.makeText(context, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show()
+        if (granted) launchCamera() else Toast.makeText(context, R.string.shipping_camera_permission, Toast.LENGTH_SHORT).show()
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("付款凭据（最多 5 个）", fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.mb_attachment), fontWeight = FontWeight.SemiBold)
         state.pendingAttachments.forEach { attachment ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AttachmentLink(attachment, Modifier.weight(1f))
-                TextButton(onClick = { viewModel.removeAttachment(attachment) }) { Text("移除") }
+                TextButton(onClick = { viewModel.removeAttachment(attachment) }) { Text(stringResource(R.string.shipping_remove)) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -810,7 +833,7 @@ private fun PendingAttachmentPicker(
             ) {
                 Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("选择文件")
+                Text(stringResource(R.string.mb_pick))
             }
             OutlinedButton(
                 onClick = {
@@ -825,14 +848,14 @@ private fun PendingAttachmentPicker(
             ) {
                 Icon(Icons.Rounded.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("拍照")
+                Text(stringResource(R.string.shipping_take_photo))
             }
         }
         if (state.uploading) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("正在上传凭据", color = BillMuted)
+                Text(stringResource(R.string.mb_upload), color = FscmInkSoft)
             }
         }
         state.failedAttachment?.let { uri ->
@@ -842,7 +865,7 @@ private fun PendingAttachmentPicker(
                 TextButton(onClick = viewModel::clearFailedAttachment) { Text(stringResource(R.string.manufacturer_bill_remove_attachment)) }
             }
         }
-        Text("支持 JPG、PNG、GIF、WEBP、PDF，单个不超过 10MB", color = BillMuted, style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.mb_limits), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -855,7 +878,7 @@ private fun AttachmentLink(attachment: PaymentAttachment, modifier: Modifier = M
     Row(
         modifier = modifier.fillMaxWidth().clickable {
             if (attachment.url.isBlank()) {
-                Toast.makeText(context, "附件链接不可用，请重新进入账单详情后重试", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, R.string.mb_file_error, Toast.LENGTH_SHORT).show()
             } else if (!isPdf) {
                 imagePreview = true
             } else if (attachment.url.isNotBlank()) {
@@ -868,23 +891,23 @@ private fun AttachmentLink(attachment: PaymentAttachment, modifier: Modifier = M
                     )
                 }.onFailure {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(attachment.url))) }
-                        .onFailure { Toast.makeText(context, "没有可用的文件查看器", Toast.LENGTH_SHORT).show() }
+                        .onFailure { Toast.makeText(context, R.string.mb_no_viewer, Toast.LENGTH_SHORT).show() }
                 }
             }
         }.padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (isPdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.AttachFile, contentDescription = null, tint = BillBlue)
+        Icon(if (isPdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.AttachFile, contentDescription = null, tint = FscmBrandMain)
         Spacer(Modifier.width(8.dp))
-        Text(attachment.name.ifBlank { "查看付款凭据" }, color = BillBlue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(attachment.name.ifBlank { stringResource(R.string.mb_view) }, color = FscmBrandMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (imagePreview) {
         AlertDialog(
             onDismissRequest = { imagePreview = false },
-            confirmButton = { TextButton(onClick = { imagePreview = false }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { imagePreview = false }) { Text(stringResource(R.string.common_close)) } },
             text = {
                 if (imageFailed) {
-                    Text("图片加载失败，请关闭后重新进入账单详情重试")
+                    Text(stringResource(R.string.mb_img_error))
                 } else {
                     AsyncImage(
                         model = attachment.url,
@@ -904,26 +927,11 @@ private fun BillCard(
     containerColor: Color = Color.White,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BillStroke),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
-    }
+    FscmCard(Modifier.fillMaxWidth(), containerColor = containerColor, spacing = 8, content = content)
 }
 
 @Composable
-private fun BillStatusPill(text: String, color: Color) {
-    Text(
-        text,
-        color = color,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.background(color.copy(alpha = 0.10f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-    )
-}
+private fun BillStatusPill(text: String, color: Color) = StatusChip(text, color)
 
 @Composable
 private fun BillNotice(text: String, color: Color, action: @Composable (() -> Unit)? = null) {
@@ -940,29 +948,31 @@ private fun BillLoading(text: String) = BillCard {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(10.dp))
-        Text(text, color = BillMuted)
+        Text(text, color = FscmInkSoft)
     }
 }
 
 @Composable
-private fun BillEmpty(text: String) = BillCard {
-    Text(text, color = BillMuted, modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp))
-}
+private fun BillEmpty(text: String) = BusinessEmpty(text)
 
+@Composable
 private fun paymentBillStatusText(status: String): String = when (status.lowercase()) {
-    "draft" -> "草稿"
-    "submitted", "approved", "partial_paid", "credit_pending_repayment" -> "待付款"
-    "paid" -> "已付款"
-    "rejected" -> "已驳回"
-    "voided" -> "已作废"
-    else -> status.ifBlank { "未知" }
+    "draft" -> stringResource(R.string.status_draft)
+    "submitted" -> stringResource(R.string.mb_review)
+    "approved" -> stringResource(R.string.mb_approved)
+    "partial_paid" -> stringResource(R.string.mb_partial)
+    "credit_pending_repayment" -> stringResource(R.string.mb_credit)
+    "paid" -> stringResource(R.string.mb_paid)
+    "rejected" -> stringResource(R.string.mb_rejected)
+    "voided" -> stringResource(R.string.status_voided)
+    else -> status.ifBlank { stringResource(R.string.common_unknown) }
 }
 
 private fun paymentBillStatusColor(status: String): Color = when (status.lowercase()) {
-    "paid" -> BillSuccess
-    "rejected", "voided" -> BillDanger
-    "draft", "submitted", "credit_pending_repayment" -> BillWarning
-    else -> BillBlue
+    "paid" -> FscmSuccessInk
+    "rejected", "voided" -> FscmDangerInk
+    "draft", "submitted", "credit_pending_repayment" -> FscmWarningInk
+    else -> FscmBrandMain
 }
 
 private val pendingPaymentStatuses = setOf("submitted", "approved", "partial_paid", "credit_pending_repayment")
@@ -973,16 +983,17 @@ private fun money(currency: String, amount: Double): String {
     return "$symbol${String.format(Locale.US, "%,.2f", amount)}"
 }
 
+@Composable
 private fun ManufacturerPaymentInfo.displayLabel(): String {
     val typeName = when (type) {
-        "bank_card" -> bankName.ifBlank { "银行卡" }
-        "alipay_qr" -> "支付宝"
-        "wechat_qr" -> "微信"
-        "coral_payment" -> "珊瑚支付"
-        "chengyishe" -> "诚意赊"
-        else -> customTypeName.ifBlank { "其他付款方式" }
+        "bank_card" -> bankName.ifBlank { stringResource(R.string.mb_card) }
+        "alipay_qr" -> stringResource(R.string.mb_provider_alipay)
+        "wechat_qr" -> stringResource(R.string.mb_provider_wechat)
+        "coral_payment" -> stringResource(R.string.mb_provider_coral)
+        "chengyishe" -> stringResource(R.string.mb_provider_credit)
+        else -> customTypeName.ifBlank { stringResource(R.string.mb_other) }
     }
-    val tail = accountNo.takeLast(4).takeIf(String::isNotBlank)?.let { " · 尾号 $it" }.orEmpty()
+    val tail = accountNo.takeLast(4).takeIf(String::isNotBlank)?.let { " · " + stringResource(R.string.mb_tail, it) }.orEmpty()
     val owner = accountName.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()
     return "$typeName$owner$tail"
 }

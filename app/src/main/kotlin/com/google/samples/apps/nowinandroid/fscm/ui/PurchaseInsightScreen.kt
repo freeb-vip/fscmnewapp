@@ -163,7 +163,7 @@ internal fun PurchaseInsightContent(state: PurchaseInsightState, vm: PurchaseIns
                 title = { Text(stringResource(if (state.detail == null) R.string.pi_title else R.string.pi_detail_title)) },
                 navigationIcon = { IconButton(onClick = { if (state.detail != null) vm.closeDetail() else onBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pi_back)) } },
                 actions = { if (state.detail == null) IconButton(onClick = { sheet = "info" }) { Icon(Icons.Rounded.Info, stringResource(R.string.pi_data_info)) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = FscmPageTop),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = FscmSurfaceRaised),
             )
         },
     ) { padding ->
@@ -408,8 +408,8 @@ internal fun InsightSheet(title: String, dismiss: () -> Unit, content: @Composab
 @Composable
 internal fun InsightMetricSheet(selected: List<String>, dismiss: () -> Unit, apply: (List<String>) -> Unit) {
     var draft by remember { mutableStateOf(selected) }
-    InsightSheet("展示项 · 已选 ${draft.size}/6", dismiss) {
-        Text("按选择顺序排列，至少 1 项，最多 6 项。", style = MaterialTheme.typography.bodySmall)
+    InsightSheet(stringResource(R.string.ins_metric) + " ${draft.size}/6", dismiss) {
+        Text(stringResource(R.string.ins_order), style = MaterialTheme.typography.bodySmall)
         insightMetrics.groupBy { it.group }.forEach { (group, metrics) ->
             Text(group, fontWeight = FontWeight.Bold)
             metrics.forEach { metric ->
@@ -419,8 +419,8 @@ internal fun InsightMetricSheet(selected: List<String>, dismiss: () -> Unit, app
                 }
             }
         }
-        TextButton(onClick = { draft = defaultInsightMetrics }) { Text("恢复默认") }
-        Button(onClick = { apply(draft) }, enabled = draft.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("应用") }
+        TextButton(onClick = { draft = defaultInsightMetrics }) { Text(stringResource(R.string.ins_reset)) }
+        Button(onClick = { apply(draft) }, enabled = draft.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ins_apply)) }
     }
 }
 
@@ -444,27 +444,27 @@ internal fun <T> InsightChoice(label: String, choices: List<Pair<T, String>>, se
 @Composable
 private fun InsightFilterSheet(state: PurchaseInsightState, dismiss: () -> Unit, apply: (InsightFilter) -> Unit) {
     var draft by remember { mutableStateOf(state.filter) }
-    InsightSheet("筛选", dismiss) {
-        Text("目标仓库", fontWeight = FontWeight.Bold)
+    InsightSheet(stringResource(R.string.ins_filter), dismiss) {
+        Text(stringResource(R.string.ins_warehouses), fontWeight = FontWeight.Bold)
         Row {
-            TextButton(onClick = { draft = draft.copy(warehouses = state.warehouses.map { it.id }) }) { Text("全选") }
-            TextButton(onClick = { draft = draft.copy(warehouses = emptyList()) }) { Text("清空") }
+            TextButton(onClick = { draft = draft.copy(warehouses = state.warehouses.map { it.id }) }) { Text(stringResource(R.string.ins_all)) }
+            TextButton(onClick = { draft = draft.copy(warehouses = emptyList()) }) { Text(stringResource(R.string.oe_clear)) }
         }
         state.warehouses.forEach { warehouse ->
             InsightCheck("${warehouse.name} · ${warehouse.connection}", warehouse.id in draft.warehouses.orEmpty()) { checked ->
                 draft = draft.copy(warehouses = if (checked) draft.warehouses.orEmpty() + warehouse.id else draft.warehouses.orEmpty() - warehouse.id)
             }
         }
-        OutlinedTextField(draft.sku, { draft = draft.copy(sku = it) }, label = { Text("SKU 编码") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        InsightChoice("SKU 匹配", listOf(false to "包含", true to "精确"), draft.exact) { draft = draft.copy(exact = it) }
-        OutlinedTextField(draft.batch, { draft = draft.copy(batch = it) }, label = { Text("批量 SKU，逗号或换行分隔") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        InsightChoice("数据状态", insightStatuses.toList(), draft.status) { draft = draft.copy(status = it) }
-        InsightCheck("有销量", draft.hasSales) { draft = draft.copy(hasSales = it) }
-        if (draft.hasSales) InsightChoice("销量过滤周期", listOf(3, 7, 30, 60).map { it to "${it}天" }, draft.salesDays) { draft = draft.copy(salesDays = it) }
-        InsightCheck("有本地在途数量", draft.producing) { draft = draft.copy(producing = it) }
-        InsightCheck("仅看异常", draft.anomalies) { draft = draft.copy(anomalies = it) }
-        TextButton(onClick = { draft = InsightFilter(warehouses = state.warehouses.map { it.id }) }) { Text("重置筛选") }
-        Button(onClick = { apply(draft) }, modifier = Modifier.fillMaxWidth()) { Text("应用") }
+        OutlinedTextField(draft.sku, { draft = draft.copy(sku = it) }, label = { Text(stringResource(R.string.ins_sku)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        InsightChoice(stringResource(R.string.ins_match), listOf(false to stringResource(R.string.ins_contains), true to stringResource(R.string.ins_exact)), draft.exact) { draft = draft.copy(exact = it) }
+        OutlinedTextField(draft.batch, { draft = draft.copy(batch = it) }, label = { Text(stringResource(R.string.ins_bulk)) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        InsightChoice(stringResource(R.string.ins_status), insightStatuses.toList(), draft.status) { draft = draft.copy(status = it) }
+        InsightCheck(stringResource(R.string.ins_sales), draft.hasSales) { draft = draft.copy(hasSales = it) }
+        if (draft.hasSales) InsightChoice(stringResource(R.string.ins_period), listOf(3, 7, 30, 60).map { it to stringResource(R.string.ins_days, it) }, draft.salesDays) { draft = draft.copy(salesDays = it) }
+        InsightCheck(stringResource(R.string.ins_transit), draft.producing) { draft = draft.copy(producing = it) }
+        InsightCheck(stringResource(R.string.ins_errors), draft.anomalies) { draft = draft.copy(anomalies = it) }
+        TextButton(onClick = { draft = InsightFilter(warehouses = state.warehouses.map { it.id }) }) { Text(stringResource(R.string.ins_clear)) }
+        Button(onClick = { apply(draft) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ins_apply)) }
     }
 }
 

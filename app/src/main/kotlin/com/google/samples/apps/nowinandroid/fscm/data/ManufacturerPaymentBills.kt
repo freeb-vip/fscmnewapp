@@ -204,12 +204,27 @@ data class ManufacturerBillSummary(
     @SerialName("paid_amount") val paidAmount: Double = 0.0,
 )
 
+@Serializable
+data class ManufacturerFilteredSummary(
+    val total: Long,
+    @SerialName("total_amounts") val totalAmounts: Map<String, Double>,
+    @SerialName("pending_amounts") val pendingAmounts: Map<String, Double>,
+    @SerialName("paid_amounts") val paidAmounts: Map<String, Double>,
+) {
+    fun amounts(bucket: ManufacturerBillBucket) = when (bucket) {
+        ManufacturerBillBucket.Draft -> totalAmounts
+        ManufacturerBillBucket.PendingPayment -> pendingAmounts
+        ManufacturerBillBucket.Paid -> paidAmounts
+    }
+}
+
 data class ManufacturerBillPage(
     val items: List<ManufacturerBillGroup> = emptyList(),
     val total: Int = 0,
     val page: Int = 1,
     val pageSize: Int = 20,
     val summary: ManufacturerBillSummary = ManufacturerBillSummary(),
+    val filteredSummary: ManufacturerFilteredSummary? = null,
 )
 
 @Serializable
@@ -236,6 +251,7 @@ internal data class ManufacturerBillPageWire(
     val page: Int = 1,
     @SerialName("page_size") val pageSize: Int = 20,
     val summary: ManufacturerBillSummary = ManufacturerBillSummary(),
+    @SerialName("filtered_summary") val filteredSummary: ManufacturerFilteredSummary? = null,
 )
 
 @Serializable
@@ -413,6 +429,7 @@ class ManufacturerPaymentBillRepository @Inject constructor(
             page = wire.page,
             pageSize = wire.pageSize,
             summary = wire.summary,
+            filteredSummary = wire.filteredSummary,
         )
     }
 

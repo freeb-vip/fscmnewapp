@@ -16,10 +16,13 @@
 
 package com.google.samples.apps.nowinandroid.core.designsystem.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
  * FSCM default light color scheme.
@@ -37,7 +40,17 @@ val FscmLightColorScheme = lightColorScheme(
     surfaceVariant = FscmSurfaceMuted,
     onSurfaceVariant = FscmInkSoft,
     outlineVariant = FscmStrokeSoft,
-    error = FscmDanger,
+    surfaceContainerLowest = FscmSurfaceRaised,
+    surfaceContainerLow = FscmSurfaceRaised,
+    surfaceContainer = FscmSurfaceRaised,
+    surfaceContainerHigh = FscmSurfaceRaised,
+    surfaceContainerHighest = FscmSurfaceMuted,
+    surfaceTint = FscmBrandMain,
+    outline = FscmInkSoft,
+    onBackground = FscmInkStrong,
+    onSecondary = Color.White,
+    onSecondaryContainer = FscmBrandDeep,
+    error = FscmDangerInk,
     onError = Color.White,
 )
 
@@ -50,7 +63,14 @@ fun FscmTheme(
 ) {
     MaterialTheme(
         colorScheme = FscmLightColorScheme,
-        typography = NiaTypography,
+        typography = NiaTypography.copy(
+            labelSmall = NiaTypography.labelMedium,
+        ),
+        shapes = Shapes(
+            small = RoundedCornerShape(10.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(20.dp),
+        ),
         content = content,
     )
 }

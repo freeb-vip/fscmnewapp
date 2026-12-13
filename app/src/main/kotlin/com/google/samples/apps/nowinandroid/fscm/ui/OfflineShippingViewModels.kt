@@ -16,6 +16,8 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import android.os.SystemClock
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -77,23 +79,46 @@ class OfflineShippingListViewModel @Inject constructor(private val repository: O
     private val _state = MutableStateFlow(ShippingListState())
     val state = _state.asStateFlow()
     private var scope: ShippingScope? = null
-    init {
-        refresh()
+    val listState = LazyListState()
+
+    private var lastLoaded = 0L
+
+    fun resume() {
+        if (state.value.page == 0 || SystemClock.elapsedRealtime() - lastLoaded >= 60_000) refresh(restorePages = true)
+    }
+
+    fun taskChanged(task: ShippingTask) {
+        val current = state.value
+        val original = current.rows.firstOrNull { it.orderId == task.orderId } ?: return
+        if (!current.shipped && task.stage == "shipped") {
+            lastLoaded = -60_000L
+            _state.update { it.copy(rows = it.rows - original, total = (it.total - 1).coerceAtLeast(0)) }
+        } else {
+            _state.update { list ->
+                list.copy(
+                    rows = list.rows.map { row ->
+                        if (row.orderId == task.orderId) row.copy(stage = task.stage, paymentPending = task.paymentPending) else row
+                    },
+                )
+            }
+        }
     }
 
     fun select(shipped: Boolean) {
         if (_state.value.loading || _state.value.shipped == shipped) return
+        listState.requestScrollToItem(0)
         _state.update { ShippingListState(shipped = shipped, keyword = it.keyword) }
         refresh()
     }
 
     fun search(keyword: String) {
         if (_state.value.loading) return
-        _state.update { it.copy(keyword = keyword.trim(), rows = emptyList(), page = 0) }
+        listState.requestScrollToItem(0)
+        _state.update { it.copy(keyword = keyword.trim(), rows = emptyList(), page = 0, total = 0L) }
         refresh()
     }
 
-    fun refresh(more: Boolean = false) {
+    fun refresh(more: Boolean = false, restorePages: Boolean = false) {
         if (_state.value.loading) return
         val current = _state.value
         val page = if (more) current.page + 1 else 1
@@ -101,8 +126,11 @@ class OfflineShippingListViewModel @Inject constructor(private val repository: O
         viewModelScope.launch {
             try {
                 val actor = scope ?: repository.scope().also { scope = it }
-                val result = repository.list(actor, current.shipped, current.keyword, page)
-                _state.update { it.copy(rows = if (more) (it.rows + result.rows).distinctBy(ShippingTask::orderId) else result.rows, total = result.total, page = page, loading = false) }
+                val last = if (restorePages) current.page.coerceAtLeast(1) else page
+                val pages = (page..last).map { repository.list(actor, current.shipped, current.keyword, it) }
+                lastLoaded = SystemClock.elapsedRealtime()
+                val result = pages.last().copy(rows = pages.flatMap { it.rows }.distinctBy(ShippingTask::orderId))
+                _state.update { it.copy(rows = if (more) (it.rows + result.rows).distinctBy(ShippingTask::orderId) else result.rows, total = result.total, page = last, loading = false) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 val revoked = (error as? FscmApiException)?.statusCode in listOf(401, 403, 404) || error is IllegalStateException || error is SessionExpiredException
@@ -272,6 +300,17 @@ class OfflineShippingDetailViewModel @Inject constructor(
         repository.removePhoto(actor, orderId, photo)
         reload(actor)
     }
+    suspend fun thumbnail(photo: ShippingPhoto): ByteArray? {
+        val actor = scope ?: return null
+        return try {
+            repository.photo(actor, orderId, photo)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null // The explicit preview still offers an authenticated retry.
+        }
+    }
+
     fun preview(photo: ShippingPhoto) = work { actor ->
         val bytes = repository.photo(actor, orderId, photo)
         _state.update { it.copy(preview = bytes) }

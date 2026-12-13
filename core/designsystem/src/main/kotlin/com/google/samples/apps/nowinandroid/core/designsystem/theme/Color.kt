@@ -101,3 +101,8 @@ val FscmSuccess = Color(0xFF52C41A)
 val FscmWarning = Color(0xFFFAAD14)
 val FscmDanger = Color(0xFFFF4D4F)
 val FscmTeal = Color(0xFF13A8A8)
+
+// Accessible foregrounds for text on white and tinted surfaces.
+val FscmSuccessInk = Color(0xFF17663C)
+val FscmWarningInk = Color(0xFF894800)
+val FscmDangerInk = Color(0xFFB42327)

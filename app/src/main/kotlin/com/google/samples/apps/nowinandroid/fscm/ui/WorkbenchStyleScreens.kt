@@ -91,6 +91,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.isTodoCompleted
 import com.google.samples.apps.nowinandroid.fscm.data.orderedWarehouseHomeApps
 import com.google.samples.apps.nowinandroid.fscm.data.visibleMobileApps
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmBadge
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -367,13 +368,7 @@ private fun <T> ModuleNotice(module: WorkbenchModule<T>?) {
 
 @Composable
 private fun StyleCard(onClick: (() -> Unit)? = null, blue: Boolean = false, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = if (blue) FscmBrandSoft else FscmSurfaceRaised, contentColor = FscmInkStrong),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
-    }
+    FscmCard(Modifier.fillMaxWidth(), onClick = onClick, containerColor = if (blue) FscmBrandSoft else FscmSurfaceRaised, spacing = 8) { content() }
 }
 
 @Composable

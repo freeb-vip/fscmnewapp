@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDanger
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
@@ -275,11 +276,11 @@ private fun DailySummaryCards(summary: OperatingDailySummary) {
 private fun DailyMetrics(orders: Long?, sales: String?, profit: String?, margin: String?, cards: Boolean = false) {
     val metrics = listOf(
         Triple(R.string.od_orders, dailyCount(orders), FscmInkStrong),
-        Triple(R.string.od_sales, dailyMoney(sales), FscmBrandMain),
+        Triple(R.string.od_sales, dailyMoney(sales), FscmBrandDeep),
         Triple(R.string.od_profit, dailyMoney(profit), dailyProfitColor(profit)),
         Triple(R.string.od_margin, dailyPercent(margin), dailyProfitColor(margin)),
     )
-    val columns = if (LocalConfiguration.current.fontScale > 1.3f || LocalConfiguration.current.screenWidthDp < 340) 1 else 2
+    val columns = if (LocalConfiguration.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp < 340) 1 else 2
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         metrics.chunked(columns).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {

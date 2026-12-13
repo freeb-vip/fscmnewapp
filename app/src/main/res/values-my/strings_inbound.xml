@@ -194,4 +194,25 @@
     <string name="inbound_reference_never_synced">မစင့်ခ်ရသေးပါ</string>
     <string name="inbound_sku_ambiguous">SKU %1$s နှင့် ကိုက်ညီသည့် အချက်အလက်များစွာရှိသည်။ မူရင်းစာလုံးအကြီးအသေးအတိုင်း စကင်ဖတ်ပါ သို့မဟုတ် ရိုက်ထည့်ပါ။</string>
     <string name="inbound_sku_server_upgrade_required">ဆာဗာသည် မူရင်းစာလုံးအကြီးအသေးအတိုင်း SKU ရှာဖွေခြင်းကို မပံ့ပိုးသေးပါ။ ဆာဗာကို အဆင့်မြှင့်ပါ။</string>
+    <string name="inbound_find_task">အမှာစာ သို့မဟုတ် ဂိုဒေါင်</string>
+    <string name="inbound_no_matches">အမှာစာမတွေ့ပါ။ နံပါတ်စစ်ပါ သို့မဟုတ် တက်ဘ်ပြောင်းပါ</string>
+    <string name="inbound_session_label">အဝင်စာရင်း %1$s</string>
+    <string name="inbound_collected_ratio">ဖတ်ပြီး %1$d / %2$d ပုံး</string>
+    <string name="inbound_left_count">ကျန် %1$d ပုံး</string>
+    <string name="inbound_location_step">နေရာကုဒ် ဖတ်ပါ</string>
+    <string name="inbound_box_step">ပုံးကုဒ်များ ဆက်ဖတ်ပါ</string>
+    <string name="inbound_manual">ကုဒ်ရိုက်ထည့်ပါ</string>
+    <string name="inbound_short_change">နေရာပြောင်း</string>
+    <string name="inbound_batch_count">ဤနေရာတွင် %1$d ပုံး</string>
+    <string name="inbound_finish_here">ပြီးပါပြီ · %1$d ပုံး</string>
+    <string name="inbound_remove_confirm">ဤနေရာမှ %1$s ကို ဖယ်မလား။ ထပ်ဖတ်နိုင်ပါသည်။</string>
+    <string name="inbound_remove_box">ပုံးကို ဖယ်မည်</string>
+    <string name="inbound_cross_keep">အခြားအမှာစာ မှတ်တမ်းများ တန်းစီစာရင်းတွင် ကျန်ပါမည်။ အတည်ပြုပြီး သို့မဟုတ် လက်ခံပြီးပုံးများ မပြောင်းလဲပါ။</string>
+    <string name="inbound_collection_done">နေရာမှတ်တမ်းတင်ပြီးပါပြီ။ အောက်ရှိ အဝယ်လက်ခံစာရင်းကို ကြည့်ပါ။</string>
+    <string name="inbound_collected_status">နေရာမှတ်ပြီး</string>
+    <string name="inbound_progress_title">နေရာမှတ်တမ်း တိုးတက်မှု</string>
+    <string name="inbound_sync_attention">စင့်ခ်ပြဿနာကို နှိပ်ကြည့်ပါ</string>
+    <string name="inbound_sync_queue">စင့်ခ်စောင့်နေသော ပုံး %1$d</string>
+    <string name="inbound_more_skus">SKU %1$d ခုလုံး ကြည့်ပါ</string>
+    <string name="inbound_hide_skus">ပစ္စည်းများ ခေါက်သိမ်းပါ</string>
 </resources>

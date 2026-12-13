@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
 import com.google.samples.apps.nowinandroid.fscm.data.MobileAppEntry
 
 internal enum class AppGlyph {
@@ -161,7 +162,7 @@ internal fun FscmAppIcon(
     modifier: Modifier = Modifier,
 ) {
     val color = runCatching { Color(android.graphics.Color.parseColor(app.color)) }
-        .getOrNull() ?: Color(0xFF1677FF)
+        .getOrNull() ?: FscmBrandMain
     Box(
         modifier = modifier
             .size(size.dp)

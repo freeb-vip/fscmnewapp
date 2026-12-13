@@ -18,8 +18,12 @@ package com.google.samples.apps.nowinandroid.fscm.ui
 
 import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionStatus
 import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionSummary
+import com.google.samples.apps.nowinandroid.fscm.data.InboundWorkspace
+import com.google.samples.apps.nowinandroid.fscm.data.LocalInboundBatchEntity
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class InboundSessionFilterTest {
     @Test
@@ -66,6 +70,33 @@ class InboundSessionFilterTest {
             emptyList(),
             filterInboundSessions(listOf(completedVirtual), InboundSessionFilter.Active),
         )
+    }
+
+    @Test
+    fun localSearchMatchesOrderAndWarehouseAndRespectsStatus() {
+        val active = session(1, InboundSessionStatus.Active).copy(consolidationOrderCode = "JY-123", consolidationOrderName = "Fan order")
+        val rows = listOf(active, session(2, InboundSessionStatus.Complete))
+        listOf("  rs-1 ", "jy-1", "FAN", "wh", "WAREHOUSE").forEach { term ->
+            assertEquals(listOf(active), filterInboundSessions(rows, InboundSessionFilter.Active, term))
+        }
+        assertEquals(emptyList(), filterInboundSessions(rows, InboundSessionFilter.Active, "RS-2"))
+    }
+
+    @Test
+    fun scansAreBlockedDuringReviewButAllowedForLocationChanges() {
+        val summary = session(7, InboundSessionStatus.Active)
+        val batch = LocalInboundBatchEntity("id", namespaceId = 2, sessionId = 7, locationCode = "A-1")
+        val workspace = InboundWorkspace(summary, batch, emptyList(), conflicts = emptyList())
+        val ready = InboundSessionUiState(workspace = workspace)
+        assertTrue(ready.acceptsInboundScan())
+        assertTrue(ready.copy(changingLocation = true).acceptsInboundScan())
+        listOf(
+            ready.copy(submitting = true), ready.copy(syncPanelOpen = true), ready.copy(syncDetailsOpen = true),
+            ready.copy(issuesOpen = true), ready.copy(conflictDialogOpen = true), ready.copy(boxToRemove = "id"),
+            ready.copy(finishConfirmationOpen = true), ready.copy(cancelConfirmationOpen = true),
+            ready.copy(completedBoxesOpen = true), ready.copy(pendingBoxesOpen = true),
+            ready.copy(workspace = null), ready.copy(workspace = workspace.copy(draftBatch = null, summary = summary.copy(remainingCount = 0))),
+        ).forEach { assertFalse(it.acceptsInboundScan()) }
     }
 
     private fun session(id: Long, status: InboundSessionStatus) = InboundSessionSummary(

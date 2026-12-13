@@ -194,4 +194,25 @@
     <string name="inbound_reference_never_synced">ยังไม่ซิงค์</string>
     <string name="inbound_sku_ambiguous">SKU %1$s ตรงกับหลายรายการ โปรดสแกนหรือป้อนตัวพิมพ์ใหญ่และเล็กตามรหัสเดิม</string>
     <string name="inbound_sku_server_upgrade_required">เซิร์ฟเวอร์ยังไม่รองรับการค้นหา SKU ตามตัวพิมพ์เดิม โปรดอัปเกรดเซิร์ฟเวอร์</string>
+    <string name="inbound_find_task">เลขที่ใบงานหรือคลัง</string>
+    <string name="inbound_no_matches">ไม่พบใบงาน ลองตรวจเลขที่หรือเปลี่ยนแท็บ</string>
+    <string name="inbound_session_label">ใบรับเข้า %1$s</string>
+    <string name="inbound_collected_ratio">เก็บข้อมูลแล้ว %1$d / %2$d กล่อง</string>
+    <string name="inbound_left_count">เหลือ %1$d กล่อง</string>
+    <string name="inbound_location_step">สแกนตำแหน่ง</string>
+    <string name="inbound_box_step">สแกนกล่องต่อเนื่อง</string>
+    <string name="inbound_manual">พิมพ์รหัส</string>
+    <string name="inbound_short_change">เปลี่ยน</string>
+    <string name="inbound_batch_count">ตำแหน่งนี้ %1$d กล่อง</string>
+    <string name="inbound_finish_here">เสร็จสิ้น · %1$d กล่อง</string>
+    <string name="inbound_remove_confirm">นำ %1$s ออกจากตำแหน่งนี้หรือไม่ สแกนใหม่ได้</string>
+    <string name="inbound_remove_box">นำกล่องออก</string>
+    <string name="inbound_cross_keep">รายการข้ามใบงานจะยังอยู่ในคิว กล่องที่ยืนยันหรือรับแล้วไม่เปลี่ยนแปลง</string>
+    <string name="inbound_collection_done">บันทึกตำแหน่งแล้ว ดูผลรับเข้าตามใบสั่งซื้อด้านล่าง</string>
+    <string name="inbound_collected_status">บันทึกตำแหน่งแล้ว</string>
+    <string name="inbound_progress_title">ความคืบหน้าการเก็บตำแหน่ง</string>
+    <string name="inbound_sync_attention">ซิงค์มีปัญหา แตะดูรายละเอียด</string>
+    <string name="inbound_sync_queue">รอซิงค์ %1$d กล่อง</string>
+    <string name="inbound_more_skus">ดูทั้งหมด %1$d SKU</string>
+    <string name="inbound_hide_skus">ย่อรายการ</string>
 </resources>

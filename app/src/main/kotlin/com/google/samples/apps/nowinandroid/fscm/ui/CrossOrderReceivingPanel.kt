@@ -24,8 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -52,12 +50,14 @@ class CrossOrderReceivingController(private val scope: CoroutineScope, private v
     val review = MutableStateFlow<InboundReviewOffer?>(null)
     val selected = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
+    val queueOpen = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
     private var observation: Job? = null
-    val isBlocking get() = selected.value != null || review.value != null || busy.value
+    val isBlocking get() = queueOpen.value || selected.value != null || review.value != null || busy.value
 
     fun load(sourceId: Long, refreshRemote: Boolean = true) {
         observation?.cancel()
+        queueOpen.value = false
         review.value = null
         selected.value = null
         observation = scope.launch {
@@ -125,20 +125,20 @@ class CrossOrderReceivingController(private val scope: CoroutineScope, private v
 }
 
 @Composable
-fun CrossOrderReceivingPanel(controller: CrossOrderReceivingController) {
+fun CrossOrderReceivingPanel(controller: CrossOrderReceivingController, compact: Boolean = false) {
     val tasks by controller.tasks.collectAsStateWithLifecycle()
     val review by controller.review.collectAsStateWithLifecycle()
     val selected by controller.selected.collectAsStateWithLifecycle()
     val busy by controller.busy.collectAsStateWithLifecycle()
     val error by controller.error.collectAsStateWithLifecycle()
-    var listOpen by remember { mutableStateOf(false) }
+    val listOpen by controller.queueOpen.collectAsStateWithLifecycle()
     if (tasks.isNotEmpty() || error != null) {
         Column {
             error?.let { Text(it) }
-            TextButton(onClick = { listOpen = true }) {
-                Text("跨单／待识别扫描 ${tasks.count { it.state != "completed" }} 条待处理")
+            TextButton(onClick = { controller.queueOpen.value = true }) {
+                Text(stringResource(R.string.co_queue) + " · ${tasks.count { it.state != "completed" }}")
             }
-            tasks.firstOrNull()?.let { Text(it.message) }
+            if (!compact) tasks.firstOrNull()?.let { Text(it.message) }
         }
     }
     review?.let { offer ->
@@ -153,8 +153,8 @@ fun CrossOrderReceivingPanel(controller: CrossOrderReceivingController) {
     }
     if (listOpen) {
         AlertDialog(
-            onDismissRequest = { listOpen = false },
-            title = { Text("扫描记录（保存不代表已收货）") },
+            onDismissRequest = { controller.queueOpen.value = false },
+            title = { Text(stringResource(R.string.co_review)) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(tasks, key = { it.id }) { task ->
@@ -163,17 +163,17 @@ fun CrossOrderReceivingPanel(controller: CrossOrderReceivingController) {
                             Text(task.message)
                             if (task.state == "awaiting_confirmation") {
                                 TextButton(enabled = !busy, onClick = {
-                                    listOpen = false
+                                    controller.queueOpen.value = false
                                     controller.open(task.id)
-                                }) { Text("继续确认") }
+                                }) { Text(stringResource(R.string.co_continue)) }
                             } else if (task.state != "completed") {
-                                TextButton(enabled = !busy, onClick = { controller.retry(task.id) }) { Text(if (task.state == "needs_identification") "重新识别并处理" else "重试") }
+                                TextButton(enabled = !busy, onClick = { controller.retry(task.id) }) { Text(if (task.state == "needs_identification") stringResource(R.string.co_retry) else stringResource(R.string.common_retry)) }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { listOpen = false }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { controller.queueOpen.value = false }) { Text(stringResource(R.string.common_close)) } },
         )
     }
     val task = tasks.firstOrNull { it.id == selected }
@@ -182,20 +182,20 @@ fun CrossOrderReceivingPanel(controller: CrossOrderReceivingController) {
         AlertDialog(
             modifier = Modifier.onPreviewKeyEvent { it.key == Key.Enter || it.key == Key.NumPadEnter },
             onDismissRequest = controller::dismiss,
-            title = { Text("确认跨订单收货") },
+            title = { Text(stringResource(R.string.co_confirm)) },
             text = {
                 Column {
-                    Text("当前订单：${confirmation.crossText("source_order_code")}")
-                    Text("此箱属于：${confirmation.crossText("target_order_code")}")
-                    Text("确认后计入箱唛原订单，仓库：${confirmation.crossText("warehouse_name")}")
-                    Text("箱唛：${confirmation.crossText("label_code")}")
-                    Text("SKU：${confirmation.crossText("sku_code")}，数量：${confirmation.crossText("quantity")}")
-                    if (task.operation == "inbound") Text("库位：${confirmation.crossText("location_code")}")
-                    Text("离线确认仅保存待同步，联网重新校验通过后才完成收货。")
+                    Text(stringResource(R.string.co_current) + "  ${confirmation.crossText("source_order_code")}")
+                    Text(stringResource(R.string.co_owner) + "  ${confirmation.crossText("target_order_code")}")
+                    Text(stringResource(R.string.co_warehouse) + "  ${confirmation.crossText("warehouse_name")}")
+                    Text(stringResource(R.string.co_label) + "  ${confirmation.crossText("label_code")}")
+                    Text("SKU：${confirmation.crossText("sku_code")}" + " · " + stringResource(R.string.co_qty) + "  ${confirmation.crossText("quantity")}")
+                    if (task.operation == "inbound") Text(stringResource(R.string.co_location) + "  ${confirmation.crossText("location_code")}")
+                    Text(stringResource(R.string.co_offline))
                 }
             },
-            confirmButton = { TextButton(enabled = !busy, onClick = { controller.confirm(task.id) }) { Text(if (task.operation == "inbound") "为原订单收货并入库" else "为原订单收货") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = controller::dismiss) { Text("暂不处理") } },
+            confirmButton = { TextButton(enabled = !busy, onClick = { controller.confirm(task.id) }) { Text(if (task.operation == "inbound") stringResource(R.string.co_inbound) else stringResource(R.string.co_receive)) } },
+            dismissButton = { TextButton(enabled = !busy, onClick = controller::dismiss) { Text(stringResource(R.string.co_later)) } },
         )
     }
 }

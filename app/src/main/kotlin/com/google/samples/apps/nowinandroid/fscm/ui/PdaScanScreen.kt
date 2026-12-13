@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +77,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.PdaScan
 import com.google.samples.apps.nowinandroid.fscm.data.PdaScanRepository
@@ -217,8 +222,8 @@ internal fun PdaScanPanel(rows: List<PdaScan>, count: Int, zone: java.time.ZoneI
             LazyColumn(Modifier.fillMaxSize()) {
                 items(rows.take(limit), key = { it.id }) { row ->
                     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(row.number, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(row.number, color = FscmBrandDeep, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(time.format(Instant.ofEpochMilli(row.at)), style = MaterialTheme.typography.labelSmall)
                             val status = stringResource(
                                 when (row.state) {
@@ -230,7 +235,15 @@ internal fun PdaScanPanel(rows: List<PdaScan>, count: Int, zone: java.time.ZoneI
                                     else -> R.string.pda_queued
                                 },
                             )
-                            Text(if (row.repeated) stringResource(R.string.pda_repeat_state, status) else status, style = MaterialTheme.typography.labelSmall)
+                            StatusChip(
+                                if (row.repeated) stringResource(R.string.pda_repeat_state, status) else status,
+                                when {
+                                    row.state in listOf("invalid", "voided") -> FscmDangerInk
+                                    row.repeated || row.state in listOf("duplicate", "review") -> FscmWarningInk
+                                    row.state == "accepted" -> FscmSuccessInk
+                                    else -> FscmBrandDeep
+                                },
+                            )
                         }
                         HorizontalDivider()
                     }

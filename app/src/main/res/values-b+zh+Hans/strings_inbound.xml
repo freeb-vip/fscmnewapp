@@ -194,4 +194,25 @@
     <string name="inbound_reference_never_synced">尚未同步</string>
     <string name="inbound_sku_ambiguous">SKU %1$s 存在多个匹配，请按原始大小写扫描或输入。</string>
     <string name="inbound_sku_server_upgrade_required">中心服务器不支持原码 SKU 查询，请升级服务器。</string>
+    <string name="inbound_find_task">入库单、集运单或仓库</string>
+    <string name="inbound_no_matches">没有匹配的入库单，试试其他单号或切换状态</string>
+    <string name="inbound_session_label">入库单 %1$s</string>
+    <string name="inbound_collected_ratio">已采集 %1$d / %2$d 箱</string>
+    <string name="inbound_left_count">待采集 %1$d 箱</string>
+    <string name="inbound_location_step">扫库位码</string>
+    <string name="inbound_box_step">连扫箱唛</string>
+    <string name="inbound_manual">手动输入</string>
+    <string name="inbound_short_change">换库位</string>
+    <string name="inbound_batch_count">本库位 %1$d 箱</string>
+    <string name="inbound_finish_here">完成库位 · %1$d 箱</string>
+    <string name="inbound_remove_confirm">从当前库位移除箱唛 %1$s？移除后可重新扫描。</string>
+    <string name="inbound_remove_box">移除箱唛</string>
+    <string name="inbound_cross_keep">跨单记录仍保留在待处理列表，已确认或已收货的跨单箱不受影响。</string>
+    <string name="inbound_collection_done">库位采集完成，采购入库结果请查看下方记录</string>
+    <string name="inbound_collected_status">库位已采集</string>
+    <string name="inbound_progress_title">库位采集进度</string>
+    <string name="inbound_sync_attention">同步有异常，点此查看</string>
+    <string name="inbound_sync_queue">%1$d 箱待同步</string>
+    <string name="inbound_more_skus">展开全部 %1$d 种 SKU</string>
+    <string name="inbound_hide_skus">收起商品</string>
 </resources>

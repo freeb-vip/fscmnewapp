@@ -18,7 +18,6 @@ package com.google.samples.apps.nowinandroid.fscm.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -71,6 +69,18 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceMuted
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarning
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.fscm.data.DocumentFilter
 import com.google.samples.apps.nowinandroid.fscm.data.RichTextBlock
 import com.google.samples.apps.nowinandroid.fscm.data.RichTextBlockType
@@ -86,17 +96,8 @@ import com.google.samples.apps.nowinandroid.fscm.data.allowedTicketStatuses
 import com.google.samples.apps.nowinandroid.fscm.data.isTodoCompleted
 import com.google.samples.apps.nowinandroid.fscm.data.plainRichText
 import com.google.samples.apps.nowinandroid.fscm.data.richTextBlocks
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareAlertDialog as AlertDialog
-
-private val WorkplaceBlue = Color(0xFF1677FF)
-private val WorkplaceDeepBlue = Color(0xFF0958D9)
-private val WorkplaceBackground = Color(0xFFF5F8FF)
-private val WorkplaceBorder = Color(0xFFDCE7F5)
-private val WorkplaceText = Color(0xFF172033)
-private val WorkplaceMuted = Color(0xFF66758A)
-private val WorkplaceSuccess = Color(0xFF389E0D)
-private val WorkplaceWarning = Color(0xFFD48806)
-private val WorkplaceDanger = Color(0xFFCF1322)
 
 @Composable
 fun TodosScreen(
@@ -117,7 +118,7 @@ fun TodosScreen(
     WorkplacePage {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.workplace_todos), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = WorkplaceText)
+                Text(stringResource(R.string.workplace_todos), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                 Button(onClick = onCreate) {
                     Icon(Icons.Rounded.Add, null)
                     Text(stringResource(R.string.workplace_new))
@@ -221,7 +222,7 @@ fun NotesScreen(
     WorkplacePage {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.workplace_notes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = WorkplaceText)
+                Text(stringResource(R.string.workplace_notes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                 Button(onClick = onCreate) {
                     Icon(Icons.Rounded.Add, null)
                     Text(stringResource(R.string.workplace_new))
@@ -345,19 +346,19 @@ fun TicketDetailScreen(
         item { WorkplaceNotice(state.error, state.message, viewModel::consumeNotice) }
         ticket?.let { item ->
             item {
-                WorkplaceCard(containerColor = Color(0xFFE6F4FF)) {
+                WorkplaceCard(containerColor = FscmBrandSoft) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(item.ticketNo.ifBlank { "TK-${item.id}" }, fontWeight = FontWeight.Bold, color = WorkplaceText)
+                        Text(item.ticketNo.ifBlank { "TK-${item.id}" }, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                         WorkplacePill(ticketStatusText(item.status), ticketStatusColor(item.status))
                     }
                     Text(item.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("${item.category?.name.orEmpty().ifBlank { stringResource(R.string.workplace_general) }} · ${priorityText(item.priority)}", color = WorkplaceMuted)
-                    Text(stringResource(R.string.workplace_assignee, item.assignee?.displayName.orEmpty().ifBlank { stringResource(R.string.workplace_unassigned) }), color = WorkplaceMuted)
-                    Text(stringResource(R.string.workplace_expected_completion, item.expectedAt.workplaceDate()), color = WorkplaceMuted)
+                    Text("${item.category?.name.orEmpty().ifBlank { stringResource(R.string.workplace_general) }} · ${priorityText(item.priority)}", color = FscmInkSoft)
+                    Text(stringResource(R.string.workplace_assignee, item.assignee?.displayName.orEmpty().ifBlank { stringResource(R.string.workplace_unassigned) }), color = FscmInkSoft)
+                    Text(stringResource(R.string.workplace_expected_completion, item.expectedAt.workplaceDate()), color = FscmInkSoft)
                 }
             }
             item {
-                WorkplaceCard(containerColor = Color(0xFFFFF7E6)) {
+                WorkplaceCard(containerColor = FscmWarning.copy(alpha = 0.10f)) {
                     Text(stringResource(R.string.workplace_ticket_description), fontWeight = FontWeight.SemiBold)
                     Text(item.description.ifBlank { stringResource(R.string.workplace_no_ticket_description) })
                 }
@@ -370,7 +371,7 @@ fun TicketDetailScreen(
                         Text(
                             "状态历史 · ${item.history.size} 条  ${if (historyExpanded) "收起" else "展开"}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = WorkplaceMuted,
+                            color = FscmInkSoft,
                         )
                     }
                 }
@@ -380,10 +381,10 @@ fun TicketDetailScreen(
                             Text(
                                 "${ticketStatusText(history.fromStatus)} → ${ticketStatusText(history.toStatus)} · ${history.operator?.displayName.orEmpty().ifBlank { stringResource(R.string.business_system) }}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = WorkplaceMuted,
+                                color = FscmInkSoft,
                             )
-                            Text(history.createdAt.workplaceDate(), style = MaterialTheme.typography.labelSmall, color = WorkplaceMuted)
-                            if (history.remark.isNotBlank()) Text(history.remark, style = MaterialTheme.typography.bodySmall, color = WorkplaceMuted)
+                            Text(history.createdAt.workplaceDate(), style = MaterialTheme.typography.labelSmall, color = FscmInkSoft)
+                            if (history.remark.isNotBlank()) Text(history.remark, style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
                         }
                     }
                 }
@@ -450,9 +451,9 @@ fun DocumentDetailScreen(
         state.document?.let { document ->
             item {
                 WorkplaceCard {
-                    Text(document.title.ifBlank { stringResource(R.string.workplace_document) }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = WorkplaceText)
-                    Text("${document.author?.displayName.orEmpty().ifBlank { stringResource(R.string.workplace_unknown_author) }} · ${document.updatedAt.workplaceDate()}", color = WorkplaceMuted)
-                    if (document.summary.isNotBlank()) Text(document.summary, color = WorkplaceMuted)
+                    Text(document.title.ifBlank { stringResource(R.string.workplace_document) }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+                    Text("${document.author?.displayName.orEmpty().ifBlank { stringResource(R.string.workplace_unknown_author) }} · ${document.updatedAt.workplaceDate()}", color = FscmInkSoft)
+                    if (document.summary.isNotBlank()) Text(document.summary, color = FscmInkSoft)
                 }
             }
             item { WorkplaceCard { RichTextContent(document.content) } }
@@ -464,7 +465,7 @@ fun DocumentDetailScreen(
 @Composable
 private fun WorkplacePage(bottomPadding: Int = 24, content: LazyListScope.() -> Unit) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(WorkplaceBackground),
+        modifier = Modifier.fillMaxSize().background(FscmPageTop),
         contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, bottomPadding.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
@@ -473,62 +474,57 @@ private fun WorkplacePage(bottomPadding: Int = 24, content: LazyListScope.() -> 
 
 @Composable
 private fun WorkplaceCard(onClick: (() -> Unit)? = null, containerColor: Color = Color.White, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, WorkplaceBorder),
-    ) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp), content = content) }
+    FscmCard(Modifier.fillMaxWidth(), onClick = onClick, containerColor = containerColor, spacing = 8, content = content)
 }
 
 @Composable
 private fun TodoCard(todo: WorkplaceTodo, onOpen: () -> Unit, onToggle: () -> Unit) = WorkplaceCard(onOpen) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(todo.title, fontWeight = FontWeight.Bold, color = WorkplaceText)
-            if (todo.description.isNotBlank()) Text(todo.description, color = WorkplaceMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(todo.title, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+            if (todo.description.isNotBlank()) Text(todo.description, color = FscmInkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        WorkplacePill(stringResource(if (isTodoCompleted(todo.status)) R.string.status_completed else R.string.status_pending), if (isTodoCompleted(todo.status)) WorkplaceSuccess else WorkplaceBlue)
+        WorkplacePill(stringResource(if (isTodoCompleted(todo.status)) R.string.status_completed else R.string.status_pending), if (isTodoCompleted(todo.status)) FscmSuccessInk else FscmBrandMain)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("${priorityText(todo.priority)} · ${todo.dueDate.workplaceDate()}", color = WorkplaceMuted, style = MaterialTheme.typography.bodySmall)
-        IconButton(onClick = onToggle) { Icon(if (isTodoCompleted(todo.status)) Icons.Rounded.Refresh else Icons.Rounded.Check, contentDescription = stringResource(R.string.workplace_update_todo), tint = WorkplaceBlue) }
+        Text("${priorityText(todo.priority)} · ${todo.dueDate.workplaceDate()}", color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+        IconButton(onClick = onToggle) { Icon(if (isTodoCompleted(todo.status)) Icons.Rounded.Refresh else Icons.Rounded.Check, contentDescription = stringResource(R.string.workplace_update_todo), tint = FscmBrandMain) }
     }
 }
 
 @Composable
 private fun NoteCard(note: WorkplaceNote, onOpen: () -> Unit) = WorkplaceCard(onOpen) {
-    Text(note.title.ifBlank { stringResource(R.string.workplace_unnamed_note) }, fontWeight = FontWeight.Bold, color = WorkplaceText)
-    Text(note.previewText.ifBlank { plainRichText(note.content) }.ifBlank { stringResource(R.string.workplace_no_content) }, color = WorkplaceMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    Text(note.updatedAt.workplaceDate(), color = WorkplaceMuted, style = MaterialTheme.typography.bodySmall)
+    Text(note.title.ifBlank { stringResource(R.string.workplace_unnamed_note) }, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+    Text(note.previewText.ifBlank { plainRichText(note.content) }.ifBlank { stringResource(R.string.workplace_no_content) }, color = FscmInkSoft, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    Text(note.updatedAt.workplaceDate(), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
 private fun TicketCard(ticket: WorkplaceTicket, onOpen: () -> Unit) = WorkplaceCard(onOpen) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(ticket.title.ifBlank { stringResource(R.string.workplace_unnamed_ticket) }, fontWeight = FontWeight.Bold, color = WorkplaceText, modifier = Modifier.weight(1f))
+        Text(ticket.title.ifBlank { stringResource(R.string.workplace_unnamed_ticket) }, fontWeight = FontWeight.Bold, color = FscmInkStrong, modifier = Modifier.weight(1f))
         WorkplacePill(ticketStatusText(ticket.status), ticketStatusColor(ticket.status))
     }
     TicketScopeRows(ticket.scopeItems, compact = true)
-    Text(ticket.description.ifBlank { stringResource(R.string.workplace_no_ticket_description) }, color = WorkplaceMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Text("${ticket.ticketNo} · ${priorityText(ticket.priority)} · ${ticket.expectedAt.workplaceDate()}", color = WorkplaceMuted, style = MaterialTheme.typography.bodySmall)
+    Text(ticket.description.ifBlank { stringResource(R.string.workplace_no_ticket_description) }, color = FscmInkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text("${ticket.ticketNo} · ${priorityText(ticket.priority)} · ${ticket.expectedAt.workplaceDate()}", color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
 private fun DocumentCard(document: WorkplaceDocument, compact: Boolean = false, onOpen: () -> Unit) = WorkplaceCard(onOpen) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(document.title.ifBlank { stringResource(R.string.workplace_unnamed_document) }, fontWeight = FontWeight.Bold, color = WorkplaceText, modifier = Modifier.weight(1f))
-        WorkplacePill(stringResource(if (document.documentType == "mindmap") R.string.workplace_mindmap else R.string.workplace_document), WorkplaceBlue)
+        Text(document.title.ifBlank { stringResource(R.string.workplace_unnamed_document) }, fontWeight = FontWeight.Bold, color = FscmInkStrong, modifier = Modifier.weight(1f))
+        WorkplacePill(stringResource(if (document.documentType == "mindmap") R.string.workplace_mindmap else R.string.workplace_document), FscmBrandMain)
     }
-    if (!compact) Text(document.summary.ifBlank { plainRichText(document.content) }.ifBlank { stringResource(R.string.workplace_no_summary) }, color = WorkplaceMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Text("${document.author?.displayName.orEmpty().ifBlank { stringResource(R.string.workplace_unknown_author) }} · ${document.updatedAt.workplaceDate()}", color = WorkplaceMuted, style = MaterialTheme.typography.bodySmall)
+    if (!compact) Text(document.summary.ifBlank { plainRichText(document.content) }.ifBlank { stringResource(R.string.workplace_no_summary) }, color = FscmInkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text("${document.author?.displayName.orEmpty().ifBlank { stringResource(R.string.workplace_unknown_author) }} · ${document.updatedAt.workplaceDate()}", color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
 private fun RichTextContent(content: kotlinx.serialization.json.JsonElement?) {
     val blocks = content?.let(::richTextBlocks).orEmpty()
     if (blocks.isEmpty()) {
-        Text(stringResource(R.string.workplace_no_content), color = WorkplaceMuted)
+        Text(stringResource(R.string.workplace_no_content), color = FscmInkSoft)
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -538,15 +534,15 @@ private fun RichTextContent(content: kotlinx.serialization.json.JsonElement?) {
 
 @Composable
 private fun RichTextBlockContent(block: RichTextBlock) = when (block.type) {
-    RichTextBlockType.Heading -> Text(block.text, style = if (block.level <= 1) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = WorkplaceText)
-    RichTextBlockType.Paragraph -> Text(block.text, color = WorkplaceText)
-    RichTextBlockType.Quote -> Text(block.text, color = WorkplaceMuted, modifier = Modifier.background(WorkplaceBlue.copy(alpha = 0.06f), RoundedCornerShape(6.dp)).padding(10.dp))
-    RichTextBlockType.Code -> Text(block.text, color = WorkplaceText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.background(Color(0xFFF1F5F9), RoundedCornerShape(6.dp)).padding(10.dp))
+    RichTextBlockType.Heading -> Text(block.text, style = if (block.level <= 1) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+    RichTextBlockType.Paragraph -> Text(block.text, color = FscmInkStrong)
+    RichTextBlockType.Quote -> Text(block.text, color = FscmInkSoft, modifier = Modifier.background(FscmBrandMain.copy(alpha = 0.06f), RoundedCornerShape(6.dp)).padding(10.dp))
+    RichTextBlockType.Code -> Text(block.text, color = FscmInkStrong, style = MaterialTheme.typography.bodySmall, modifier = Modifier.background(FscmSurfaceMuted, RoundedCornerShape(6.dp)).padding(10.dp))
     RichTextBlockType.BulletList, RichTextBlockType.OrderedList -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        block.items.forEachIndexed { index, item -> Text(if (block.type == RichTextBlockType.OrderedList) "${index + 1}. $item" else "• $item", color = WorkplaceText) }
+        block.items.forEachIndexed { index, item -> Text(if (block.type == RichTextBlockType.OrderedList) "${index + 1}. $item" else "• $item", color = FscmInkStrong) }
     }
     RichTextBlockType.Table -> Column(Modifier.horizontalScroll(rememberScrollState())) {
-        block.rows.forEach { row -> Row { row.forEach { cell -> Text(cell.ifBlank { "-" }, modifier = Modifier.width(120.dp).padding(8.dp), color = WorkplaceText) } } }
+        block.rows.forEach { row -> Row { row.forEach { cell -> Text(cell.ifBlank { "-" }, modifier = Modifier.width(120.dp).padding(8.dp), color = FscmInkStrong) } } }
     }
 }
 
@@ -609,25 +605,23 @@ private fun PrioritySelector(selected: String, onSelected: (String) -> Unit) = R
 @Composable
 private fun WorkplaceMetrics(metrics: List<Pair<String, String>>) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     metrics.forEach { (label, value) ->
-        Card(Modifier.weight(1f), shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(Color.White), border = BorderStroke(1.dp, WorkplaceBorder)) {
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(Color.White), border = BorderStroke(1.dp, FscmStrokeSoft)) {
             Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(value, color = WorkplaceDeepBlue, fontWeight = FontWeight.Bold)
-                Text(label, color = WorkplaceMuted, style = MaterialTheme.typography.labelSmall)
+                Text(value, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+                Text(label, color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
 }
 
 @Composable
-private fun WorkplaceSearch(value: String, placeholder: String, onValueChange: (String) -> Unit, onSearch: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
-    OutlinedTextField(value, onValueChange, placeholder = { Text(placeholder) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true, modifier = Modifier.weight(1f))
-    IconButton(onClick = onSearch) { Icon(Icons.Rounded.Refresh, stringResource(R.string.common_search), tint = WorkplaceBlue) }
-}
+private fun WorkplaceSearch(value: String, placeholder: String, onValueChange: (String) -> Unit, onSearch: () -> Unit) =
+    BusinessSearchField(value, placeholder, onValueChange, onSearch)
 
 @Composable
 private fun WorkplaceNotice(error: UiText?, message: UiText?, onDismiss: (() -> Unit)?) {
     val text = error ?: message ?: return
-    val color = if (error == null) WorkplaceSuccess else WorkplaceDanger
+    val color = if (error == null) FscmSuccessInk else FscmDangerInk
     Row(Modifier.fillMaxWidth().background(color.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text.resolve(), color = color, modifier = Modifier.weight(1f))
         if (onDismiss != null) IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Delete, stringResource(R.string.common_close), tint = color) }
@@ -635,22 +629,22 @@ private fun WorkplaceNotice(error: UiText?, message: UiText?, onDismiss: (() -> 
 }
 
 @Composable
-private fun WorkplacePill(text: String, color: Color) = Text(text, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.background(color.copy(alpha = 0.1f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+private fun WorkplacePill(text: String, color: Color) = StatusChip(text, color)
 
 @Composable
-private fun WorkplaceSectionTitle(text: String) = Text(text, color = WorkplaceText, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+private fun WorkplaceSectionTitle(text: String) = Text(text, color = FscmInkStrong, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
 
 @Composable
 private fun WorkplaceLoading() = Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 
 @Composable
-private fun WorkplaceEmpty(text: String) = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text(text, color = WorkplaceMuted) }
+private fun WorkplaceEmpty(text: String) = BusinessEmpty(text)
 
 @Composable
 private fun TodoActionBar(isExisting: Boolean, submitting: Boolean, isCompleted: Boolean, onDelete: () -> Unit, onSave: () -> Unit, onComplete: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Row(Modifier.fillMaxWidth().background(Color.White).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (isExisting) OutlinedButton(onClick = onDelete, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_delete), color = WorkplaceDanger) }
+            if (isExisting) OutlinedButton(onClick = onDelete, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_delete), color = FscmDangerInk) }
             OutlinedButton(onClick = onSave, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_save)) }
             if (isExisting) Button(onClick = onComplete, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(if (isCompleted) R.string.workplace_reopen else R.string.workplace_complete)) }
         }
@@ -667,7 +661,7 @@ private fun NoteActionBar(isExisting: Boolean, editing: Boolean, submitting: Boo
             }
         } else {
             Row(Modifier.fillMaxWidth().background(Color.White).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isExisting) OutlinedButton(onClick = onDelete, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_delete), color = WorkplaceDanger) }
+                if (isExisting) OutlinedButton(onClick = onDelete, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_delete), color = FscmDangerInk) }
                 if (isExisting) OutlinedButton(onClick = onPromote, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.workplace_promote_document)) }
                 Button(onClick = onSave, enabled = !submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_save)) }
             }
@@ -701,9 +695,9 @@ private fun ticketStatusText(status: String): String = localizedStatusText(
 )
 
 private fun ticketStatusColor(status: String): Color = when (status.lowercase()) {
-    "resolved", "closed" -> WorkplaceSuccess
-    "pending" -> WorkplaceWarning
-    else -> WorkplaceBlue
+    "resolved", "closed" -> FscmSuccessInk
+    "pending" -> FscmWarningInk
+    else -> FscmBrandMain
 }
 
 @Composable

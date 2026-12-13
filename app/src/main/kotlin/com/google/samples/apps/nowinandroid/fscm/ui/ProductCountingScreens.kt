@@ -369,7 +369,7 @@ fun ProductCountingTaskDetailScreen(
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             enabled = !state.processing,
                             colors = ButtonDefaults.buttonColors(containerColor = FscmBrandMain),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(16.dp),
                         ) {
                             if (state.processing) {
                                 CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
@@ -397,7 +397,7 @@ fun ProductCountingTaskDetailScreen(
                         enabled = !state.processing && state.pendingScans == 0 && state.pendingDuplicate == null &&
                             (deleteEmptyTask || (state.task?.scanRecordCount ?: 0) > 0) && state.editable,
                         colors = ButtonDefaults.buttonColors(containerColor = if (deleteEmptyTask) FscmDanger else FscmBrandMain),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(16.dp),
                     ) {
                         if (state.processing) {
                             CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)

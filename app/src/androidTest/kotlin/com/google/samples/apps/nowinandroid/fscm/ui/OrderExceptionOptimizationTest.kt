@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -105,7 +106,7 @@ class OrderExceptionOptimizationTest {
         compose.runOnIdle { assertEquals(0, searches) }
         compose.onNode(hasSetTextAction()).performImeAction()
         compose.runOnIdle { assertEquals(1, searches) }
-        compose.onNodeWithText(localized.getString(R.string.oe_clear)).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(localized.getString(R.string.oe_clear)).performScrollTo().performClick()
         compose.runOnIdle { assertEquals(emptyMap(), draft.value) }
         screenshot("search-$tag")
         for (value in listOf(number, "000TRACK", "000SKU")) {

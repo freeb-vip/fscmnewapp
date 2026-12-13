@@ -194,4 +194,25 @@
     <string name="inbound_reference_never_synced">Not synced yet</string>
     <string name="inbound_sku_ambiguous">SKU %1$s matches multiple identities. Scan or enter the original letter case.</string>
     <string name="inbound_sku_server_upgrade_required">The server does not support exact-case SKU lookup. Please upgrade the server.</string>
+    <string name="inbound_find_task">Order or warehouse</string>
+    <string name="inbound_no_matches">No matches. Check the number or switch tabs.</string>
+    <string name="inbound_session_label">Inbound %1$s</string>
+    <string name="inbound_collected_ratio">%1$d / %2$d cartons scanned</string>
+    <string name="inbound_left_count">%1$d left</string>
+    <string name="inbound_location_step">Scan location</string>
+    <string name="inbound_box_step">Scan cartons</string>
+    <string name="inbound_manual">Type code</string>
+    <string name="inbound_short_change">Change</string>
+    <string name="inbound_batch_count">%1$d cartons here</string>
+    <string name="inbound_finish_here">Finish · %1$d cartons</string>
+    <string name="inbound_remove_confirm">Remove %1$s from this location? You can scan it again.</string>
+    <string name="inbound_remove_box">Remove carton</string>
+    <string name="inbound_cross_keep">Cross-order records stay in the queue. Confirmed or received cartons are unaffected.</string>
+    <string name="inbound_collection_done">Locations recorded. See purchase receipts below.</string>
+    <string name="inbound_collected_status">Locations recorded</string>
+    <string name="inbound_progress_title">Location progress</string>
+    <string name="inbound_sync_attention">Sync needs attention. View details</string>
+    <string name="inbound_sync_queue">%1$d waiting to sync</string>
+    <string name="inbound_more_skus">Show all %1$d SKUs</string>
+    <string name="inbound_hide_skus">Hide items</string>
 </resources>

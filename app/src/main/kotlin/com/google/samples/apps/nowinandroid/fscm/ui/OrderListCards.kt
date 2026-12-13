@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -55,18 +56,18 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
-import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
-import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDanger
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
-import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccess
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.fscm.data.OrderProductPreview
 import com.google.samples.apps.nowinandroid.fscm.data.ShippingTask
 import com.google.samples.apps.nowinandroid.fscm.data.WarehouseException
 import com.google.samples.apps.nowinandroid.fscm.data.WarehouseExceptionOrder
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmStatusChip
 import java.text.NumberFormat
 import java.time.DateTimeException
 import java.time.OffsetDateTime
@@ -91,13 +92,13 @@ internal fun ExceptionOrderListCard(report: WarehouseException, timezone: String
     OrderListCard(
         number = report.order.number,
         order = report.order,
+        highlight = report.types.joinToString(" · ") { it.name },
         onCopyNumber = { copy(report.order.number) },
         status = stringResource(if (completed) R.string.oe_resolved else R.string.oe_open),
         completed = completed,
         product = report.productPreview,
         onOpen = onOpen,
     ) {
-        if (report.types.isNotEmpty()) Text(report.types.joinToString(" · ") { it.name }, color = FscmBrandDeep, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
         OrderCardMetadata(stringResource(R.string.order_card_warehouse, report.warehouse.name.ifBlank { stringResource(R.string.oe_not_recorded) }))
         OrderCardMetadata(stringResource(R.string.oe_tracking_value, report.order.tracking.joinToString(", ").ifBlank { stringResource(R.string.oe_not_recorded) }))
         if (report.createdAt.isNotBlank()) OrderCardMetadata(stringResource(R.string.order_card_registered, exceptionRegistrationTime(report.createdAt, timezone)))
@@ -108,7 +109,7 @@ internal fun ExceptionOrderListCard(report: WarehouseException, timezone: String
 internal fun ShippingOrderListCard(task: ShippingTask, onOpen: () -> Unit) {
     OrderListCard(
         number = task.orderNo,
-        status = stringResource(shippingStageLabel(task.stage)),
+        status = stringResource(if (task.paymentPending) R.string.shipping_payment_pending else shippingStageLabel(task.stage)),
         completed = task.stage == "shipped",
         product = task.productPreview,
         onOpen = onOpen,
@@ -120,9 +121,15 @@ internal fun ShippingOrderListCard(task: ShippingTask, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun OrderListCard(number: String, status: String, completed: Boolean, product: OrderProductPreview?, onOpen: () -> Unit, onCopyNumber: (() -> Unit)? = null, order: WarehouseExceptionOrder? = null, footer: @Composable ColumnScope.() -> Unit) {
+private fun OrderListCard(number: String, status: String, completed: Boolean, product: OrderProductPreview?, onOpen: () -> Unit, onCopyNumber: (() -> Unit)? = null, order: WarehouseExceptionOrder? = null, highlight: String = "", footer: @Composable ColumnScope.() -> Unit) {
     val title = product?.title?.takeIf(String::isNotBlank) ?: product?.sku?.takeIf(String::isNotBlank) ?: stringResource(R.string.order_card_product_missing)
-    val statusColor = if (completed) FscmSuccess else FscmBrandDeep
+    val statusColor = if (completed) {
+        FscmSuccessInk
+    } else if (order != null) {
+        FscmWarningInk
+    } else {
+        FscmBrandDeep
+    }
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
@@ -132,10 +139,17 @@ private fun OrderListCard(number: String, status: String, completed: Boolean, pr
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(number, Modifier.weight(1f).then(if (onCopyNumber != null && number.isNotBlank()) Modifier.heightIn(min = 48.dp).clickable(onClickLabel = stringResource(R.string.oe_copy), onClick = onCopyNumber) else Modifier), color = FscmBrandMain, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(status, Modifier.widthIn(max = 132.dp).clip(RoundedCornerShape(8.dp)).background(statusColor.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 6.dp), color = statusColor, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                val copyable = onCopyNumber != null && number.isNotBlank()
+                Row(
+                    Modifier.weight(1f).then(if (copyable) Modifier.heightIn(min = 48.dp).clickable(onClickLabel = stringResource(R.string.oe_copy)) { onCopyNumber?.invoke() } else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(number, Modifier.weight(1f, fill = false), color = FscmBrandDeep, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (copyable) Icon(Icons.Rounded.ContentCopy, null, tint = FscmBrandDeep, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                }
+                FscmStatusChip(status, statusColor, modifier = Modifier.widthIn(max = 120.dp))
             }
-            if (order != null) ExceptionOrderAmount(order)
+            if (highlight.isNotBlank()) Text(highlight, color = FscmWarningInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 OrderProductImage(product?.imageUrl.orEmpty(), title)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -144,6 +158,7 @@ private fun OrderListCard(number: String, status: String, completed: Boolean, pr
                     if (product != null && product.itemCount > 1) Text(stringResource(R.string.order_card_products, product.itemCount), color = FscmBrandDeep, style = MaterialTheme.typography.labelMedium)
                 }
             }
+            if (order != null) ExceptionOrderAmount(order)
             HorizontalDivider(color = FscmStrokeSoft)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp), content = footer)
         }
@@ -159,11 +174,11 @@ internal fun ExceptionOrderAmount(order: WarehouseExceptionOrder) {
         }.format(it)
         listOf(order.currency, number).filter(String::isNotBlank).joinToString(" ")
     } ?: "—"
-    Text(stringResource(R.string.oe_order_amount, amount), color = FscmDanger, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.oe_order_amount, amount), color = FscmBrandDeep, fontWeight = FontWeight.Bold)
 }
 
 @Composable
-private fun OrderProductImage(url: String, title: String) {
+internal fun OrderProductImage(url: String, title: String) {
     var loaded by remember(url) { mutableStateOf(false) }
     Box(Modifier.size(80.dp).clip(RoundedCornerShape(10.dp)).background(FscmBrandSoft), contentAlignment = Alignment.Center) {
         if (!loaded) Icon(Icons.Outlined.Inventory2, contentDescription = stringResource(R.string.order_card_image_missing), tint = FscmBrandDeep, modifier = Modifier.size(30.dp))

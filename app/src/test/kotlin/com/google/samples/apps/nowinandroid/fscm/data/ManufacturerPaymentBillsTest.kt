@@ -31,6 +31,19 @@ import kotlin.test.assertFailsWith
 
 class ManufacturerPaymentBillsTest {
     @Test
+    fun filteredSummaryKeepsBalancesAndPaidAmountsInTheirOriginalCurrencies() {
+        val page = Json.decodeFromString<ManufacturerBillPageWire>(
+            """{"total":1,"filtered_summary":{"total":52,"total_amounts":{"CNY":120,"THB":75},"paid_amounts":{"CNY":20,"THB":75},"pending_amounts":{"CNY":100,"THB":0}}}""",
+        )
+        val summary = requireNotNull(page.filteredSummary)
+        assertEquals(52L, summary.total)
+        assertEquals(mapOf("CNY" to 100.0, "THB" to 0.0), summary.amounts(ManufacturerBillBucket.PendingPayment))
+        assertEquals(120.0, summary.amounts(ManufacturerBillBucket.Draft)["CNY"])
+        assertEquals(75.0, summary.amounts(ManufacturerBillBucket.Paid)["THB"])
+        assertEquals(null, Json.decodeFromString<ManufacturerBillPageWire>("{}").filteredSummary)
+    }
+
+    @Test
     fun creditReviewSendsOrderNumberAndExplicitlyClearsAnUnrelatedAccount() {
         val request = ReviewManufacturerBillRequest(
             approve = true,

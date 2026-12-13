@@ -40,8 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -81,12 +78,12 @@ import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMai
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDanger
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
-import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccess
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
 import com.google.samples.apps.nowinandroid.fscm.data.RealtimeProduct
 import com.google.samples.apps.nowinandroid.fscm.data.RealtimeShop
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 
 @Composable
 internal fun RealtimeHomeCard(state: RealtimeUiState, onOpen: () -> Unit, onSelect: (String) -> Unit, onRetry: () -> Unit) {
@@ -157,7 +154,7 @@ internal fun RealtimeDataScreen(state: RealtimeUiState, onSelect: (String) -> Un
                     itemsIndexed(state.sales?.products.orEmpty(), key = { _, product -> "product:${product.shopId}:${product.id}:${product.sku}" }) { index, product -> RealtimeProductRow(index + 1, product) }
                 }
                 if (if (tab == 0) state.sales?.shops.isNullOrEmpty() else state.sales?.products.isNullOrEmpty()) {
-                    item(key = "empty") { Text(stringResource(R.string.rt_no_ranking), modifier = Modifier.padding(vertical = 24.dp), color = FscmInkSoft) }
+                    item(key = "empty") { BusinessEmpty(stringResource(R.string.rt_no_ranking)) }
                 }
             }
         }
@@ -178,19 +175,13 @@ private fun RealtimeHeader(state: RealtimeUiState, onSelect: (String) -> Unit, s
 
 @Composable
 private fun RealtimeCard(onClick: (() -> Unit)? = null, prominent: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        colors = CardDefaults.cardColors(containerColor = if (prominent) FscmBrandDeep else FscmSurfaceRaised, contentColor = if (prominent) Color.White else FscmInkStrong),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .then(if (prominent) Modifier.background(Brush.linearGradient(listOf(FscmBrandMain, FscmBrandDeep))) else Modifier)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-    }
+    FscmCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = if (prominent) FscmBrandDeep else FscmSurfaceRaised,
+        onClick = onClick,
+        spacing = 12,
+        content = content,
+    )
 }
 
 @Composable

@@ -73,6 +73,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductBoxDetail
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductBusiness
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductDocumentHeader
@@ -89,16 +99,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
-
-private val ProductBrand = Color(0xFF1677FF)
-private val ProductDeep = Color(0xFF0958D9)
-private val ProductBackground = Color(0xFFF5F8FF)
-private val ProductStroke = Color(0xFFDCE7F5)
-private val ProductInk = Color(0xFF172033)
-private val ProductMuted = Color(0xFF66758A)
-private val ProductSuccess = Color(0xFF389E0D)
-private val ProductWarning = Color(0xFFD48806)
-private val ProductDanger = Color(0xFFCF1322)
 
 enum class ReceivingProductFilter {
     All,
@@ -283,15 +283,15 @@ fun ReceivingProductProgressScreen(
 
     PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { viewModel.refresh() }) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().background(ProductBackground),
+            modifier = Modifier.fillMaxSize().background(FscmPageTop),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { ReceivingProductDocumentSummary(state) }
             if (state.refreshFailed || state.error.isNotBlank()) {
                 item {
-                    Text(state.error.ifBlank { stringResource(R.string.collection_refresh_failed) }, color = ProductDanger)
-                    state.refreshError?.let { Text(it.resolve(), color = ProductDanger) }
+                    Text(state.error.ifBlank { stringResource(R.string.collection_refresh_failed) }, color = FscmDangerInk)
+                    state.refreshError?.let { Text(it.resolve(), color = FscmDangerInk) }
                 }
             }
             item {
@@ -333,7 +333,7 @@ fun ReceivingProductProgressScreen(
                         stringResource(
                             if (state.items.isEmpty()) R.string.receiving_product_cache_preparing else R.string.receiving_product_cache_partial,
                         ),
-                        color = ProductWarning,
+                        color = FscmWarningInk,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -341,7 +341,7 @@ fun ReceivingProductProgressScreen(
                 item {
                     Text(
                         stringResource(R.string.receiving_product_cache_time, formatReceivingProductTime(state.cacheUpdatedAt)),
-                        color = ProductMuted,
+                        color = FscmInkSoft,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -349,7 +349,7 @@ fun ReceivingProductProgressScreen(
             if (state.loading && state.items.isEmpty()) {
                 item {
                     Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = ProductBrand)
+                        CircularProgressIndicator(color = FscmBrandMain)
                     }
                 }
             } else if (state.visibleItems.isEmpty()) {
@@ -362,7 +362,7 @@ fun ReceivingProductProgressScreen(
                                 else -> R.string.collection_document_empty
                             },
                         ),
-                        color = ProductMuted,
+                        color = FscmInkSoft,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
                     )
                 }
@@ -397,16 +397,16 @@ fun ReceivingProductProgressScreen(
 @Composable
 private fun ReceivingProductDocumentSummary(state: ReceivingProductProgressUiState) {
     Card(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(Color.White),
-        border = BorderStroke(1.dp, ProductStroke),
+        border = BorderStroke(1.dp, FscmStrokeSoft),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(state.header.code.ifBlank { "#${state.documentId}" }, color = ProductInk, fontWeight = FontWeight.Bold)
+                    Text(state.header.code.ifBlank { "#${state.documentId}" }, color = FscmInkStrong, fontWeight = FontWeight.Bold)
                     if (state.header.warehouse.isNotBlank()) {
-                        Text(state.header.warehouse, color = ProductMuted, style = MaterialTheme.typography.bodySmall)
+                        Text(state.header.warehouse, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 ReceivingProductStatusPill(state.header.status)
@@ -421,7 +421,7 @@ private fun ReceivingProductDocumentSummary(state: ReceivingProductProgressUiSta
                     state.header.completedBoxCount,
                     state.header.totalBoxCount,
                 ),
-                color = ProductDeep,
+                color = FscmBrandDeep,
                 fontWeight = FontWeight.Bold,
             )
             LinearProgressIndicator(
@@ -429,18 +429,18 @@ private fun ReceivingProductDocumentSummary(state: ReceivingProductProgressUiSta
                     if (state.header.totalBoxCount <= 0) 0f else state.header.completedBoxCount.toFloat().div(state.header.totalBoxCount).coerceIn(0f, 1f)
                 },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-                color = ProductBrand,
-                trackColor = Color(0xFFE6F0FF),
+                color = FscmBrandMain,
+                trackColor = FscmBrandSoft,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.receiving_product_pending_count, state.header.pendingBoxCount), color = ProductWarning, style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.receiving_product_exception_count, state.header.exceptionBoxCount), color = ProductDanger, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.receiving_product_pending_count, state.header.pendingBoxCount), color = FscmWarningInk, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.receiving_product_exception_count, state.header.exceptionBoxCount), color = FscmDangerInk, style = MaterialTheme.typography.bodySmall)
             }
-            if (state.header.draftBoxCount > 0) Text(stringResource(R.string.collection_draft_count, state.header.draftBoxCount), color = ProductWarning)
+            if (state.header.draftBoxCount > 0) Text(stringResource(R.string.collection_draft_count, state.header.draftBoxCount), color = FscmWarningInk)
             if (state.header.localPendingCount > 0) {
                 Text(
                     stringResource(R.string.receiving_product_local_pending_count, state.header.localPendingCount),
-                    color = ProductWarning,
+                    color = FscmWarningInk,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -456,13 +456,13 @@ private fun ReceivingProductProgressRow(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(Color.White),
-        border = BorderStroke(1.dp, ProductStroke),
+        border = BorderStroke(1.dp, FscmStrokeSoft),
     ) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
-                modifier = Modifier.size(58.dp).clip(RoundedCornerShape(6.dp)).background(ProductBackground),
+                modifier = Modifier.size(80.dp).clip(RoundedCornerShape(10.dp)).background(FscmPageTop),
                 contentAlignment = Alignment.Center,
             ) {
                 if (product.productImage.isNotBlank()) {
@@ -473,14 +473,14 @@ private fun ReceivingProductProgressRow(
                         contentScale = ContentScale.Crop,
                     )
                 } else {
-                    Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = ProductMuted)
+                    Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = FscmInkSoft)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         product.productCode.ifBlank { stringResource(if (product.business == ReceivingProductBusiness.Inbound) R.string.collection_unknown_product else R.string.receiving_product_unknown_code) },
-                        color = ProductDeep,
+                        color = FscmBrandDeep,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
@@ -488,32 +488,32 @@ private fun ReceivingProductProgressRow(
                     )
                     ReceivingProductStatusPill(product.workStatus)
                 }
-                Text(product.productName, color = ProductInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(product.productName, color = FscmInkStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (product.business == ReceivingProductBusiness.Inbound) {
-                    Text(stringResource(R.string.collection_plan, product.totalBoxCount), color = ProductInk)
-                    if (product.draftBoxCount > 0) Text(stringResource(R.string.collection_draft_count, product.draftBoxCount), color = ProductWarning)
-                    if (product.pendingSyncBoxCount > 0) Text(stringResource(R.string.collection_sync_count, product.pendingSyncBoxCount), color = ProductBrand)
+                    Text(stringResource(R.string.collection_plan, product.totalBoxCount), color = FscmInkStrong)
+                    if (product.draftBoxCount > 0) Text(stringResource(R.string.collection_draft_count, product.draftBoxCount), color = FscmWarningInk)
+                    if (product.pendingSyncBoxCount > 0) Text(stringResource(R.string.collection_sync_count, product.pendingSyncBoxCount), color = FscmBrandMain)
                 }
-                Text(stringResource(R.string.receiving_product_sku_count, product.skuCount), color = ProductMuted, style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.receiving_product_sku_count, product.skuCount), color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.receiving_product_progress_value, completedLabel, product.completedBoxCount, product.totalBoxCount),
-                        color = ProductSuccess,
+                        color = FscmSuccessInk,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(stringResource(R.string.receiving_product_pending_count, product.pendingBoxCount), color = ProductWarning, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.receiving_product_pending_count, product.pendingBoxCount), color = FscmWarningInk, style = MaterialTheme.typography.labelSmall)
                 }
                 LinearProgressIndicator(
                     progress = {
                         if (product.totalBoxCount <= 0) 0f else product.completedBoxCount.toFloat().div(product.totalBoxCount).coerceIn(0f, 1f)
                     },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                    color = ProductBrand,
-                    trackColor = Color(0xFFE6F0FF),
+                    color = FscmBrandMain,
+                    trackColor = FscmBrandSoft,
                 )
                 if (product.exceptionBoxCount > 0) {
-                    Text(stringResource(R.string.receiving_product_exception_count, product.exceptionBoxCount), color = ProductDanger, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.receiving_product_exception_count, product.exceptionBoxCount), color = FscmDangerInk, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -543,11 +543,11 @@ private fun ReceivingProductBoxesSheet(
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Text(product.productCode.ifBlank { stringResource(R.string.collection_unknown_product) }, color = ProductDeep, fontWeight = FontWeight.Bold)
-            Text(product.productName, color = ProductInk, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(product.productCode.ifBlank { stringResource(R.string.collection_unknown_product) }, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+            Text(product.productName, color = FscmInkStrong, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 stringResource(R.string.receiving_product_box_progress, product.completedBoxCount, product.totalBoxCount),
-                color = ProductMuted,
+                color = FscmInkSoft,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -565,11 +565,11 @@ private fun ReceivingProductBoxesSheet(
             if (loading) {
                 item {
                     Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = ProductBrand)
+                        CircularProgressIndicator(color = FscmBrandMain)
                     }
                 }
             } else if (visibleRows.isEmpty()) {
-                item { Text(stringResource(if (inbound && boxFilter == 0 && product.totalBoxCount > 0 && product.pendingBoxCount == 0) R.string.collection_all_collected else R.string.receiving_product_no_boxes), color = ProductMuted, modifier = Modifier.padding(16.dp)) }
+                item { Text(stringResource(if (inbound && boxFilter == 0 && product.totalBoxCount > 0 && product.pendingBoxCount == 0) R.string.collection_all_collected else R.string.receiving_product_no_boxes), color = FscmInkSoft, modifier = Modifier.padding(16.dp)) }
             } else {
                 items(visibleRows, key = { it.id }) { row -> ReceivingProductBoxRow(row) }
             }
@@ -581,38 +581,38 @@ private fun ReceivingProductBoxesSheet(
 private fun ReceivingProductBoxRow(row: ReceivingProductBoxDetail) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(row.labelCode, color = ProductDeep, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(row.labelCode, color = FscmBrandDeep, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             ReceivingProductStatusPill(if (row.localPending) "local_pending" else row.status)
         }
-        if (row.boxNo.isNotBlank() && row.boxNo != row.labelCode) Text(row.boxNo, color = ProductMuted)
-        Text(if (row.id.startsWith("inbound-")) row.skuName.ifBlank { stringResource(R.string.collection_sku_name_pending, row.skuCode) } else row.skuCode, color = ProductInk, style = MaterialTheme.typography.bodySmall)
-        if (row.isMixed) Text(stringResource(R.string.collection_mixed), color = ProductWarning, style = MaterialTheme.typography.labelSmall)
-        if (row.exceptionReason.isNotBlank()) Text(row.exceptionReason, color = ProductDanger, style = MaterialTheme.typography.bodySmall)
+        if (row.boxNo.isNotBlank() && row.boxNo != row.labelCode) Text(row.boxNo, color = FscmInkSoft)
+        Text(if (row.id.startsWith("inbound-")) row.skuName.ifBlank { stringResource(R.string.collection_sku_name_pending, row.skuCode) } else row.skuCode, color = FscmInkStrong, style = MaterialTheme.typography.bodySmall)
+        if (row.isMixed) Text(stringResource(R.string.collection_mixed), color = FscmWarningInk, style = MaterialTheme.typography.labelSmall)
+        if (row.exceptionReason.isNotBlank()) Text(row.exceptionReason, color = FscmDangerInk, style = MaterialTheme.typography.bodySmall)
         if (row.locationCode.isNotBlank()) ReceivingProductBoxMeta(stringResource(R.string.receiving_product_location), row.locationCode)
         if (row.operator.isNotBlank()) ReceivingProductBoxMeta(stringResource(R.string.receiving_product_operator), row.operator)
         if (row.operatedAt > 0) ReceivingProductBoxMeta(stringResource(R.string.receiving_product_time), formatReceivingProductTime(row.operatedAt))
     }
-    HorizontalDivider(color = ProductStroke)
+    HorizontalDivider(color = FscmStrokeSoft)
 }
 
 @Composable
 private fun ReceivingProductBoxMeta(label: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
-        Text(label, color = ProductMuted, style = MaterialTheme.typography.labelSmall)
+        Text(label, color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.size(8.dp))
-        Text(value, color = ProductInk, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(value, color = FscmInkStrong, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun ReceivingProductStatusPill(status: String) {
     val (text, color) = when (status) {
-        "draft" -> stringResource(R.string.collection_draft) to ProductWarning
-        "completed", "complete" -> stringResource(R.string.receiving_product_status_completed) to ProductSuccess
-        "closed_with_exception", "cancelled" -> stringResource(R.string.receiving_product_status_closed_exception) to ProductWarning
-        "local_pending", "pending_sync", "syncing" -> stringResource(R.string.receiving_product_status_local_pending) to ProductBrand
-        "exception", "rejected", "failed" -> stringResource(R.string.receiving_product_status_exception) to ProductDanger
-        else -> stringResource(R.string.receiving_product_status_pending) to ProductWarning
+        "draft" -> stringResource(R.string.collection_draft) to FscmWarningInk
+        "completed", "complete" -> stringResource(R.string.receiving_product_status_completed) to FscmSuccessInk
+        "closed_with_exception", "cancelled" -> stringResource(R.string.receiving_product_status_closed_exception) to FscmWarningInk
+        "local_pending", "pending_sync", "syncing" -> stringResource(R.string.receiving_product_status_local_pending) to FscmBrandMain
+        "exception", "rejected", "failed" -> stringResource(R.string.receiving_product_status_exception) to FscmDangerInk
+        else -> stringResource(R.string.receiving_product_status_pending) to FscmWarningInk
     }
     Surface(color = color.copy(alpha = 0.12f), shape = RoundedCornerShape(4.dp)) {
         Text(text, color = color, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), maxLines = 1)

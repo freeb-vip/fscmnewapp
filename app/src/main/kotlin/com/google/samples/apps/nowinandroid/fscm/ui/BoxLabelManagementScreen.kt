@@ -21,10 +21,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,12 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.BoxLabel
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerInputMode
@@ -223,17 +226,17 @@ internal fun BoxLabelManagementContent(
                             value = state.query,
                             onValueChange = { if (it.contains('\n') || it.contains('\r') || it.contains('\t')) viewModel.resolve(it) else viewModel.setQuery(it) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text(if (broadcastMode) "直接扫描箱唛 / SKU" else "箱唛码、产品编码或 SKU 编码") },
-                            supportingText = { if (broadcastMode) Text("PAD 广播模式 · 无需点击输入框，按扫描键即可查询") },
+                            label = { Text(stringResource(if (broadcastMode) R.string.ui_scan_box else R.string.ui_box_hint)) },
+                            supportingText = { if (broadcastMode) Text(stringResource(R.string.ui_pda_hint)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { viewModel.resolve(state.query) }),
                         )
-                        Row {
-                            Button(onClick = { permission.launch(android.Manifest.permission.CAMERA) }) { Text("扫描箱唛 / SKU") }
-                            if (state.query.isNotEmpty()) TextButton(onClick = { viewModel.setQuery("") }) { Text("清空") }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { permission.launch(android.Manifest.permission.CAMERA) }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.ui_scan_box)) }
+                            if (state.query.isNotEmpty()) TextButton(onClick = { viewModel.setQuery("") }) { Text(stringResource(R.string.oe_clear)) }
                         }
-                        Text(if (state.query.isBlank()) "最新创建 · 共 ${state.total} 箱" else "搜索结果 · 共 ${state.total} 箱")
+                        Text(stringResource(if (state.query.isBlank()) R.string.ui_box_recent else R.string.ui_box_matches, state.total), style = MaterialTheme.typography.titleMedium)
                         state.searchInfo?.let { info ->
                             Text(
                                 "匹配：${info.kinds.joinToString("、") {

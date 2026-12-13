@@ -16,6 +16,7 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillCounterparty
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillDetail
 import com.google.samples.apps.nowinandroid.fscm.data.ManufacturerBillExecutionState
@@ -37,7 +38,7 @@ class ManufacturerPaymentBillViewModelTest {
         assertEquals("诚意赊", credit.paymentSource)
         assertEquals("100.00", credit.amount)
         assertEquals(false, credit.partialPayment)
-        assertEquals("请填写诚意赊订单号", validateManufacturerBillAction(credit.copy(chengyisheOrderNo = "  "), bill))
+        assertEquals(UiText.Resource(R.string.mb_enter_id), validateManufacturerBillAction(credit.copy(chengyisheOrderNo = "  "), bill))
         assertNull(validateManufacturerBillAction(credit.copy(chengyisheOrderNo = "CYS-2026-001"), bill))
     }
 
@@ -58,7 +59,7 @@ class ManufacturerPaymentBillViewModelTest {
         assertEquals("公司账户", normal.paymentSource)
         assertEquals("", normal.chengyisheOrderNo)
         assertNull(validateManufacturerBillAction(normal, bill))
-        assertEquals("请选择厂家付款信息", validateManufacturerBillAction(normal.copy(paymentInfoId = null), bill))
+        assertEquals(UiText.Resource(R.string.mb_choose_info), validateManufacturerBillAction(normal.copy(paymentInfoId = null), bill))
     }
 
     @Test
@@ -79,7 +80,7 @@ class ManufacturerPaymentBillViewModelTest {
 
         assertNull(validateManufacturerBillAction(approveState(amount = "100.00"), detail))
         assertEquals(
-            "标准付款必须一次付清",
+            UiText.Resource(R.string.mb_must_full),
             validateManufacturerBillAction(approveState(amount = "99.00"), detail),
         )
     }
@@ -90,7 +91,7 @@ class ManufacturerPaymentBillViewModelTest {
 
         assertNull(validateManufacturerBillAction(approveState(amount = "30.00", partial = true), detail))
         assertEquals(
-            "预付定金必须小于剩余应付金额",
+            UiText.Resource(R.string.mb_deposit_limit),
             validateManufacturerBillAction(approveState(amount = "100.00", partial = true), detail),
         )
     }
@@ -105,7 +106,7 @@ class ManufacturerPaymentBillViewModelTest {
         )
 
         assertNull(validateManufacturerBillAction(state, valid))
-        assertEquals("当前账单不支持继续分次付款", validateManufacturerBillAction(state, invalid))
+        assertEquals(UiText.Resource(R.string.mb_no_split), validateManufacturerBillAction(state, invalid))
     }
 
     @Test
@@ -117,7 +118,7 @@ class ManufacturerPaymentBillViewModelTest {
             ),
         )
 
-        assertEquals("采购审核未通过", validateManufacturerBillAction(approveState(amount = "100.00"), detail))
+        assertEquals(UiText.Dynamic("采购审核未通过"), validateManufacturerBillAction(approveState(amount = "100.00"), detail))
         assertNull(
             validateManufacturerBillAction(
                 ManufacturerPaymentBillDetailUiState(action = ManufacturerBillAction.Reject, remark = "金额有误"),
@@ -131,7 +132,7 @@ class ManufacturerPaymentBillViewModelTest {
         val detail = detail(status = "submitted", remainingAmount = 100.0, approvalProvider = "wecom")
 
         assertEquals(
-            "企微审批账单不能在 App 内处理",
+            UiText.Resource(R.string.mb_wecom),
             validateManufacturerBillAction(approveState(amount = "100.00"), detail),
         )
     }

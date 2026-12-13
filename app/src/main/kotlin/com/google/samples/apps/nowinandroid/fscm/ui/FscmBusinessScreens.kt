@@ -21,7 +21,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +44,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -87,6 +84,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.ApprovalAdjustment
 import com.google.samples.apps.nowinandroid.fscm.data.BusinessFilter
@@ -107,21 +113,12 @@ import com.google.samples.apps.nowinandroid.fscm.data.detailSummary
 import com.google.samples.apps.nowinandroid.fscm.data.isLikelyBoxLabelQr
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerInputMode
 import com.google.samples.apps.nowinandroid.fscm.device.isSuccessfulScanResult
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareAlertDialog as AlertDialog
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareDialog as Dialog
-
-private val BusinessBrand = Color(0xFF1677FF)
-private val BusinessDeep = Color(0xFF0958D9)
-private val BusinessBackground = Color(0xFFF5F8FF)
-private val BusinessStroke = Color(0xFFDCE7F5)
-private val BusinessInk = Color(0xFF172033)
-private val BusinessMuted = Color(0xFF66758A)
-private val BusinessSuccess = Color(0xFF389E0D)
-private val BusinessWarning = Color(0xFFD48806)
-private val BusinessDanger = Color(0xFFCF1322)
 
 @Composable
 fun WarehouseReceivingScreen(
@@ -206,16 +203,16 @@ fun CentralReceivingScreen(
                                 stringResource(R.string.business_central_no_snapshot)
                             },
                             fontWeight = FontWeight.SemiBold,
-                            color = BusinessInk,
+                            color = FscmInkStrong,
                         )
                         Text(
                             stringResource(R.string.business_central_sync_summary, state.pendingSyncCount, state.problemCount),
-                            color = if (state.problemCount > 0) BusinessWarning else BusinessMuted,
+                            color = if (state.problemCount > 0) FscmWarningInk else FscmInkSoft,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     IconButton(onClick = viewModel::sync) {
-                        Icon(Icons.Rounded.Sync, contentDescription = stringResource(R.string.receiving_sync_now), tint = BusinessBrand)
+                        Icon(Icons.Rounded.Sync, contentDescription = stringResource(R.string.receiving_sync_now), tint = FscmBrandMain)
                     }
                 }
             }
@@ -279,8 +276,8 @@ fun CentralReceiptDetailScreen(
             items(state.receipt!!.items, key = { it.id }) { item ->
                 BusinessCard {
                     Text(item.skuCode.ifBlank { item.productName.ifBlank { "SKU-${item.id}" } }, fontWeight = FontWeight.SemiBold)
-                    Text(item.productName.ifBlank { item.skuName }, color = BusinessMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.business_received_expected_boxes, item.receivedBoxCount, item.expectedBoxCount), color = BusinessDeep)
+                    Text(item.productName.ifBlank { item.skuName }, color = FscmInkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.business_received_expected_boxes, item.receivedBoxCount, item.expectedBoxCount), color = FscmBrandDeep)
                 }
             }
         }
@@ -292,7 +289,7 @@ fun CentralReceiptDetailScreen(
                         Text(label.labelCode.ifBlank { label.boxNo }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         StatusPill(businessStatusText(label.status), statusColor(label.status))
                     }
-                    Text(listOf(label.skuCode, label.caseSpecName).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { stringResource(R.string.business_no_sku_info) }, color = BusinessMuted)
+                    Text(listOf(label.skuCode, label.caseSpecName).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { stringResource(R.string.business_no_sku_info) }, color = FscmInkSoft)
                 }
             }
         }
@@ -443,7 +440,7 @@ private fun SupplierOrderFilterSheet(
                 stringResource(R.string.business_supplier_filters),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = BusinessInk,
+                color = FscmInkStrong,
             )
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(
@@ -491,12 +488,12 @@ private fun SupplierOrderFilterSheet(
             if (warehousesLoading) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.business_loading_warehouses), color = BusinessMuted)
+                    Text(stringResource(R.string.business_loading_warehouses), color = FscmInkSoft)
                 }
             }
             warehouseError?.let { error ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(error.resolve(), color = BusinessDanger, modifier = Modifier.weight(1f))
+                    Text(error.resolve(), color = FscmDangerInk, modifier = Modifier.weight(1f))
                     TextButton(onClick = onRetryWarehouses) { Text(stringResource(R.string.common_retry)) }
                 }
             }
@@ -599,13 +596,13 @@ fun SupplierOrderDetailScreen(
             item {
                 BusinessCard {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(order.code.ifBlank { "SO-${order.id}" }, fontWeight = FontWeight.Bold, color = BusinessInk)
+                        Text(order.code.ifBlank { "SO-${order.id}" }, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                         StatusPill(supplierStatusText(order.status), statusColor(order.status))
                     }
-                    Text(order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = BusinessInk)
-                    Text(order.purchaseOrder?.code.orEmpty().ifBlank { stringResource(R.string.business_unbound_purchase_order) }, color = BusinessMuted)
-                    Text(stringResource(R.string.business_amount_boxes_quantity, summary.totalAmount, summary.totalBoxCount, summary.totalQty), color = BusinessDeep)
-                    if (order.remark.isNotBlank()) Text(order.remark, color = BusinessMuted)
+                    Text(order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = FscmInkStrong)
+                    Text(order.purchaseOrder?.code.orEmpty().ifBlank { stringResource(R.string.business_unbound_purchase_order) }, color = FscmInkSoft)
+                    Text(stringResource(R.string.business_amount_boxes_quantity, summary.totalAmount, summary.totalBoxCount, summary.totalQty), color = FscmBrandDeep)
+                    if (order.remark.isNotBlank()) Text(order.remark, color = FscmInkSoft)
                 }
             }
             item {
@@ -640,7 +637,7 @@ private fun SupplierOrderItemCard(item: SupplierOrderItem) = BusinessCard {
                 stringResource(R.string.business_product_number, product?.id ?: 0)
             }
         },
-        color = BusinessInk,
+        color = FscmInkStrong,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -655,10 +652,10 @@ private fun SupplierOrderItemCard(item: SupplierOrderItem) = BusinessCard {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
-    if (sku.name.isNotBlank()) Text(sku.name, color = BusinessMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (sku.name.isNotBlank()) Text(sku.name, color = FscmInkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
     val boxCount = item.displayBoxCount.takeIf { it > 0 } ?: item.boxCount
-    Text(stringResource(R.string.business_supplier_item_summary, boxCount, item.qtyPerCarton, item.totalQty), color = BusinessDeep)
-    Text(stringResource(R.string.business_supplier_item_amount, item.currency, item.unitPrice, item.calculatedAmount()), color = BusinessMuted)
+    Text(stringResource(R.string.business_supplier_item_summary, boxCount, item.qtyPerCarton, item.totalQty), color = FscmBrandDeep)
+    Text(stringResource(R.string.business_supplier_item_amount, item.currency, item.unitPrice, item.calculatedAmount()), color = FscmInkSoft)
 }
 
 @Composable
@@ -702,14 +699,14 @@ fun PurchaseApprovalDetailScreen(
             item {
                 BusinessCard {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(row.code.ifBlank { "SO-${row.id}" }, fontWeight = FontWeight.Bold, color = BusinessInk)
+                        Text(row.code.ifBlank { "SO-${row.id}" }, fontWeight = FontWeight.Bold, color = FscmInkStrong)
                         StatusPill(supplierStatusText(row.status), statusColor(row.status))
                     }
-                    Text("${row.currency} %.2f".format(row.totalAmount), style = MaterialTheme.typography.headlineSmall, color = BusinessDeep, fontWeight = FontWeight.Bold)
-                    Text("${row.manufacturer?.shortName.orEmpty().ifBlank { row.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }} · ${row.purchaseOrder?.code.orEmpty().ifBlank { row.approvalSourceCode }}", color = BusinessMuted)
+                    Text("${row.currency} %.2f".format(row.totalAmount), style = MaterialTheme.typography.headlineSmall, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+                    Text("${row.manufacturer?.shortName.orEmpty().ifBlank { row.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }} · ${row.purchaseOrder?.code.orEmpty().ifBlank { row.approvalSourceCode }}", color = FscmInkSoft)
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.business_approval_summary, state.detail.summary.skuCount, state.detail.summary.totalBoxCount, state.detail.summary.totalQty))
-                    if (state.detail.summary.missingPriceCount > 0) Text(stringResource(R.string.business_missing_prices_block, state.detail.summary.missingPriceCount), color = BusinessDanger, fontWeight = FontWeight.SemiBold)
+                    if (state.detail.summary.missingPriceCount > 0) Text(stringResource(R.string.business_missing_prices_block, state.detail.summary.missingPriceCount), color = FscmDangerInk, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -719,12 +716,12 @@ fun PurchaseApprovalDetailScreen(
                 BusinessCard {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(item.productCode.ifBlank { item.skuCode.ifBlank { "ITEM-${item.id}" } }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text("${item.currency} %.2f".format(item.totalAmount), color = BusinessDeep)
+                        Text("${item.currency} %.2f".format(item.totalAmount), color = FscmBrandDeep)
                     }
-                    Text(item.skuName.ifBlank { item.productName.ifBlank { stringResource(R.string.business_unnamed_product) } }, color = BusinessMuted, maxLines = 2)
+                    Text(item.skuName.ifBlank { item.productName.ifBlank { stringResource(R.string.business_unnamed_product) } }, color = FscmInkSoft, maxLines = 2)
                     Text(stringResource(R.string.business_item_summary, item.displayBoxCount.takeIf { it > 0 } ?: item.boxCount, item.totalQty, item.boxUnitPrice))
-                    if (item.missingPrice) Text(stringResource(R.string.business_missing_price), color = BusinessDanger, fontWeight = FontWeight.Bold)
-                    if (item.remark.isNotBlank()) Text(stringResource(R.string.business_remark_value, item.remark), color = BusinessMuted)
+                    if (item.missingPrice) Text(stringResource(R.string.business_missing_price), color = FscmDangerInk, fontWeight = FontWeight.Bold)
+                    if (item.remark.isNotBlank()) Text(stringResource(R.string.business_remark_value, item.remark), color = FscmInkSoft)
                 }
             }
         }
@@ -768,7 +765,7 @@ fun PurchaseApprovalDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = viewModel::requestReject, enabled = !state.submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.business_reject), color = BusinessDanger) }
+                        OutlinedButton(onClick = viewModel::requestReject, enabled = !state.submitting, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.business_reject), color = FscmDangerInk) }
                         Button(onClick = viewModel::requestApprove, enabled = !state.submitting && state.detail.summary.missingPriceCount == 0, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.business_approve)) }
                     }
                 }
@@ -778,9 +775,9 @@ fun PurchaseApprovalDetailScreen(
             item { SectionTitle(stringResource(R.string.business_action_history)) }
             items(state.detail.records, key = { it.id }) { record ->
                 BusinessCard {
-                    Text(stringResource(if (record.actionType == "reject") R.string.business_rejected else R.string.business_approved), fontWeight = FontWeight.SemiBold, color = if (record.actionType == "reject") BusinessDanger else BusinessSuccess)
-                    Text("${record.operator.ifBlank { stringResource(R.string.business_system) }} · ${record.remark.ifBlank { record.rejectReason.ifBlank { stringResource(R.string.business_no_remark) } }}", color = BusinessMuted)
-                    Text(record.createdAt.businessTime(), style = MaterialTheme.typography.bodySmall, color = BusinessMuted)
+                    Text(stringResource(if (record.actionType == "reject") R.string.business_rejected else R.string.business_approved), fontWeight = FontWeight.SemiBold, color = if (record.actionType == "reject") FscmDangerInk else FscmSuccessInk)
+                    Text("${record.operator.ifBlank { stringResource(R.string.business_system) }} · ${record.remark.ifBlank { record.rejectReason.ifBlank { stringResource(R.string.business_no_remark) } }}", color = FscmInkSoft)
+                    Text(record.createdAt.businessTime(), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
                 }
             }
         }
@@ -800,7 +797,7 @@ fun PurchaseApprovalDetailScreen(
 @Composable
 private fun BusinessPage(bottomPadding: Int = 24, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(BusinessBackground),
+        modifier = Modifier.fillMaxSize().background(FscmPageTop),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = bottomPadding.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
@@ -809,12 +806,7 @@ private fun BusinessPage(bottomPadding: Int = 24, content: androidx.compose.foun
 
 @Composable
 private fun BusinessCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BusinessStroke),
-    ) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp), content = content) }
+    FscmCard(Modifier.fillMaxWidth(), onClick = onClick, spacing = 8, content = content)
 }
 
 @Composable
@@ -831,33 +823,33 @@ private fun BusinessScanPanel(
 ) {
     BusinessCard {
         if (!broadcastMode || !compactBroadcast) {
-            Text(title, fontWeight = FontWeight.Bold, color = BusinessInk)
-            Text(description, color = BusinessMuted, style = MaterialTheme.typography.bodySmall)
+            Text(title, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+            Text(description, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
         }
         if (broadcastMode) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = if (compactBroadcast) 6.dp else 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(if (compactBroadcast) 30.dp else 64.dp), tint = BusinessBrand)
+                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(if (compactBroadcast) 30.dp else 64.dp), tint = FscmBrandMain)
                 Spacer(Modifier.height(if (compactBroadcast) 4.dp else 10.dp))
-                Text(stringResource(if (loading) R.string.business_identifying_label else R.string.business_waiting_for_label), color = BusinessInk, fontWeight = FontWeight.Bold)
-                if (!compactBroadcast) Text(stringResource(R.string.business_use_pda_scanner), color = BusinessMuted, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(if (loading) R.string.business_identifying_label else R.string.business_waiting_for_label), color = FscmInkStrong, fontWeight = FontWeight.Bold)
+                if (!compactBroadcast) Text(stringResource(R.string.business_use_pda_scanner), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
             }
         } else {
             ScanInput(loading, preferBoxLabelCamera, onScan)
         }
         if (showLastScanned && lastScannedCode.isNotBlank()) {
-            Text(stringResource(R.string.business_last_scan_characters), color = BusinessMuted, style = MaterialTheme.typography.labelSmall)
-            Text(lastScannedCode, color = BusinessDeep, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.business_last_scan_characters), color = FscmInkSoft, style = MaterialTheme.typography.labelSmall)
+            Text(lastScannedCode, color = FscmBrandDeep, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
 private fun UnrecognizedBoxLabelCard() = BusinessCard {
-    Text(stringResource(R.string.business_unrecognized_label), color = BusinessDanger, fontWeight = FontWeight.Bold)
-    Text(stringResource(R.string.business_reenter_label), color = BusinessMuted, style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(R.string.business_unrecognized_label), color = FscmDangerInk, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.business_reenter_label), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -870,7 +862,7 @@ private fun ReceivingQuantityConfirmCard(
     onConfirm: () -> Unit,
 ) = BusinessCard {
     val item = preview.data
-    Text(stringResource(R.string.business_label_identified), color = BusinessSuccess, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.business_label_identified), color = FscmSuccessInk, fontWeight = FontWeight.Bold)
     BusinessCopyableValueRow(
         label = stringResource(R.string.receiving_label_code),
         value = item.labelCode.ifBlank { item.boxNo.ifBlank { item.rawCode } },
@@ -891,7 +883,7 @@ private fun ReceivingQuantityConfirmCard(
     val qrQuantity = preview.parsedPayload?.totalQuantity ?: 0
     val serverQuantity = item.qtyPerCarton.takeIf { it > 0 } ?: item.boxQty
     if (!preview.localFallback && qrQuantity > 0 && serverQuantity > 0 && qrQuantity != serverQuantity) {
-        Text(stringResource(R.string.business_qr_quantity_mismatch, qrQuantity, serverQuantity), color = BusinessWarning)
+        Text(stringResource(R.string.business_qr_quantity_mismatch, qrQuantity, serverQuantity), color = FscmWarningInk)
     }
     OutlinedTextField(
         value = quantity,
@@ -921,7 +913,7 @@ private fun CentralQuantityConfirmCard(
     onConfirm: () -> Unit,
 ) = BusinessCard {
     val item: CentralReceiptBoxLabel? = preview.item
-    Text(stringResource(R.string.business_label_identified), color = BusinessSuccess, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.business_label_identified), color = FscmSuccessInk, fontWeight = FontWeight.Bold)
     BusinessCopyableValueRow(
         label = stringResource(R.string.receiving_label_code),
         value = item?.labelCode.orEmpty().ifBlank { item?.boxNo.orEmpty() },
@@ -942,7 +934,7 @@ private fun CentralQuantityConfirmCard(
     val qrQuantity = preview.parsedPayload?.totalQuantity ?: 0
     val serverQuantity = item?.qtyPerCarton ?: 0
     if (!preview.localFallback && qrQuantity > 0 && serverQuantity > 0 && qrQuantity != serverQuantity) {
-        Text(stringResource(R.string.business_qr_quantity_mismatch, qrQuantity, serverQuantity), color = BusinessWarning)
+        Text(stringResource(R.string.business_qr_quantity_mismatch, qrQuantity, serverQuantity), color = FscmWarningInk)
     }
     OutlinedTextField(
         value = quantity,
@@ -966,10 +958,10 @@ private fun CentralQuantityConfirmCard(
 private fun BusinessCopyableValueRow(label: String, value: String) {
     val clipboardManager = LocalClipboardManager.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = BusinessMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(64.dp))
+        Text(label, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(64.dp))
         Text(
             text = value.ifBlank { "-" },
-            color = BusinessInk,
+            color = FscmInkStrong,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -979,7 +971,7 @@ private fun BusinessCopyableValueRow(label: String, value: String) {
             onClick = { clipboardManager.setText(AnnotatedString(value)) },
             enabled = value.isNotBlank(),
         ) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.common_copy), tint = BusinessBrand)
+            Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.common_copy), tint = FscmBrandMain)
         }
     }
 }
@@ -987,8 +979,8 @@ private fun BusinessCopyableValueRow(label: String, value: String) {
 @Composable
 private fun BusinessValueRow(label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = BusinessMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(64.dp))
-        Text(value.ifBlank { "-" }, color = BusinessInk, fontWeight = FontWeight.Medium)
+        Text(label, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(64.dp))
+        Text(value.ifBlank { "-" }, color = FscmInkStrong, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1018,7 +1010,7 @@ private fun ScanInput(
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = { permission.launch(Manifest.permission.CAMERA) }, enabled = !loading, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.business_camera_scan), tint = BusinessBrand)
+            Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.business_camera_scan), tint = FscmBrandMain)
         }
         Button(onClick = { submit() }, enabled = value.isNotBlank() && !loading, modifier = Modifier.height(48.dp)) {
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.common_confirm))
@@ -1051,21 +1043,8 @@ private fun ScanInput(
 private const val BOX_LABEL_CANDIDATE_WAIT_MILLIS = 800L
 
 @Composable
-private fun SearchBar(value: String, placeholder: String, onValueChange: (String) -> Unit, onSearch: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            placeholder = { Text(placeholder) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onSearch) { Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.business_search_refresh), tint = BusinessBrand) }
-    }
-}
+private fun SearchBar(value: String, placeholder: String, onValueChange: (String) -> Unit, onSearch: () -> Unit) =
+    BusinessSearchField(value, placeholder, onValueChange, onSearch)
 
 @Composable
 private fun BusinessFilters(selected: BusinessFilter, onSelected: (BusinessFilter) -> Unit) {
@@ -1093,10 +1072,10 @@ private fun BusinessFilters(selected: BusinessFilter, onSelected: (BusinessFilte
 private fun MetricRow(metrics: List<Pair<String, String>>) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         metrics.forEach { (label, value) ->
-            Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, BusinessStroke)) {
+            Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, FscmStrokeSoft)) {
                 Column(Modifier.padding(vertical = 10.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(value, fontWeight = FontWeight.Bold, color = BusinessDeep, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(label, style = MaterialTheme.typography.labelSmall, color = BusinessMuted, maxLines = 1)
+                    Text(value, fontWeight = FontWeight.Bold, color = FscmBrandDeep, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = FscmInkSoft, maxLines = 1)
                 }
             }
         }
@@ -1109,11 +1088,11 @@ private fun ReceivingSessionCard(
     onClick: () -> Unit,
 ) = BusinessCard(onClick) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(session.code.ifBlank { "RS-${session.id}" }, fontWeight = FontWeight.Bold, color = BusinessInk, modifier = Modifier.weight(1f))
+        Text(session.code.ifBlank { "RS-${session.id}" }, fontWeight = FontWeight.Bold, color = FscmInkStrong, modifier = Modifier.weight(1f))
         StatusPill(businessStatusText(session.status), statusColor(session.status))
     }
-    Text(listOf(session.warehouseName, session.containerNo).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { stringResource(R.string.business_unbound_warehouse) }, color = BusinessMuted)
-    Text(stringResource(R.string.business_receipt_progress, session.talliedBoxCount.takeIf { it > 0 } ?: session.scannedBoxCount, session.expectedBoxCount, session.exceptionBoxCount), color = BusinessDeep)
+    Text(listOf(session.warehouseName, session.containerNo).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { stringResource(R.string.business_unbound_warehouse) }, color = FscmInkSoft)
+    Text(stringResource(R.string.business_receipt_progress, session.talliedBoxCount.takeIf { it > 0 } ?: session.scannedBoxCount, session.expectedBoxCount, session.exceptionBoxCount), color = FscmBrandDeep)
 }
 
 @Composable
@@ -1122,11 +1101,11 @@ private fun CentralReceiptCard(receipt: CentralReceipt, onClick: () -> Unit) = B
         Text(receipt.code.ifBlank { "CR-${receipt.id}" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         StatusPill(businessStatusText(receipt.status), statusColor(receipt.status))
     }
-    Text(receipt.sourceName.ifBlank { receipt.externalOrderNo.ifBlank { stringResource(R.string.business_unbound_source) } }, color = BusinessMuted)
+    Text(receipt.sourceName.ifBlank { receipt.externalOrderNo.ifBlank { stringResource(R.string.business_unbound_source) } }, color = FscmInkSoft)
     val total = receipt.items.sumOf { it.expectedBoxCount }
     val received = receipt.items.sumOf { it.receivedBoxCount }
-    Text(stringResource(R.string.business_central_summary, receipt.items.size, (total - received).coerceAtLeast(0), received, total), color = BusinessDeep)
-    Text(receipt.warehouseName.ifBlank { receipt.warehouseCode.ifBlank { stringResource(R.string.business_central_warehouse) } }, style = MaterialTheme.typography.bodySmall, color = BusinessMuted)
+    Text(stringResource(R.string.business_central_summary, receipt.items.size, (total - received).coerceAtLeast(0), received, total), color = FscmBrandDeep)
+    Text(receipt.warehouseName.ifBlank { receipt.warehouseCode.ifBlank { stringResource(R.string.business_central_warehouse) } }, style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
 }
 
 @Composable
@@ -1135,10 +1114,10 @@ private fun SupplierOrderCard(order: SupplierOrder, onClick: () -> Unit) = Busin
         Text(order.code, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         StatusPill(supplierStatusText(order.status), statusColor(order.status))
     }
-    Text(order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = BusinessInk)
-    Text(order.purchaseOrder?.code.orEmpty().ifBlank { stringResource(R.string.business_unbound_purchase_order) }, color = BusinessMuted)
+    Text(order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = FscmInkStrong)
+    Text(order.purchaseOrder?.code.orEmpty().ifBlank { stringResource(R.string.business_unbound_purchase_order) }, color = FscmInkSoft)
     Text(order.productRefs.take(3).joinToString(" \u00b7 ") { it.code }.ifBlank { stringResource(R.string.business_no_product_code) }, color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 2)
-    Text(stringResource(R.string.business_order_amount_volume, order.totalAmount, order.totalBoxCount, order.totalVolume), color = BusinessDeep)
+    Text(stringResource(R.string.business_order_amount_volume, order.totalAmount, order.totalBoxCount, order.totalVolume), color = FscmBrandDeep)
 }
 
 @Composable
@@ -1158,15 +1137,15 @@ private fun SupplierOrderCard(
         )
         StatusPill(supplierStatusText(order.status), statusColor(order.status))
     }
-    Text(order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = BusinessInk)
-    Text(order.purchaseOrder?.code.orEmpty().ifBlank { stringResource(R.string.business_unbound_purchase_order) }, color = BusinessMuted)
+    Text(order.manufacturer?.shortName.orEmpty().ifBlank { order.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = FscmInkStrong)
+    Text(order.purchaseOrder?.code.orEmpty().ifBlank { stringResource(R.string.business_unbound_purchase_order) }, color = FscmInkSoft)
     Text(order.productRefs.take(3).joinToString(" \u00b7 ") { it.code }.ifBlank { stringResource(R.string.business_no_product_code) }, color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 2)
-    Text(stringResource(R.string.business_order_amount_volume, order.totalAmount, order.totalBoxCount, order.totalVolume), color = BusinessDeep)
+    Text(stringResource(R.string.business_order_amount_volume, order.totalAmount, order.totalBoxCount, order.totalVolume), color = FscmBrandDeep)
     val targets = allowedSupplierOrderStatuses(order.status)
     if (order.status == "pending_quote") {
         Text(
             stringResource(R.string.business_supplier_review_required),
-            color = BusinessWarning,
+            color = FscmWarningInk,
             style = MaterialTheme.typography.bodySmall,
         )
     } else if (targets.isNotEmpty()) {
@@ -1197,10 +1176,10 @@ private fun PurchaseApprovalCard(approval: PurchaseApproval, onClick: () -> Unit
         Text(approval.code.ifBlank { "SO-${approval.id}" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         StatusPill(supplierStatusText(approval.status), statusColor(approval.status))
     }
-    Text(approval.manufacturer?.shortName.orEmpty().ifBlank { approval.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = BusinessInk)
-    Text(stringResource(R.string.business_approval_card_summary, approval.currency, approval.totalAmount, approval.skuCount, approval.totalBoxCount), color = BusinessDeep)
-    if (approval.missingPriceCount > 0) Text(stringResource(R.string.business_missing_price_count, approval.missingPriceCount), color = BusinessDanger, fontWeight = FontWeight.SemiBold)
-    if (approval.warningText.isNotBlank()) Text(approval.warningText, color = BusinessWarning, maxLines = 2)
+    Text(approval.manufacturer?.shortName.orEmpty().ifBlank { approval.manufacturer?.name ?: stringResource(R.string.business_unbound_manufacturer) }, color = FscmInkStrong)
+    Text(stringResource(R.string.business_approval_card_summary, approval.currency, approval.totalAmount, approval.skuCount, approval.totalBoxCount), color = FscmBrandDeep)
+    if (approval.missingPriceCount > 0) Text(stringResource(R.string.business_missing_price_count, approval.missingPriceCount), color = FscmDangerInk, fontWeight = FontWeight.SemiBold)
+    if (approval.warningText.isNotBlank()) Text(approval.warningText, color = FscmWarningInk, maxLines = 2)
 }
 
 @Composable
@@ -1244,9 +1223,9 @@ private fun ScanResultRow(
 ) = BusinessCard {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(code.ifBlank { stringResource(R.string.business_unrecognized_box_label) }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        StatusPill(stringResource(if (success) R.string.common_success else R.string.error_title), if (success) BusinessSuccess else BusinessDanger)
+        StatusPill(stringResource(if (success) R.string.common_success else R.string.error_title), if (success) FscmSuccessInk else FscmDangerInk)
     }
-    Text(message, color = BusinessMuted)
+    Text(message, color = FscmInkSoft)
     if (onRetry != null || onCancel != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             onRetry?.let { retry -> TextButton(onClick = retry) { Text(stringResource(R.string.common_retry)) } }
@@ -1257,24 +1236,24 @@ private fun ScanResultRow(
 
 @Composable
 private fun StatusPill(text: String, color: Color) {
-    Text(text, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.background(color.copy(alpha = 0.1f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+    StatusChip(text, color)
 }
 
 @Composable
 private fun Notice(error: UiText?, message: UiText?, onDismiss: (() -> Unit)?) {
     val text = (error ?: message)?.resolve() ?: return
-    val color = if (error != null) BusinessDanger else BusinessSuccess
+    val color = if (error != null) FscmDangerInk else FscmSuccessInk
     Row(Modifier.fillMaxWidth().background(color.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = color, modifier = Modifier.weight(1f))
         if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.business_close_notice), tint = color) }
     }
 }
 
-@Composable private fun SectionTitle(text: String) = Text(text, fontWeight = FontWeight.Bold, color = BusinessInk, modifier = Modifier.padding(top = 4.dp))
+@Composable private fun SectionTitle(text: String) = Text(text, fontWeight = FontWeight.Bold, color = FscmInkStrong, modifier = Modifier.padding(top = 4.dp))
 
 @Composable private fun LoadingRow() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 
-@Composable private fun EmptyState(text: String) = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text(text, color = BusinessMuted) }
+@Composable private fun EmptyState(text: String) = BusinessEmpty(text)
 
 @Composable
 internal fun businessStatusText(status: String): String = businessStatusTextRes(status)
@@ -1321,10 +1300,10 @@ internal fun supplierStatusTextRes(status: String): Int? = when (status.lowercas
 }
 
 private fun statusColor(status: String): Color = when (status.lowercase()) {
-    "completed", "received", "received_local", "normal", "ready_to_order", "arrived_central_warehouse", "archived" -> BusinessSuccess
-    "damaged", "wrong_order", "unknown", "rejected", "exception", "cancelled", "voided" -> BusinessDanger
-    "partial", "pending", "uploading", "retryable", "pending_validation", "pending_sync", "pending_quote", "pending_price_approval" -> BusinessWarning
-    else -> BusinessBrand
+    "completed", "received", "received_local", "normal", "ready_to_order", "arrived_central_warehouse", "archived" -> FscmSuccessInk
+    "damaged", "wrong_order", "unknown", "rejected", "exception", "cancelled", "voided" -> FscmDangerInk
+    "partial", "pending", "uploading", "retryable", "pending_validation", "pending_sync", "pending_quote", "pending_price_approval" -> FscmWarningInk
+    else -> FscmBrandMain
 }
 
 private fun String.businessTime(): String = takeIf { it.isNotBlank() }?.take(16)?.replace('T', ' ') ?: "-"

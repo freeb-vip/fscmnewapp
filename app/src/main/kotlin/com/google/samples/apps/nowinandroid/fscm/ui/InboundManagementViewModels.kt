@@ -34,6 +34,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.InboundWorkspace
 import com.google.samples.apps.nowinandroid.fscm.data.LocalInboundRepository
 import com.google.samples.apps.nowinandroid.fscm.data.LocalWarehouseLocationEntity
 import com.google.samples.apps.nowinandroid.fscm.data.ReferenceSyncReport
+import com.google.samples.apps.nowinandroid.fscm.data.canStartInboundBatch
 import com.google.samples.apps.nowinandroid.fscm.data.inboundStandardCode
 import com.google.samples.apps.nowinandroid.fscm.data.isCompletedPhysicalInbound
 import com.google.samples.apps.nowinandroid.fscm.data.isKnownMappedBoxLabel
@@ -59,10 +60,11 @@ data class InboundSessionListUiState(
     val preparingOffline: Boolean = false,
     val sessions: List<InboundSessionSummary> = emptyList(),
     val filter: InboundSessionFilter = InboundSessionFilter.Active,
+    val query: String = "",
     val error: UiText? = null,
 ) {
     val visibleSessions: List<InboundSessionSummary>
-        get() = filterInboundSessions(sessions, filter)
+        get() = filterInboundSessions(sessions, filter, query)
 }
 
 enum class InboundSessionFilter {
@@ -73,7 +75,19 @@ enum class InboundSessionFilter {
 internal fun filterInboundSessions(
     sessions: List<InboundSessionSummary>,
     filter: InboundSessionFilter,
+    query: String = "",
 ): List<InboundSessionSummary> = sessions.filter { session ->
+    val term = query.trim()
+    if (term.isNotEmpty() && listOf(
+            session.sessionCode,
+            session.consolidationOrderCode,
+            session.consolidationOrderName,
+            session.warehouseCode,
+            session.warehouseName,
+        ).none { it.contains(term, ignoreCase = true) }
+    ) {
+        return@filter false
+    }
     val complete = session.isEffectivelyComplete()
     when (filter) {
         InboundSessionFilter.Active -> !complete
@@ -93,7 +107,10 @@ class InboundSessionListViewModel @Inject constructor(
     private val _state = MutableStateFlow(InboundSessionListUiState())
     val state = _state.asStateFlow()
 
+    fun setQuery(value: String) = _state.update { it.copy(query = value) }
+
     fun load() = viewModelScope.launch {
+        if (_state.value.loading || _state.value.preparingOffline) return@launch
         _state.update { it.copy(loading = true, error = null) }
         runCatching { repository.sessionSummaries(refreshRemote = true) }
             .onSuccess { sessions ->
@@ -158,9 +175,17 @@ data class InboundSessionUiState(
     val pendingBoxesOpen: Boolean = false,
     val completedBoxesOpen: Boolean = false,
     val syncDetailsOpen: Boolean = false,
+    val syncPanelOpen: Boolean = false,
+    val boxToRemove: String? = null,
     val knownJifengCodes: Set<String> = emptySet(),
     val knownLocationCodes: Set<String> = emptySet(),
 )
+
+internal fun InboundSessionUiState.acceptsInboundScan(): Boolean =
+    !loading && !submitting && pendingRebind == null && boxToRemove == null &&
+        !finishConfirmationOpen && !cancelConfirmationOpen && !conflictDialogOpen &&
+        !issuesOpen && !pendingBoxesOpen && !completedBoxesOpen && !syncDetailsOpen && !syncPanelOpen &&
+        (workspace?.draftBatch != null || workspace?.summary?.canStartInboundBatch() == true)
 
 @HiltViewModel
 class InboundSessionViewModel @Inject constructor(
@@ -296,7 +321,7 @@ class InboundSessionViewModel @Inject constructor(
     }
 
     fun scan(rawCode: String) {
-        if (_state.value.pendingRebind != null || crossOrder.isBlocking) return
+        if (!_state.value.acceptsInboundScan() || crossOrder.isBlocking) return
         submitScan(rawCode)
     }
 
@@ -399,12 +424,12 @@ class InboundSessionViewModel @Inject constructor(
                 .onSuccess { location ->
                     scanFeedback.success()
                     _state.update {
-                        it.copy(submitting = false, candidateLocation = location, locationInput = location.code, cameraOpen = false)
+                        it.copy(submitting = false, candidateLocation = location, locationInput = "", cameraOpen = false)
                     }
                 }
                 .onFailure { error ->
                     scanFeedback.failure()
-                    _state.update { it.copy(submitting = false, error = error.inboundUiText(), cameraResumeToken = it.cameraResumeToken + 1) }
+                    _state.update { it.copy(submitting = false, locationInput = "", error = error.inboundUiText(), cameraResumeToken = it.cameraResumeToken + 1) }
                 }
         }
     }
@@ -474,9 +499,17 @@ class InboundSessionViewModel @Inject constructor(
         }
     }
 
-    fun deleteDraftBox(requestId: String) {
+    fun requestRemoveBox(id: String?) = _state.update { it.copy(boxToRemove = id) }
+
+    fun confirmRemoveBox() {
+        val requestId = _state.value.boxToRemove ?: return
+        if (_state.value.workspace?.draftItems?.none { it.requestId == requestId } != false) {
+            requestRemoveBox(null)
+            return
+        }
         if (_state.value.submitting || _state.value.changingLocation || _state.value.pendingRebind != null || crossOrder.isBlocking) return
-        _state.update { it.copy(submitting = true) }
+        scanRevision++
+        _state.update { it.copy(submitting = true, boxToRemove = null, message = null, error = null) }
         viewModelScope.launch {
             runCatching {
                 repository.deleteDraftBox(requestId)
@@ -540,7 +573,7 @@ class InboundSessionViewModel @Inject constructor(
                                 syncPhase = "",
                                 syncProcessed = 0,
                                 syncTotal = 0,
-                                conflictDialogOpen = it.workspace?.draftBatch == null && !it.issuesOpen && workspace.conflicts.isNotEmpty(),
+                                conflictDialogOpen = it.workspace?.draftBatch == null && !it.issuesOpen && !it.syncPanelOpen && !it.syncDetailsOpen && workspace.conflicts.isNotEmpty(),
                                 message = if (scanRevision != requestedRevision) {
                                     it.message
                                 } else if (workspace.syncIssues.isEmpty()) {
@@ -599,7 +632,9 @@ class InboundSessionViewModel @Inject constructor(
 
     fun dismissCompletedBoxes() = _state.update { it.copy(completedBoxesOpen = false) }
 
-    fun openSyncDetails() = _state.update { it.copy(syncDetailsOpen = true) }
+    fun setSyncPanel(open: Boolean) = _state.update { it.copy(syncPanelOpen = open) }
+    fun openSyncDetails() = _state.update { it.copy(syncDetailsOpen = true, syncPanelOpen = false) }
+    fun cameraDenied() = _state.update { it.copy(error = UiText.Resource(R.string.pda_camera_permission), message = null) }
 
     fun dismissSyncDetails() = _state.update { it.copy(syncDetailsOpen = false) }
 
@@ -609,8 +644,10 @@ class InboundSessionViewModel @Inject constructor(
 
     fun consumeNotice() = _state.update { it.copy(error = null, message = null) }
 
-    fun registerScanner(owner: LifecycleOwner) {
-        scannerManager.pushOnScanListener(::scan)
+    fun registerScanner(owner: LifecycleOwner, enabled: () -> Boolean) {
+        scannerManager.pushOnScanListener { code ->
+            if (enabled() && !_state.value.cameraOpen) scan(code)
+        }
         scannerManager.register(owner)
     }
 

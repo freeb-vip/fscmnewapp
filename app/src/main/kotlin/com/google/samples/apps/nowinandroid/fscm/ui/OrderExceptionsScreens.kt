@@ -24,22 +24,32 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,14 +69,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,13 +90,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -95,12 +111,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
-import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.fscm.data.WarehouseExceptionFile
 import com.google.samples.apps.nowinandroid.fscm.data.WarehouseExceptionOperation
 import kotlinx.coroutines.CancellationException
@@ -159,26 +177,26 @@ fun OrderExceptionsListScreen(scopeKey: String, onOpen: (Long) -> Unit) {
                 coroutine.launch { listState.scrollToItem(0) }
             }, text = { Text(if (state.countsLoaded) stringResource(R.string.oe_resolved_count, state.completed) else stringResource(R.string.oe_resolved)) })
         }
-        ExceptionSnapshotStatus(state.snapshotAt, state.refreshStatus)
+        ExceptionSearchFields(state.draft, viewModel::editFilter, onSearch = { clear ->
+            viewModel.search(clear)
+            coroutine.launch { listState.scrollToItem(0) }
+        })
         ExceptionQuickFilters(state) { key, value ->
             viewModel.editFilter(key, value)
             viewModel.search()
             coroutine.launch { listState.scrollToItem(0) }
         }
-        ExceptionSearchFields(state.draft, viewModel::editFilter, onSearch = { clear ->
-            viewModel.search(clear)
-            coroutine.launch { listState.scrollToItem(0) }
-        })
         if (state.loading && !state.loadingMore && !state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { viewModel.refresh(userInitiated = true) }, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(key = "snapshot") { ExceptionSnapshotStatus(state.snapshotAt, state.refreshStatus) }
                 state.error?.let { message ->
                     item {
                         Text(message.resolve(), color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.oe_retry)) }
                     }
                 }
-                if (!state.loading && state.error == null && state.rows.isEmpty()) item { Text(stringResource(R.string.oe_empty), Modifier.padding(16.dp)) }
+                if (!state.loading && state.error == null && state.rows.isEmpty()) item { BusinessEmpty(stringResource(R.string.oe_empty)) }
                 items(state.rows, key = { it.id }) { report ->
                     ExceptionOrderListCard(report, state.timezone) { onOpen(report.id) }
                 }
@@ -232,6 +250,166 @@ fun OrderExceptionDetailScreen(id: Long, scopeKey: String) {
     var handling by rememberSaveable(id, scopeKey) { mutableStateOf(false) }
     var editingMeasures by rememberSaveable(id, scopeKey) { mutableStateOf(false) }
     var confirming by rememberSaveable(id, scopeKey) { mutableStateOf(false) }
+    LaunchedEffect(id, scopeKey) { viewModel.load(id) }
+    val detail = state.detail
+    val editable = !state.busy && !state.pending
+    val actionable = detail?.let { it.status == "open" && it.canResolve } == true
+    Column(Modifier.fillMaxSize().background(FscmPageTop)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            cameraError?.let { item { Text(it.resolve(), color = MaterialTheme.colorScheme.error) } }
+            if (state.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            state.error?.let { message ->
+                item {
+                    Text(message.resolve(), color = MaterialTheme.colorScheme.error)
+                    if (!state.pending) TextButton(onClick = { viewModel.load(id) }, enabled = !state.busy) { Text(if (detail == null) stringResource(R.string.oe_retry) else stringResource(R.string.oe_reload)) }
+                }
+            }
+            if (detail != null) {
+                item {
+                    ExceptionSectionCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusChip(stringResource(if (detail.status == "resolved") R.string.oe_resolved else R.string.oe_open), if (detail.status == "resolved") FscmSuccessInk else FscmWarningInk)
+                            Text(stringResource(R.string.oe_types_value, detail.types.joinToString(", ") { it.name }), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            TicketScopeRows(detail.scopeItems)
+                            if (detail.description.isNotBlank()) Text(detail.description)
+                            detail.ticket?.let {
+                                Text(stringResource(R.string.oe_ticket_value, it.number, localizedStatusText(it.status)))
+                            }
+                            ExceptionPhotos(detail.attachments, viewModel)
+                        }
+                    }
+                }
+                item {
+                    ExceptionSectionCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ExceptionSectionTitle(stringResource(R.string.oe_order_details))
+                            ExceptionCopyField(stringResource(R.string.oe_order), detail.order.number)
+                            ExceptionOrderAmount(detail.order)
+                            Text(stringResource(R.string.oe_warehouse_value, detail.warehouse.name.ifBlank { stringResource(R.string.oe_not_recorded) }))
+                            detail.order.tracking.ifEmpty { listOf("") }.forEach { ExceptionCopyField(stringResource(R.string.oe_tracking), it) }
+                            detail.skus.ifEmpty { listOf("") }.forEach { ExceptionCopyField(stringResource(R.string.oe_sku), it) }
+                        }
+                    }
+                }
+                item { ExceptionSectionTitle(stringResource(R.string.oe_operations)) }
+                if (detail.operations.isEmpty()) item { Text(stringResource(R.string.oe_no_operations), color = FscmInkSoft) }
+                items(detail.operations, key = { "operation-${it.id}" }) { operation -> ExceptionOperationCard(operation) }
+                item { ExceptionSectionTitle(stringResource(R.string.oe_rectification)) }
+                if (detail.resolutions.isEmpty() && detail.handlingNote.isBlank() && (detail.status != "open" || !detail.canResolve)) item { Text(stringResource(R.string.oe_no_resolution), color = FscmInkSoft) }
+                detail.resolutions.forEach { result ->
+                    item(key = "resolution-${result.id}") {
+                        ExceptionSectionCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(stringResource(R.string.oe_result, exceptionProblemLabel(result.problemType)), fontWeight = FontWeight.Bold)
+                                if (result.measures.isNotBlank()) Text(stringResource(R.string.oe_measures_value, result.measures))
+                                Text(stringResource(R.string.oe_actor_value, result.actor, result.createdAt))
+                                ExceptionPhotos(result.attachments, viewModel)
+                            }
+                        }
+                    }
+                }
+                if (detail.resolutions.isEmpty() && detail.handlingNote.isNotBlank()) item { Text(stringResource(R.string.oe_history_value, detail.handlingNote)) }
+            }
+        }
+        if (actionable) {
+            BusinessFooter {
+                Button(onClick = { handling = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(stringResource(if (state.pending) R.string.oe_check_result else R.string.oe_handle))
+                }
+            }
+        }
+    }
+    if (handling && actionable && detail != null) {
+        ScanAwareDialog(
+            onDismissRequest = { if (!state.busy) handling = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = FscmPageTop) {
+                Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.oe_handle), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { handling = false }, enabled = !state.busy) { Text(stringResource(R.string.common_close)) }
+                    }
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { Text(detail.order.number, color = FscmBrandDeep, fontWeight = FontWeight.Bold) }
+                        cameraError?.let { item { Text(it.resolve(), color = MaterialTheme.colorScheme.error) } }
+                        item { Text(stringResource(R.string.oe_problem_required), fontWeight = FontWeight.Bold) }
+                        item {
+                            CorrectionTypes(state.form.problemType, editable) { code -> viewModel.edit { it.copy(problemType = code) } }
+                        }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(if (state.form.problemType == "other") R.string.oe_measures_required else R.string.oe_measures), fontWeight = FontWeight.Bold)
+                                Card(onClick = { editingMeasures = true }, colors = CardDefaults.cardColors(containerColor = FscmSurfaceRaised), border = BorderStroke(1.dp, if (state.measuresError) MaterialTheme.colorScheme.error else FscmStrokeSoft), enabled = editable, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp)) {
+                                    Text(state.form.measures.ifBlank { stringResource(R.string.oe_measures_hint) }, Modifier.padding(16.dp), maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                                if (state.measuresError) Text(stringResource(R.string.oe_measures_required_error), color = MaterialTheme.colorScheme.error)
+                                OutlinedButton(onClick = { editingMeasures = true }, enabled = editable, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.oe_edit_measures)) }
+                            }
+                        }
+                        item {
+                            Text(stringResource(R.string.oe_photos))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = editable && state.form.attachmentKeys.size < 9, onClick = {
+                                    cameraError = null
+                                    try {
+                                        val file = viewModel.cameraFile()
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                        cameraUri = uri.toString()
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera.launch(uri) else permission.launch(Manifest.permission.CAMERA)
+                                    } catch (_: Exception) {
+                                        cameraError = UiText.Resource(R.string.oe_camera_error)
+                                    }
+                                }) {
+                                    Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                                    Text(stringResource(R.string.oe_camera))
+                                }
+                                OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = editable && state.form.attachmentKeys.size < 9, onClick = { gallery.launch("image/*") }) {
+                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                                    Text(stringResource(R.string.oe_gallery))
+                                }
+                            }
+                        }
+                        items(state.form.attachmentKeys, key = { "draft-$it" }) { key ->
+                            Row {
+                                Text(stringResource(R.string.oe_uploaded, state.form.attachmentKeys.indexOf(key) + 1), Modifier.weight(1f))
+                                TextButton(enabled = editable, onClick = { viewModel.edit { it.copy(attachmentKeys = it.attachmentKeys - key) } }) { Text(stringResource(R.string.oe_remove)) }
+                            }
+                        }
+                        state.failedUpload?.let { uri ->
+                            item {
+                                FlowRow {
+                                    TextButton(onClick = { viewModel.upload(uri) }, enabled = !state.busy) { Text(stringResource(R.string.oe_retry_upload)) }
+                                    TextButton(onClick = viewModel::removeFailedUpload, enabled = !state.busy) { Text(stringResource(R.string.oe_remove_failed)) }
+                                }
+                            }
+                        }
+                        if (detail.pendingCollaborators.isNotEmpty()) {
+                            item {
+                                Text(stringResource(R.string.oe_collaboration_warning, detail.pendingCollaborators.size))
+                                Text(detail.pendingCollaborators.map { it.user?.let { user -> user.name.ifBlank { user.username } } ?: stringResource(R.string.oe_not_recorded) }.joinToString(", "))
+                                Row {
+                                    Checkbox(checked = state.form.terminateCollaborations, enabled = editable, onCheckedChange = { checked -> viewModel.edit { it.copy(terminateCollaborations = checked) } })
+                                    Text(stringResource(R.string.oe_collaboration_confirm), Modifier.padding(top = 12.dp))
+                                }
+                            }
+                        }
+                    }
+                    BusinessFooter {
+                        state.error?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error, modifier = Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState())) }
+                        Button(onClick = {
+                            if (state.pending) {
+                                viewModel.submit()
+                            } else if (viewModel.validateForConfirmation()) {
+                                confirming = true
+                            }
+                        }, enabled = !state.busy && state.failedUpload == null && (state.pending || detail.pendingCollaborators.isEmpty() || state.form.terminateCollaborations), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (state.pending) stringResource(R.string.oe_check_result) else stringResource(R.string.oe_submit)) }
+                    }
+                }
+            }
+        }
+    }
     if (editingMeasures && !state.pending) {
         ExceptionMeasuresEditor(state.form.measures, { text -> viewModel.edit { it.copy(measures = text) } }, { editingMeasures = false }, required = state.form.problemType == "other")
     }
@@ -241,133 +419,28 @@ fun OrderExceptionDetailScreen(id: Long, scopeKey: String) {
             viewModel.submit()
         }, onDismiss = { confirming = false })
     }
-    LaunchedEffect(id, scopeKey) { viewModel.load(id) }
-    val detail = state.detail
-    val editable = !state.busy && !state.pending
-    LazyColumn(Modifier.fillMaxSize().background(FscmPageTop).imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        cameraError?.let { item { Text(it.resolve(), color = MaterialTheme.colorScheme.error) } }
-        if (state.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        state.error?.let { message ->
-            item {
-                Text(message.resolve(), color = MaterialTheme.colorScheme.error)
-                if (!state.pending) TextButton(onClick = { viewModel.load(id) }, enabled = !state.busy) { Text(if (detail == null) stringResource(R.string.oe_retry) else stringResource(R.string.oe_reload)) }
-            }
-        }
-        if (detail != null) {
-            item {
-                ExceptionSectionCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExceptionSectionTitle(stringResource(R.string.oe_order_details))
-                        ExceptionCopyField(stringResource(R.string.oe_order), detail.order.number)
-                        ExceptionOrderAmount(detail.order)
-                        Text(if (detail.status == "resolved") stringResource(R.string.oe_resolved) else stringResource(R.string.oe_open), color = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(R.string.oe_warehouse_value, detail.warehouse.name.ifBlank { stringResource(R.string.oe_not_recorded) }))
-                        detail.order.tracking.ifEmpty { listOf("") }.forEach { ExceptionCopyField(stringResource(R.string.oe_tracking), it) }
-                        detail.skus.ifEmpty { listOf("") }.forEach { ExceptionCopyField(stringResource(R.string.oe_sku), it) }
-                        Text(stringResource(R.string.oe_types_value, detail.types.joinToString(", ") { it.name }))
-                        TicketScopeRows(detail.scopeItems)
-                        if (detail.description.isNotBlank()) Text(detail.description)
-                        detail.ticket?.let {
-                            Text(stringResource(R.string.oe_ticket_value, it.number, localizedStatusText(it.status)))
-                        }
-                        ExceptionPhotos(detail.attachments, viewModel)
-                    }
-                }
-            }
-            item { ExceptionSectionTitle(stringResource(R.string.oe_operations)) }
-            if (detail.operations.isEmpty()) item { Text(stringResource(R.string.oe_no_operations), color = FscmInkSoft) }
-            items(detail.operations, key = { "operation-${it.id}" }) { operation -> ExceptionOperationCard(operation) }
-            item { ExceptionSectionTitle(stringResource(R.string.oe_rectification)) }
-            if (detail.resolutions.isEmpty() && detail.handlingNote.isBlank() && (detail.status != "open" || !detail.canResolve)) item { Text(stringResource(R.string.oe_no_resolution), color = FscmInkSoft) }
-            detail.resolutions.forEach { result ->
-                item(key = "resolution-${result.id}") {
-                    ExceptionSectionCard {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(stringResource(R.string.oe_result, exceptionProblemLabel(result.problemType)), fontWeight = FontWeight.Bold)
-                            if (result.measures.isNotBlank()) Text(stringResource(R.string.oe_measures_value, result.measures))
-                            Text(stringResource(R.string.oe_actor_value, result.actor, result.createdAt))
-                            ExceptionPhotos(result.attachments, viewModel)
-                        }
-                    }
-                }
-            }
-            if (detail.resolutions.isEmpty() && detail.handlingNote.isNotBlank()) item { Text(stringResource(R.string.oe_history_value, detail.handlingNote)) }
-            if (detail.status == "open" && detail.canResolve) {
-                if (!handling && !state.pending) item { Button(onClick = { handling = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.oe_handle)) } }
-                if (handling || state.pending) {
-                    item { Text(stringResource(R.string.oe_problem_required), fontWeight = FontWeight.Bold) }
-                    items(listOf("operation", "courier", "process", "other")) { code ->
-                        Row {
-                            RadioButton(selected = state.form.problemType == code, enabled = editable, onClick = { viewModel.edit { it.copy(problemType = code) } })
-                            Text(exceptionProblemLabel(code), Modifier.padding(top = 12.dp))
-                        }
-                    }
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(if (state.form.problemType == "other") R.string.oe_measures_required else R.string.oe_measures), fontWeight = FontWeight.Bold)
-                            Card(onClick = { editingMeasures = true }, colors = CardDefaults.cardColors(containerColor = FscmSurfaceRaised), border = BorderStroke(1.dp, if (state.measuresError) MaterialTheme.colorScheme.error else FscmStrokeSoft), enabled = editable, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp)) {
-                                Text(state.form.measures.ifBlank { stringResource(R.string.oe_measures_hint) }, Modifier.padding(16.dp), maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                            if (state.measuresError) Text(stringResource(R.string.oe_measures_required_error), color = MaterialTheme.colorScheme.error)
-                            OutlinedButton(onClick = { editingMeasures = true }, enabled = editable, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.oe_edit_measures)) }
-                        }
-                    }
-                    item {
-                        Text(stringResource(R.string.oe_photos))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = editable && state.form.attachmentKeys.size < 9, onClick = {
-                                cameraError = null
-                                try {
-                                    val file = viewModel.cameraFile()
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                    cameraUri = uri.toString()
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera.launch(uri) else permission.launch(Manifest.permission.CAMERA)
-                                } catch (_: Exception) {
-                                    cameraError = UiText.Resource(R.string.oe_camera_error)
-                                }
-                            }) {
-                                Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                                Text(stringResource(R.string.oe_camera))
-                            }
-                            OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = editable && state.form.attachmentKeys.size < 9, onClick = { gallery.launch("image/*") }) {
-                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                                Text(stringResource(R.string.oe_gallery))
+}
+
+@Composable
+internal fun CorrectionTypes(selected: String, enabled: Boolean, onSelect: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.3f) 1 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("operation", "courier", "process", "other").chunked(columns).forEach { choices ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    choices.forEach { code ->
+                        val active = selected == code
+                        Surface(
+                            modifier = Modifier.weight(1f).heightIn(min = 56.dp).selectable(active, enabled, Role.RadioButton) { onSelect(code) },
+                            color = if (active) FscmBrandSoft else FscmSurfaceRaised,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, if (active) FscmBrandDeep else FscmStrokeSoft),
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RadioButton(selected = active, enabled = enabled, onClick = null)
+                                Text(exceptionProblemLabel(code), color = if (active) FscmBrandDeep else FscmInkStrong)
                             }
                         }
-                    }
-                    items(state.form.attachmentKeys, key = { "draft-$it" }) { key ->
-                        Row {
-                            Text(stringResource(R.string.oe_uploaded, state.form.attachmentKeys.indexOf(key) + 1), Modifier.weight(1f))
-                            TextButton(enabled = editable, onClick = { viewModel.edit { it.copy(attachmentKeys = it.attachmentKeys - key) } }) { Text(stringResource(R.string.oe_remove)) }
-                        }
-                    }
-                    state.failedUpload?.let { uri ->
-                        item {
-                            Row {
-                                TextButton(onClick = { viewModel.upload(uri) }, enabled = !state.busy) { Text(stringResource(R.string.oe_retry_upload)) }
-                                TextButton(onClick = viewModel::removeFailedUpload, enabled = !state.busy) { Text(stringResource(R.string.oe_remove_failed)) }
-                            }
-                        }
-                    }
-                    if (detail.pendingCollaborators.isNotEmpty()) {
-                        item {
-                            Text(stringResource(R.string.oe_collaboration_warning, detail.pendingCollaborators.size))
-                            Text(detail.pendingCollaborators.map { it.user?.let { user -> user.name.ifBlank { user.username } } ?: stringResource(R.string.oe_not_recorded) }.joinToString(", "))
-                            Row {
-                                Checkbox(checked = state.form.terminateCollaborations, enabled = editable, onCheckedChange = { checked -> viewModel.edit { it.copy(terminateCollaborations = checked) } })
-                                Text(stringResource(R.string.oe_collaboration_confirm), Modifier.padding(top = 12.dp))
-                            }
-                        }
-                    }
-                    item {
-                        state.error?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error) }
-                        Button(onClick = {
-                            if (state.pending) {
-                                viewModel.submit()
-                            } else if (viewModel.validateForConfirmation()) {
-                                confirming = true
-                            }
-                        }, enabled = !state.busy && state.failedUpload == null && (state.pending || detail.pendingCollaborators.isEmpty() || state.form.terminateCollaborations), modifier = Modifier.fillMaxWidth()) { Text(if (state.pending) stringResource(R.string.oe_check_result) else stringResource(R.string.oe_submit)) }
                     }
                 }
             }
@@ -379,7 +452,7 @@ fun OrderExceptionDetailScreen(id: Long, scopeKey: String) {
 @Composable
 private fun ExceptionQuickFilters(state: ExceptionsListState, onSelect: (String, String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("" to R.string.oe_all_dates, "yesterday" to R.string.oe_yesterday, "last_3_days" to R.string.oe_last_three).forEach { (key, label) ->
             FilterChip(
                 selected = state.draft["date_range"].orEmpty() == key,
@@ -406,37 +479,48 @@ private fun ExceptionQuickFilters(state: ExceptionsListState, onSelect: (String,
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExceptionSearchFields(draft: Map<String, String>, onEdit: (String, String) -> Unit, onSearch: (Boolean) -> Unit) {
+    val fields = listOf("order_no" to R.string.oe_order, "tracking_no" to R.string.oe_tracking, "sku" to R.string.oe_sku, "employee_code" to R.string.oe_employee)
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val search = {
-        onSearch(false)
-        keyboard?.hide()
-        expanded = false
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(
-            value = draft["keyword"].orEmpty(), onValueChange = { onEdit("keyword", it) },
-            label = { Text(stringResource(R.string.order_exceptions_title)) },
-            placeholder = { Text(stringResource(R.string.oe_search_hint)) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedBorderColor = FscmBrandMain),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { search() }) { Text(stringResource(R.string.oe_search)) }
-            TextButton(onClick = {
-                onSearch(true)
-                keyboard?.hide()
-            }) { Text(stringResource(R.string.oe_clear)) }
-            TextButton(onClick = { expanded = !expanded }) { Text(stringResource(if (expanded) R.string.oe_hide_filters else R.string.oe_advanced_filters)) }
+    BusinessSearchField(
+        value = draft["keyword"].orEmpty(),
+        hint = stringResource(R.string.oe_search_hint),
+        onChange = { onEdit("keyword", it) },
+        onSearch = { onSearch(false) },
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        onClear = { onSearch(true) },
+        onFilter = { expanded = true },
+        filtered = draft.any { (key, value) -> key != "keyword" && value.isNotBlank() },
+    )
+    if (expanded) {
+        var pending by rememberSaveable { mutableStateOf(HashMap(draft)) }
+        val apply = {
+            fields.forEach { (key, _) -> onEdit(key, pending[key].orEmpty()) }
+            expanded = false
+            onSearch(false)
         }
-        if (expanded) {
-            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("order_no" to R.string.oe_order, "tracking_no" to R.string.oe_tracking, "sku" to R.string.oe_sku, "employee_code" to R.string.oe_employee).forEach { (key, label) ->
-                    OutlinedTextField(draft[key].orEmpty(), { onEdit(key, it) }, label = { Text(stringResource(label)) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }))
+        ModalBottomSheet(onDismissRequest = { expanded = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExceptionSectionTitle(stringResource(R.string.oe_advanced_filters))
+                fields.forEach { (key, label) ->
+                    OutlinedTextField(
+                        value = pending[key].orEmpty(),
+                        onValueChange = { pending = HashMap(pending).apply { put(key, it) } },
+                        label = { Text(stringResource(label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { apply() }),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = {
+                        expanded = false
+                        onSearch(true)
+                    }) { Text(stringResource(R.string.oe_clear)) }
+                    Button(onClick = apply, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.oe_search)) }
                 }
             }
         }
@@ -455,12 +539,18 @@ internal fun ExceptionSectionTitle(title: String) {
 
 @Composable
 internal fun ExceptionOperationCard(operation: WarehouseExceptionOperation) {
-    ExceptionSectionCard {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(operation.stageName().ifBlank { stringResource(R.string.oe_not_recorded) }, color = FscmBrandDeep, fontWeight = FontWeight.Bold, modifier = Modifier.background(FscmBrandSoft, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
-            Text(operation.displayName(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.oe_employee_value, operation.employeeCode.ifBlank { stringResource(R.string.oe_not_recorded) }), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.oe_operation_time, operation.occurredAt?.takeIf { it.isNotBlank() } ?: stringResource(R.string.oe_time_missing, operation.date)), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxHeight().width(2.dp).background(FscmStrokeSoft))
+            Box(Modifier.padding(top = 22.dp).size(10.dp).background(FscmBrandDeep, CircleShape))
+        }
+        ExceptionSectionCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(operation.stageName().ifBlank { stringResource(R.string.oe_not_recorded) }, color = FscmBrandDeep, fontWeight = FontWeight.Bold, modifier = Modifier.background(FscmBrandSoft, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
+                Text(operation.displayName(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.oe_employee_value, operation.employeeCode.ifBlank { stringResource(R.string.oe_not_recorded) }), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.oe_operation_time, operation.occurredAt?.takeIf { it.isNotBlank() } ?: stringResource(R.string.oe_time_missing, operation.date)), color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

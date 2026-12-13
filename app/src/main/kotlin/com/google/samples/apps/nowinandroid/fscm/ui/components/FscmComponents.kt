@@ -18,6 +18,8 @@ package com.google.samples.apps.nowinandroid.fscm.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,8 +35,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDanger
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccess
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarning
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 
 /**
  * Enhanced FSCM Card with modern styling.
@@ -44,16 +55,18 @@ fun FscmCard(
     modifier: Modifier = Modifier,
     padding: Int = 16,
     containerColor: Color = FscmSurfaceRaised,
+    onClick: (() -> Unit)? = null,
+    spacing: Int = 0,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
-        modifier = modifier,
+        modifier = if (onClick == null) modifier else modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, if (containerColor == FscmSurfaceRaised) FscmStrokeSoft.copy(alpha = 0.5f) else Color.Transparent),
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = if (containerColor == FscmBrandDeep || containerColor == FscmBrandMain) Color.White else FscmInkStrong),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, if (containerColor == FscmSurfaceRaised) FscmStrokeSoft else Color.Transparent),
     ) {
-        Column(Modifier.padding(padding.dp), content = content)
+        Column(Modifier.padding(padding.dp), verticalArrangement = Arrangement.spacedBy(spacing.dp), content = content)
     }
 }
 
@@ -64,14 +77,20 @@ fun FscmCard(
 fun FscmStatusChip(
     text: String,
     color: Color,
-    containerColor: Color = color.copy(alpha = 0.12f),
+    containerColor: Color = color.copy(alpha = 0.09f),
+    modifier: Modifier = Modifier,
 ) {
     Text(
         text = text,
-        color = color,
+        color = when (color) {
+            FscmSuccess -> FscmSuccessInk
+            FscmWarning -> FscmWarningInk
+            FscmDanger -> FscmDangerInk
+            else -> color
+        },
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(containerColor)
             .padding(horizontal = 10.dp, vertical = 6.dp),

@@ -23,13 +23,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,8 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -54,8 +54,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
+import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.fscm.data.FscmApiClient
 import com.google.samples.apps.nowinandroid.fscm.data.WorkplaceUserRef
+import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -234,13 +236,13 @@ fun TicketConversation(id: Long, userId: Long?, ticketStatus: String, viewModel:
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (state.collaborators.isNotEmpty()) {
-            Text("协作人员", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ui_participants), style = MaterialTheme.typography.titleMedium)
             state.collaborators.filter { it.status != "removed" }.forEach { collaborator ->
                 Text(
-                    "${collaborator.user?.displayName ?: "成员"} · ${when (collaborator.status) {
-                        "completed" -> "已完成"
-                        "terminated" -> "已终止"
-                        else -> "待完成"
+                    "${collaborator.user?.displayName ?: stringResource(R.string.ui_member)} · ${when (collaborator.status) {
+                        "completed" -> stringResource(R.string.status_completed)
+                        "terminated" -> stringResource(R.string.ui_terminated)
+                        else -> stringResource(R.string.status_pending)
                     }}",
                 )
                 if (collaborator.userId == userId) Text(androidx.compose.ui.res.stringResource(com.google.samples.apps.nowinandroid.R.string.ticket_scope_mine))
@@ -248,23 +250,23 @@ fun TicketConversation(id: Long, userId: Long?, ticketStatus: String, viewModel:
                 if (collaborator.assignment.isNotBlank()) Text(collaborator.assignment)
             }
         }
-        Text("交流与进展 · ${state.comments.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.ui_progress, state.comments.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         if (state.comments.isEmpty()) {
-            Text("还没有处理进展，发条跟帖开始交流吧", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.ui_empty_thread), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         state.comments.sortedBy { it.id }.forEachIndexed { index, comment ->
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            FscmCard(Modifier.fillMaxWidth(), padding = 0) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(comment.user?.displayName ?: "工单成员", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("${index + 1}楼", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(comment.user?.displayName ?: stringResource(R.string.ui_member), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("#${index + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (comment.content.isNotBlank()) Text(comment.content, style = MaterialTheme.typography.bodyLarge)
                     comment.attachments.forEach { file ->
                         if (file.mimeType.startsWith("image/")) {
                             AsyncImage(model = file.url, contentDescription = file.name, modifier = Modifier.fillMaxWidth().height(180.dp).clickable { if (file.url.isNotBlank()) uriHandler.openUri(file.url) })
                         } else {
-                            TextButton(onClick = { if (file.url.isNotBlank()) uriHandler.openUri(file.url) }) { Text(file.name) }
+                            TextButton(onClick = { if (file.url.isNotBlank()) uriHandler.openUri(file.url) }) { Text(file.name, modifier = Modifier.weight(1f)) }
                         }
                     }
                     Text(comment.createdAt.take(16).replace("T", " "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -272,22 +274,22 @@ fun TicketConversation(id: Long, userId: Long?, ticketStatus: String, viewModel:
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), label = { Text("跟帖补充处理进展…") }, minLines = 2, enabled = !state.busy)
+        OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_comment)) }, minLines = 2, enabled = !state.busy)
         state.files.forEach { file ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(file.name)
-                TextButton(onClick = { viewModel.remove(file) }, enabled = !state.busy) { Text("移除") }
+                Text(file.name, modifier = Modifier.weight(1f))
+                TextButton(onClick = { viewModel.remove(file) }, enabled = !state.busy) { Text(stringResource(R.string.shipping_remove)) }
             }
         }
         state.collaborators.firstOrNull { it.userId == userId && it.status == "pending" }?.let { collaborator ->
             if (ticketStatus != "resolved" && ticketStatus != "closed") {
-                Button(onClick = { viewModel.completeCollaboration(id, collaborator, text) }, enabled = !state.busy) { Text("提交并完成我的协作") }
+                OutlinedButton(onClick = { viewModel.completeCollaboration(id, collaborator, text) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.ui_complete)) }
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { picker.launch("image/*") }, enabled = !state.busy && state.files.size < 10) { Text("添加图片") }
-            Button(onClick = { viewModel.send(id, text) }, enabled = !state.busy && (text.isNotBlank() || state.files.isNotEmpty())) { Text(if (state.busy) "正在处理…" else "发布跟帖") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { picker.launch("image/*") }, enabled = !state.busy && state.files.size < 10) { Text(stringResource(R.string.ui_photo)) }
+            Button(onClick = { viewModel.send(id, text) }, enabled = !state.busy && (text.isNotBlank() || state.files.isNotEmpty())) { Text(if (state.busy) stringResource(R.string.status_processing) else stringResource(R.string.ui_send)) }
         }
     }
 }
