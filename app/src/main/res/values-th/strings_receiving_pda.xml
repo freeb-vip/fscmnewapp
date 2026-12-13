@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rcv_scan">สแกนป้ายกล่อง</string>
+    <string name="rcv_find">เลขที่ใบรับ ตู้ หรือคลัง</string>
+    <string name="rcv_undo">ยกเลิกสแกน</string>
+    <string name="rcv_undo_check">ยกเลิกการรับกล่องนี้หรือไม่\n%1$s</string>
+    <string name="rcv_done">รับครบแล้ว กลับไปที่รายการได้</string>
+    <string name="rcv_sync_queued">รอซิงค์เบื้องหลัง</string>
+    <string name="rcv_duplicate">รับแล้ว สแกนกล่องถัดไป</string>
+    <string name="rcv_validation">บันทึกแล้ว รอตรวจสอบออนไลน์</string>
+    <string name="rcv_local">รับในเครื่องแล้ว รอซิงค์</string>
+    <string name="rcv_tab_done">เสร็จแล้ว</string>
+</resources>

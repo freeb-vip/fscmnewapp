@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rcv_scan">ဘူးတံဆိပ် စကင်ဖတ်ပါ</string>
+    <string name="rcv_find">စာရွက်နံပါတ်၊ ကွန်တိန်နာ သို့မဟုတ် ဂိုဒေါင်</string>
+    <string name="rcv_undo">ပြန်ဖျက်မည်</string>
+    <string name="rcv_undo_check">ဤဘူး လက်ခံထားမှုကို ပြန်ဖျက်မလား။\n%1$s</string>
+    <string name="rcv_done">ဘူးအားလုံး လက်ခံပြီးပါပြီ။ စာရင်းသို့ ပြန်သွားနိုင်ပါသည်။</string>
+    <string name="rcv_sync_queued">နောက်ခံတွင် ချိန်ကိုက်ရန် စီစဉ်ပြီးပါပြီ</string>
+    <string name="rcv_duplicate">လက်ခံပြီးပါပြီ။ နောက်ဘူးကို ဖတ်ပါ။</string>
+    <string name="rcv_validation">သိမ်းပြီးပါပြီ။ အွန်လိုင်း စစ်ဆေးရန် စောင့်နေသည်</string>
+    <string name="rcv_local">စက်တွင် လက်ခံပြီး၊ ချိန်ကိုက်ရန် စောင့်နေသည်</string>
+    <string name="rcv_tab_done">ပြီးပါပြီ</string>
+</resources>

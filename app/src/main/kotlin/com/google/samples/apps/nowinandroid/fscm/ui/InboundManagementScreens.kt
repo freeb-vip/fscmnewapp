@@ -18,7 +18,6 @@ package com.google.samples.apps.nowinandroid.fscm.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -46,16 +45,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -72,7 +67,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -82,7 +76,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,23 +83,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -437,7 +420,7 @@ fun InboundSessionScreen(
                 Text(stringResource(R.string.inbound_change_location), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.inbound_change_location_current, draftBatch.locationCode, workspace.draftItems.size))
                 state.error?.let { Text(it.resolve(), color = FscmDangerInk) }
-                InboundScanInput(
+                PdaScanInput(
                     title = stringResource(R.string.inbound_new_location),
                     value = state.locationInput,
                     loading = state.submitting || state.cameraOpen,
@@ -785,7 +768,7 @@ internal fun InboundStation(
         }
         if (active) {
             BusinessFooter {
-                InboundScanInput(
+                PdaScanInput(
                     title = stringResource(if (batch == null) R.string.inbound_scan_location else R.string.inbound_scan_box),
                     value = input,
                     loading = !enabled,
@@ -923,10 +906,6 @@ private fun InboundSyncBand(
     }
 }
 
-private fun Modifier.blockScanSuffix() = onPreviewKeyEvent {
-    it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Tab
-}
-
 @Composable
 internal fun InboundRemoveDialog(label: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
@@ -937,119 +916,6 @@ internal fun InboundRemoveDialog(label: String, onConfirm: () -> Unit, onDismiss
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.inbound_remove_box), color = FscmDangerInk) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun InboundScanInput(
-    title: String,
-    value: String,
-    loading: Boolean,
-    broadcastMode: Boolean,
-    onValueChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onCamera: () -> Unit,
-) {
-    var manual by remember(title, broadcastMode) { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    // A keyboard wedge can deliver several keys before Compose renders the new field value.
-    val wedge = remember(title, loading, manual) { StringBuilder(value) }
-    // InputDispatcher can deliver buffered keys after a disabled field regains focus.
-    // KeyEvent.eventTime and uptimeMillis use the same monotonic clock.
-    val acceptFrom = remember(title, loading, manual) { SystemClock.uptimeMillis() }
-    val submit = {
-        wedge.clear()
-        keyboard?.hide()
-        onSubmit()
-        manual = false
-    }
-    // Consume scanner keystrokes before the software keyboard can intercept a prefix.
-    val acceptKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
-        val key = event.nativeKeyEvent
-        val charCode = key.unicodeChar
-        val terminator = event.key == Key.Tab || event.key == Key.Enter || event.key == Key.NumPadEnter
-        when {
-            (terminator || charCode in 32..126) && key.eventTime in 1L until acceptFrom -> true
-            terminator -> {
-                if (event.type == KeyEventType.KeyDown && !loading && key.repeatCount == 0) submit()
-                true
-            }
-            !manual && !key.isCtrlPressed && !key.isAltPressed && !key.isMetaPressed &&
-                key.flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD == 0 && charCode in 32..126 -> {
-                if (event.type == KeyEventType.KeyDown && !loading) {
-                    onValueChange(wedge.append(charCode.toChar()).toString())
-                }
-                true
-            }
-            else -> false
-        }
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (broadcastMode && !manual) {
-            Row(
-                Modifier.weight(1f).background(FscmBrandSoft, RoundedCornerShape(12.dp)).clickable(enabled = !loading) { manual = true }.heightIn(min = 56.dp).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Rounded.QrCodeScanner, null, tint = FscmBrandDeep)
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontWeight = FontWeight.Bold, color = FscmBrandDeep, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.inbound_manual), style = MaterialTheme.typography.labelMedium, color = FscmInkSoft)
-                }
-                Icon(Icons.Rounded.Keyboard, null, tint = FscmBrandDeep)
-            }
-        } else {
-            LaunchedEffect(title, loading, manual) {
-                if (!loading) {
-                    focus.requestFocus()
-                    if (manual) keyboard?.show()
-                }
-            }
-            OutlinedTextField(
-                value = value,
-                onValueChange = { edited ->
-                    wedge.clear().append(edited)
-                    onValueChange(edited)
-                },
-                modifier = Modifier.weight(1f).focusRequester(focus)
-                    .onPreInterceptKeyBeforeSoftKeyboard(acceptKey)
-                    .onPreviewKeyEvent(acceptKey),
-                placeholder = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                enabled = !loading,
-                shape = RoundedCornerShape(12.dp),
-                trailingIcon = {
-                    if (value.isNotBlank()) {
-                        IconButton(onClick = submit, enabled = !loading) {
-                            Icon(Icons.Rounded.CheckCircle, stringResource(R.string.common_confirm), tint = FscmBrandDeep)
-                        }
-                    } else if (manual) {
-                        IconButton(onClick = {
-                            manual = false
-                            keyboard?.hide()
-                        }) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.common_cancel))
-                        }
-                    } else {
-                        Icon(Icons.Rounded.QrCodeScanner, null, tint = FscmBrandDeep)
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, showKeyboardOnFocus = manual),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-            )
-        }
-        IconButton(
-            onClick = {
-                keyboard?.hide()
-                onCamera()
-            },
-            enabled = !loading,
-            modifier = Modifier.size(56.dp).background(FscmBrandSoft, RoundedCornerShape(12.dp)),
-        ) {
-            Icon(Icons.Rounded.CameraAlt, stringResource(R.string.inbound_camera_scan), tint = FscmBrandDeep)
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1457,20 +1323,6 @@ private fun InboundLoading() = Box(Modifier.fillMaxWidth().padding(32.dp), conte
 
 @Composable
 private fun InboundEmpty(text: String) = BusinessEmpty(text)
-
-internal fun handleInboundKeyboardInput(buffer: MutableState<String>, value: String, submit: Boolean, scan: (String) -> Unit) {
-    if (submit) {
-        buffer.value = ""
-        val code = value.cleanScanInput()
-        if (code.isNotEmpty()) scan(code)
-    } else {
-        buffer.value = value
-    }
-}
-
-private fun String.hasScanTerminator(): Boolean = contains('\n') || contains('\r') || contains('\t')
-
-private fun String.cleanScanInput(): String = trim { it.isWhitespace() || it == '\u0000' || it == '\uFEFF' }
 
 private fun formatInboundTime(value: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(value))
 

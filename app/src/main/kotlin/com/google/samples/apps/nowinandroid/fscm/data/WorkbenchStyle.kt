@@ -229,6 +229,7 @@ data class WarehouseBadges(
 
 @Singleton
 class WorkbenchStyleRepository @Inject constructor(
+    private val dailySource: OperatingDailySource,
     private val api: FscmApiClient,
     private val sessionStore: SessionStore,
     private val offlineCacheDao: OfflineCacheDao,
@@ -328,8 +329,41 @@ class WorkbenchStyleRepository @Inject constructor(
         return fresh
     }
 
-    suspend fun operations(): OperationsWorkbench = api.get(
-        "mobile/app/workbench/operations",
-        params = mapOf("include_sales" to "false"),
-    )
+    suspend fun operations(session: SessionState): OperationsWorkbench {
+        val home = try {
+            api.get<OperationsWorkbench>("mobile/app/workbench/operations", params = mapOf("include_sales" to "false"))
+        } catch (error: Exception) {
+            if (!session.canViewOperatingDaily() || error is CancellationException || error is SessionExpiredException ||
+                error is FscmApiException && error.statusCode in setOf(401, 403)
+            ) {
+                throw error
+            }
+            OperationsWorkbench(daily = WorkbenchModule(status = "error"), todos = WorkbenchModule(status = "error"))
+        }
+        if (!session.canViewOperatingDaily() || home.daily.status == "no_permission") return home
+        return home.copy(daily = dailySource.resolveYesterday(home.daily))
+    }
 }
+
+internal suspend fun OperatingDailySource.resolveYesterday(module: WorkbenchModule<DailyOverview>): WorkbenchModule<DailyOverview> {
+    val yesterday = operatingDailyToday().minusDays(1).toString()
+    val report = module.data
+    if (module.status == "ready" && report?.date == yesterday && report.summary.hasFigures) return module
+    return try {
+        val result = overview(OperatingDailyFilter(), yesterday to yesterday, 1, "profit")
+        val summary = result.summary
+        val figures = DailySummary(summary.saleAmount, summary.profit, summary.profitMargin, summary.totalOrders)
+        WorkbenchModule(status = "ready", data = DailyOverview(yesterday, figures))
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        if (error is SessionExpiredException || error is FscmApiException && error.statusCode in setOf(401, 403)) {
+            WorkbenchModule(status = "no_permission")
+        } else {
+            WorkbenchModule(status = "error")
+        }
+    }
+}
+
+internal val DailySummary.hasFigures: Boolean
+    get() = saleAmount != null || profit != null || totalOrders != null || profitMargin != null

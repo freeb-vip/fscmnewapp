@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rcv_scan">Scan box label</string>
+    <string name="rcv_find">Receipt, container or warehouse</string>
+    <string name="rcv_undo">Undo</string>
+    <string name="rcv_undo_check">Undo receipt of this box?\n%1$s</string>
+    <string name="rcv_done">All boxes received. Return to the list.</string>
+    <string name="rcv_sync_queued">Sync queued</string>
+    <string name="rcv_duplicate">Already received. Scan the next box.</string>
+    <string name="rcv_validation">Saved for online verification</string>
+    <string name="rcv_local">Received here, sync pending</string>
+    <string name="rcv_tab_done">Done</string>
+</resources>

@@ -66,4 +66,10 @@
     <string name="od_load_failed">အပ်ဒိတ်မရပါ။ ယခင်ရလဒ်ရှိလျှင် ထိန်းထားသည်။ ကွန်ရက်စစ်ပြီးပြန်ကြိုးစားပါ။</string>
     <string name="od_reauthorize">ခွင့်ပြုချက်ပြန်လိုအပ်သည်</string>
     <string name="od_revalidate">ပြန်လည်စစ်ဆေးရန်စောင့်နေသည်</string>
+    <string name="od_average">တစ်အော်ဒါ ပျမ်းမျှတန်ဖိုး</string>
+    <string name="od_first_leg">ပထမခရီး ပို့ခ</string>
+    <string name="od_waiting">ချိန်ကိုက်ရန် စောင့်နေသည်</string>
+    <string name="od_timeout">အချိန်ကုန်သွားသည်။ ထပ်စမ်းပါ သို့မဟုတ် ရက်အပိုင်းအခြားကို လျှော့ပါ။</string>
+    <string name="od_service_error">အစီရင်ခံစာ ဝန်ဆောင်မှု မရသေးပါ။ နောက်မှ ထပ်စမ်းပါ။</string>
+    <string name="od_invalid_response">အစီရင်ခံစာပုံစံ မမှန်ပါ။ ပြန်လည်စတင်ပါ။</string>
 </resources>

@@ -490,7 +490,7 @@ class WorkbenchViewModel @Inject constructor(
                     }
                     loadWarehouse(key, session)
                 }
-                "operations" -> if (!session.isOffline) loadOperations(key)
+                "operations" -> if (!session.isOffline) loadOperations(key, session)
             }
         }
     }
@@ -510,10 +510,10 @@ class WorkbenchViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadOperations(key: String) {
+    private suspend fun loadOperations(key: String, session: SessionState) {
         _operations.value = _operations.value.copy(loading = true)
         try {
-            val data = styleRepository.operations()
+            val data = styleRepository.operations(session)
             if (styleSessionKey == key) _operations.value = LoadState(data = data)
         } catch (error: CancellationException) {
             throw error
@@ -695,7 +695,9 @@ data class ReceivingDetailUiState(
     val submitting: Boolean = false,
     val syncing: Boolean = false,
     val knownJifengCodes: Set<String> = emptySet(),
-)
+) {
+    val busy get() = loading || submitting || syncing
+}
 
 @HiltViewModel
 class ReceivingDetailViewModel @Inject constructor(
@@ -705,11 +707,15 @@ class ReceivingDetailViewModel @Inject constructor(
     private val scannerManager: ScannerManager,
     private val scanFeedback: ReceivingScanFeedback,
 ) : ViewModel() {
+    val scannerState = scannerManager.scannerState
     val crossOrder = CrossOrderReceivingController(viewModelScope, crossOrderRepository, scanFeedback)
     private val _state = MutableStateFlow(ReceivingDetailUiState())
     val state = _state.asStateFlow()
 
+    fun clearError() = _state.update { it.copy(error = null) }
+
     fun load(id: Long) {
+        if (_state.value.busy) return
         crossOrder.load(id)
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
@@ -723,7 +729,8 @@ class ReceivingDetailViewModel @Inject constructor(
 
     fun scanAndReceive(id: Long, rawCode: String) {
         val normalized = rawCode.trim()
-        if (normalized.isBlank() || _state.value.submitting || crossOrder.isBlocking) return
+        val state = _state.value
+        if (normalized.isBlank() || state.busy || state.session?.id != id || state.session.status == "cancelled" || crossOrder.isBlocking) return
         if (_state.value.session?.isReceivingComplete() == true) {
             scanFeedback.failure()
             _state.update { it.copy(error = UiText.Resource(R.string.receiving_already_complete_scan_error)) }
@@ -797,17 +804,20 @@ class ReceivingDetailViewModel @Inject constructor(
     }
 
     fun voidScan(id: Long, item: ReceivingScanItem) {
+        val state = _state.value
+        if (state.busy || state.session?.id != id || item !in state.session.scanItems || crossOrder.isBlocking) return
+        _state.update { it.copy(submitting = true, error = null) }
         viewModelScope.launch {
             runCatching { receivingRepository.voidScan(id, item) }
                 .onSuccess {
-                    _state.update { state -> state.copy(session = state.session?.withoutPendingScan(item)) }
+                    _state.update { state -> state.copy(submitting = false, session = state.session?.withoutPendingScan(item)) }
                 }
-                .onFailure { error -> _state.update { it.copy(error = error.toUiText(R.string.cancel_scan_failed)) } }
+                .onFailure { error -> _state.update { it.copy(submitting = false, error = error.toUiText(R.string.cancel_scan_failed)) } }
         }
     }
 
     fun sync(id: Long) {
-        if (_state.value.syncing) return
+        if (_state.value.busy || crossOrder.isBlocking) return
         viewModelScope.launch {
             _state.update { it.copy(syncing = true, error = null) }
             runCatching { receivingRepository.sync(id) }

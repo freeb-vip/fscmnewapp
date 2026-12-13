@@ -66,4 +66,10 @@
     <string name="od_load_failed">อัปเดตไม่สำเร็จ เก็บผลเดิมไว้ถ้ามี ตรวจสอบเครือข่ายแล้วลองอีกครั้ง</string>
     <string name="od_reauthorize">รออนุญาตใหม่</string>
     <string name="od_revalidate">รอตรวจสอบใหม่</string>
+    <string name="od_average">ยอดเฉลี่ยต่อคำสั่งซื้อ</string>
+    <string name="od_first_leg">ค่าขนส่งต้นทาง</string>
+    <string name="od_waiting">รอซิงค์</string>
+    <string name="od_timeout">หมดเวลารอรายงาน ลองใหม่หรือเลือกช่วงวันที่สั้นลง</string>
+    <string name="od_service_error">บริการรายงานไม่พร้อม โปรดลองใหม่ภายหลัง</string>
+    <string name="od_invalid_response">รูปแบบข้อมูลรายงานไม่ถูกต้อง โปรดรีเฟรช</string>
 </resources>

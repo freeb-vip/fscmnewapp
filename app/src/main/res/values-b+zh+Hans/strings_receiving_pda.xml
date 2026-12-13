@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rcv_scan">扫箱唛收货</string>
+    <string name="rcv_find">搜索单号、柜号或仓库</string>
+    <string name="rcv_undo">撤销</string>
+    <string name="rcv_undo_check">撤销这箱的收货记录？\n%1$s</string>
+    <string name="rcv_done">已收齐，可返回列表</string>
+    <string name="rcv_sync_queued">已安排后台同步</string>
+    <string name="rcv_duplicate">此箱已收，请扫下一箱</string>
+    <string name="rcv_validation">已保存，待联网核验</string>
+    <string name="rcv_local">本机已收，待同步</string>
+    <string name="rcv_tab_done">已完成</string>
+</resources>

@@ -20,8 +20,8 @@ import android.app.DatePickerDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +36,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -52,9 +54,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -73,10 +75,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -86,11 +91,14 @@ import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDanger
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
-import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccess
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmStrokeSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.fscm.data.DailyDateMode
 import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailyCost
 import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailyDay
@@ -98,6 +106,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailyFilter
 import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailyShop
 import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailySummary
 import com.google.samples.apps.nowinandroid.fscm.data.SessionState
+import com.google.samples.apps.nowinandroid.fscm.data.canViewOperatingDaily
 import com.google.samples.apps.nowinandroid.fscm.data.operatingDailyScope
 import com.google.samples.apps.nowinandroid.fscm.data.operatingDailyToday
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
@@ -112,14 +121,16 @@ import java.time.format.DateTimeFormatter
 import com.google.samples.apps.nowinandroid.fscm.ui.ScanAwareBackHandler as BackHandler
 
 @Composable
-internal fun OperatingDailyScreen(session: SessionState, onBack: () -> Unit, viewModel: OperatingDailyViewModel = hiltViewModel()) {
+internal fun OperatingDailyScreen(session: SessionState, onBack: () -> Unit, startYesterday: Boolean = false, viewModel: OperatingDailyViewModel = hiltViewModel(key = "daily-$startYesterday")) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = operatingDailyScope(session)
-    val allowed = "mobile-app:profit" in session.permissions && "operating-profit-daily" in session.permissions
-    LaunchedEffect(lifecycle, scope, session.permissions) {
+    val allowed = session.canViewOperatingDaily()
+    LaunchedEffect(lifecycle, scope, allowed, startYesterday) {
+        var first = true
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.enter(session)
+            viewModel.enter(session, startYesterday = first && startYesterday)
+            first = false
             var date = operatingDailyToday()
             while (true) {
                 delay(60_000)
@@ -152,7 +163,7 @@ internal fun OperatingDailyContent(state: OperatingDailyUiState, viewModel: Oper
         containerColor = FscmPageTop,
         topBar = {
             TopAppBar(
-                title = { Text(shop?.name ?: stringResource(R.string.od_title), style = MaterialTheme.typography.titleLarge) },
+                title = { Text(shop?.displayName() ?: stringResource(R.string.od_title), style = MaterialTheme.typography.titleLarge, autoSize = TextAutoSize.StepBased(13.sp, 21.sp, 1.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = { if (shop != null) viewModel.closeShop() else onBack() }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.od_back))
@@ -175,68 +186,63 @@ internal fun OperatingDailyContent(state: OperatingDailyUiState, viewModel: Oper
         if (shop != null) {
             DailyShopDetail(state, viewModel, Modifier.padding(padding))
         } else {
-            PullToRefreshBox(isRefreshing = state.loading, onRefresh = onRetry, modifier = Modifier.padding(padding).fillMaxSize()) {
+            PullToRefreshBox(isRefreshing = state.loading && state.data != null, onRefresh = onRetry, modifier = Modifier.padding(padding).fillMaxSize()) {
                 LazyColumn(
                     state = mainScroll,
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize().testTag("daily_list"),
                 ) {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(dateModeLabel(state.filter.dateMode)), fontWeight = FontWeight.Bold)
-                            Text(state.range?.let { "${it.first} — ${it.second}" } ?: "—", color = FscmInkSoft)
-                            Text(
-                                (if (state.filter.allPlatforms) stringResource(R.string.od_all_platforms) else state.filter.platforms.sorted().joinToString(" / ") { it.uppercase() }) + " · " +
-                                    (if (state.filter.allShops) stringResource(R.string.od_all_shops) else stringResource(R.string.od_selected_shops, state.filter.visibleShops(state.directory).count { it.id in state.filter.shopIds })),
-                                color = FscmInkSoft,
-                            )
+                        DailyPeriod(state, onOpen = {
+                            viewModel.clearFilterError()
+                            filtersOpen = true
+                        }, onPeriod = { mode ->
+                            viewModel.apply(state.filter.copy(dateMode = mode)) {}
+                        })
+                    }
+                    state.error?.let { error ->
+                        item {
+                            DailyError(error, if (state.selectionInvalid || error == R.string.od_invalid_date || error == R.string.od_invalid_selection) null else onRetry)
+                            if (state.allowed && (state.selectionInvalid || error == R.string.od_invalid_date || error == R.string.od_invalid_selection || error == R.string.od_preferences_failed)) {
+                                OutlinedButton(onClick = viewModel::resetFilters, enabled = !state.saving, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.od_reset)) }
+                            }
                         }
                     }
-                    state.error?.let { error -> item { DailyError(error, if (state.selectionInvalid) null else onRetry) } }
                     if (state.loading && state.data == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     state.data?.let { data ->
-                        item { DailySummaryCards(data.summary) }
-                        item {
-                            Column {
-                                val partial = data.summary.days < data.summary.expectedDays || data.summary.orderDays < data.summary.expectedDays || data.summary.profitDays < data.summary.expectedDays
-                                val delayed = state.directory.filter { state.filter.includesPlatform(it.platform) && (state.filter.allShops || it.id in state.filter.shopIds) }
-                                    .any { it.status in listOf("同步失败", "等待重新授权", "等待重新校验") } ||
-                                    (state.range?.second == operatingDailyToday().minusDays(1).toString() && dailyTimeDelayed(data.summary.lastCheckedAt))
-                                Text(
-                                    stringResource(
-                                        if (data.total == 0) {
-                                            R.string.od_no_data
-                                        } else if (delayed) {
-                                            R.string.od_delayed
-                                        } else if (partial) {
-                                            R.string.od_partial
-                                        } else {
-                                            R.string.od_updated
-                                        },
-                                    ),
-                                    color = FscmInkSoft,
-                                )
-                                Text(stringResource(R.string.od_source_updated, dailyTime(data.summary.sourceUpdatedAt)), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+                        val summary = data.summary
+                        val delayed = state.directory.any { state.filter.includesPlatform(it.platform) && (state.filter.allShops || it.id in state.filter.shopIds) && it.status in listOf("同步失败", "等待重新授权", "等待重新校验") }
+                        if (data.total > 0 || summary.hasMetrics()) {
+                            item {
+                                DailySummaryCards(summary, delayed = delayed)
+                            }
+                        }
+                        if (data.total == 0 && !state.loading && state.error == null) {
+                            item {
+                                BusinessEmpty(stringResource(if (state.directory.isEmpty()) R.string.od_no_shops else R.string.od_no_data))
+                                OutlinedButton(onClick = { filtersOpen = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.od_filters)) }
                             }
                         }
                     }
-                    stickyHeader {
-                        Column(Modifier.fillMaxWidth().background(FscmPageTop)) {
-                            TabRow(selectedTabIndex = if (state.ranking) 1 else 0, containerColor = FscmSurfaceRaised) {
-                                Tab(selected = !state.ranking, onClick = { viewModel.selectTab(false) }, text = { Text(stringResource(R.string.od_overview)) })
-                                Tab(selected = state.ranking, onClick = { viewModel.selectTab(true) }, text = { Text(stringResource(R.string.od_ranking)) })
-                            }
-                            if (state.ranking) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("totalOrders" to R.string.od_rank_orders, "saleAmount" to R.string.od_rank_sales, "profit" to R.string.od_rank_profit).forEach { (metric, label) ->
-                                        FilterChip(selected = state.rankMetric == metric, onClick = { viewModel.selectMetric(metric) }, label = { Text(stringResource(label)) })
+                    if (state.data != null && state.data.total > 0) {
+                        stickyHeader {
+                            Column(Modifier.fillMaxWidth().background(FscmPageTop)) {
+                                PrimaryTabRow(selectedTabIndex = if (state.ranking) 1 else 0, containerColor = FscmSurfaceRaised) {
+                                    Tab(selected = !state.ranking, onClick = { viewModel.selectTab(false) }, text = { Text(stringResource(R.string.od_overview)) })
+                                    Tab(selected = state.ranking, onClick = { viewModel.selectTab(true) }, text = { Text(stringResource(R.string.od_ranking)) })
+                                }
+                                if (state.ranking) {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("totalOrders" to R.string.od_rank_orders, "saleAmount" to R.string.od_rank_sales, "profit" to R.string.od_rank_profit).forEach { (metric, label) ->
+                                            FilterChip(selected = state.rankMetric == metric, onClick = { viewModel.selectMetric(metric) }, label = { Text(stringResource(label)) })
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    state.data?.let { data ->
+                    state.data?.takeIf { it.total > 0 }?.let { data ->
                         item { Text(stringResource(R.string.od_shop_count, data.total), color = FscmInkSoft) }
                         itemsIndexed(data.items, key = { _, item -> item.id }) { index, item ->
                             if (state.ranking) {
@@ -245,11 +251,11 @@ internal fun OperatingDailyContent(state: OperatingDailyUiState, viewModel: Oper
                                 DailyShopCard(item) { viewModel.openShop(item) }
                             }
                         }
-                        if (data.items.isEmpty() && !state.loading) item { Text(stringResource(R.string.od_no_data)) }
+                        if (data.items.isEmpty() && !state.loading && state.error == null) item { Text(stringResource(R.string.od_no_data)) }
                         item {
                             if (state.pageError) {
                                 DailyError(R.string.od_load_failed, viewModel::loadMore)
-                            } else if (data.items.size < data.total) {
+                            } else if (data.items.size < data.total && state.error == null) {
                                 LaunchedEffect(data.items.size) { viewModel.loadMore() }
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                             } else if (data.items.isNotEmpty()) {
@@ -266,29 +272,103 @@ internal fun OperatingDailyContent(state: OperatingDailyUiState, viewModel: Oper
     }
 }
 
+private fun OperatingDailySummary.hasMetrics() =
+    totalOrders != null || profit != null || saleAmount != null || profitMargin != null
+
+private fun Pair<String, String>.periodText() = if (first == second) first else "$first — $second"
+
 @Composable
-private fun DailySummaryCards(summary: OperatingDailySummary) {
-    DailyMetrics(summary.totalOrders, summary.saleAmount, summary.profit, summary.profitMargin, cards = true)
-    Text(stringResource(R.string.od_average_currency, dailyMoney(summary.averageOrderValue)), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+private fun DailyPeriod(state: OperatingDailyUiState, onOpen: () -> Unit, onPeriod: (DailyDateMode) -> Unit) {
+    val filter = state.filter
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = state.allowed, onClick = onOpen).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(state.range?.periodText() ?: stringResource(dateModeLabel(filter.dateMode)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+                val platform = if (filter.allPlatforms) stringResource(R.string.od_all_platforms) else filter.platforms.sorted().joinToString(" / ") { it.uppercase() }
+                val shops = if (filter.allShops) stringResource(R.string.od_all_shops) else stringResource(R.string.od_selected_shops, filter.visibleShops(state.directory).count { it.id in filter.shopIds })
+                Text("$platform · $shops", style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = FscmBrandDeep)
+        }
+        if (state.initialized && state.allowed) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val presets = listOf(DailyDateMode.Yesterday, DailyDateMode.Last3, DailyDateMode.Last7, DailyDateMode.Last30)
+                presets.forEach { mode ->
+                    FilterChip(selected = filter.dateMode == mode, onClick = { if (filter.dateMode != mode) onPeriod(mode) }, enabled = !state.saving && !state.selectionInvalid, label = { Text(stringResource(dateModeLabel(mode))) })
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun DailyMetrics(orders: Long?, sales: String?, profit: String?, margin: String?, cards: Boolean = false) {
-    val metrics = listOf(
-        Triple(R.string.od_orders, dailyCount(orders), FscmInkStrong),
-        Triple(R.string.od_sales, dailyMoney(sales), FscmBrandDeep),
-        Triple(R.string.od_profit, dailyMoney(profit), dailyProfitColor(profit)),
-        Triple(R.string.od_margin, dailyPercent(margin), dailyProfitColor(margin)),
+private fun DailySummaryCards(summary: OperatingDailySummary, delayed: Boolean = false, detail: Boolean = false) {
+    val coverage = if (detail) summary.reportDays else summary.days
+    val partial = summary.expectedDays > 0 && (coverage < summary.expectedDays || summary.orderDays < summary.expectedDays || summary.profitDays < summary.expectedDays)
+    val status = when {
+        delayed -> R.string.od_delayed
+        !summary.hasMetrics() -> R.string.od_waiting
+        partial -> R.string.od_partial
+        else -> R.string.od_updated
+    }
+    FscmCard(Modifier.fillMaxWidth(), padding = 14, spacing = 8) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.od_profit), Modifier.weight(1f), color = FscmInkStrong, fontWeight = FontWeight.Bold)
+            StatusChip(stringResource(status), if (status == R.string.od_updated) FscmSuccessInk else FscmWarningInk)
+        }
+        Text(
+            dailyMoney(summary.profit),
+            color = if ((summary.profit?.toBigDecimalOrNull()?.signum() ?: 0) < 0) FscmDangerInk else FscmBrandDeep,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.headlineMedium,
+            autoSize = TextAutoSize.StepBased(16.sp, 28.sp, 1.sp),
+            maxLines = 2,
+        )
+        HorizontalDivider(color = FscmStrokeSoft)
+        DailyMetricGrid(
+            listOf(
+                Triple(R.string.od_sales, dailyMoney(summary.saleAmount), FscmInkStrong),
+                Triple(R.string.od_orders, dailyCount(summary.totalOrders), FscmInkStrong),
+                Triple(R.string.od_margin, dailyPercent(summary.profitMargin), dailyProfitColor(summary.profitMargin)),
+                Triple(R.string.od_average, dailyMoney(summary.averageOrderValue), FscmInkStrong),
+            ),
+        )
+        if (detail || partial) {
+            Text(stringResource(R.string.od_coverage, coverage, summary.expectedDays, summary.orderDays, summary.profitDays), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+        }
+        if (summary.sourceUpdatedAt != null) Text(stringResource(R.string.od_source_updated, dailyTime(summary.sourceUpdatedAt)), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+    }
+}
+
+@Composable
+internal fun DailyMetrics(orders: Long?, sales: String?, profit: String?, margin: String?) {
+    DailyMetricGrid(
+        listOf(
+            Triple(R.string.od_profit, dailyMoney(profit), dailyProfitColor(profit)),
+            Triple(R.string.od_margin, dailyPercent(margin), dailyProfitColor(margin)),
+            Triple(R.string.od_sales, dailyMoney(sales), FscmBrandDeep),
+            Triple(R.string.od_orders, dailyCount(orders), FscmInkStrong),
+        ),
     )
-    val columns = if (LocalConfiguration.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp < 340) 1 else 2
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        metrics.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+}
+
+@Composable
+private fun DailyMetricGrid(metrics: List<Triple<Int, String, Color>>) {
+    val single = LocalDensity.current.fontScale >= 1.3f || metrics.any { it.second.length > 14 }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        metrics.chunked(if (single) 1 else 2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { (label, value, color) ->
-                    if (cards) {
-                        FscmCard(Modifier.weight(1f), padding = 12) { DailyMetric(label, value, color) }
-                    } else {
-                        Column(Modifier.weight(1f)) { DailyMetric(label, value, color) }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = color,
+                            autoSize = TextAutoSize.StepBased(13.sp, 17.sp, 1.sp),
+                            maxLines = 2,
+                        )
                     }
                 }
             }
@@ -297,25 +377,22 @@ private fun DailyMetrics(orders: Long?, sales: String?, profit: String?, margin:
 }
 
 @Composable
-private fun DailyMetric(label: Int, value: String, color: Color) {
-    Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
-    Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
-}
-
-@Composable
 private fun DailyShopCard(shop: OperatingDailyShop, onOpen: () -> Unit) {
-    FscmCard(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    FscmCard(Modifier.fillMaxWidth(), padding = 14, spacing = 10, onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(shop.name, fontWeight = FontWeight.Bold)
-                Text("${shop.platform.uppercase()} · ${shop.site}", style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
+                Text(shop.displayName(), fontWeight = FontWeight.Bold, color = FscmBrandDeep)
+                Text(shop.channel(), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.od_details), tint = FscmBrandMain)
         }
-        if (shop.status != "已更新") Text(stringResource(dailyStatusLabel(shop.status)), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
-        Box(Modifier.padding(top = 12.dp)) { DailyMetrics(shop.totalOrders, shop.saleAmount, shop.profit, shop.profitMargin) }
+        if (shop.status !in listOf("已更新", "已入库", "")) Text(stringResource(dailyStatusLabel(shop.status)), style = MaterialTheme.typography.bodySmall, color = FscmWarningInk)
+        DailyMetrics(shop.totalOrders, shop.saleAmount, shop.profit, shop.profitMargin)
     }
 }
+
+private fun OperatingDailyShop.displayName() = name.ifBlank { platformShopId.ifBlank { "#$id" } }
+private fun OperatingDailyShop.channel() = listOf(platform.uppercase(), site).filter(String::isNotBlank).joinToString(" · ")
 
 @Composable
 private fun DailyRankRow(shop: OperatingDailyShop, metric: String, rank: Int, onOpen: () -> Unit) {
@@ -326,14 +403,14 @@ private fun DailyRankRow(shop: OperatingDailyShop, metric: String, rank: Int, on
     } else {
         dailyMoney(shop.metric(metric))
     }
-    val stacked = LocalConfiguration.current.fontScale > 1.3f || value.length > 16
+    val stacked = LocalDensity.current.fontScale >= 1.25f || value.length > 14 || LocalConfiguration.current.screenWidthDp < 340
     FscmCard(Modifier.fillMaxWidth().clickable(onClick = onOpen), padding = 12) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (shop.metric(metric) == null) "—" else rank.toString(), color = if (rank <= 3) FscmBrandMain else FscmInkSoft, fontWeight = FontWeight.Bold)
+            StatusChip(if (shop.metric(metric) == null) "—" else rank.toString(), if (rank <= 3 && shop.metric(metric) != null) FscmBrandDeep else FscmInkSoft)
             Column(Modifier.weight(1f)) {
-                Text(shop.name, fontWeight = FontWeight.Bold)
-                Text("${shop.platform.uppercase()} · ${shop.site}", color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
-                if (shop.status != "已更新") Text(stringResource(dailyStatusLabel(shop.status)), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+                Text(shop.displayName(), fontWeight = FontWeight.Bold)
+                Text(shop.channel(), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+                if (shop.status !in listOf("已更新", "已入库", "")) Text(stringResource(dailyStatusLabel(shop.status)), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                 if (stacked) {
                     Text(
                         value,
@@ -414,10 +491,10 @@ private fun DailyFilterSheet(state: OperatingDailyUiState, onDismiss: () -> Unit
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = draft.allPlatforms, onClick = { edit(draft.copy(allPlatforms = !draft.allPlatforms, platforms = emptySet())) }, label = { Text(stringResource(R.string.od_all_platforms)) })
                         platforms.forEach { platform ->
-                            FilterChip(selected = draft.includesPlatform(platform), onClick = {
-                                val selected = if (draft.allPlatforms) platforms.toSet() else draft.platforms
+                            FilterChip(selected = !draft.allPlatforms && draft.includesPlatform(platform), onClick = {
+                                val selected = if (draft.allPlatforms) emptySet() else draft.platforms
                                 val next = if (platform in selected) selected - platform else selected + platform
-                                edit(draft.copy(allPlatforms = next == platforms.toSet(), platforms = next))
+                                edit(draft.copy(allPlatforms = false, platforms = next))
                             }, label = { Text(platform.uppercase()) })
                         }
                     }
@@ -428,10 +505,10 @@ private fun DailyFilterSheet(state: OperatingDailyUiState, onDismiss: () -> Unit
                     DailyCheckRow(stringResource(R.string.od_select_all_shops, shops.size), draft.allShops) { edit(draft.copy(allShops = !draft.allShops, shopIds = emptySet())) }
                 }
                 items(shops.filter { search.isBlank() || "${it.name} ${it.id} ${it.platformShopId} ${it.sourceShopId}".contains(search, ignoreCase = true) }, key = { it.id }) { shop ->
-                    DailyCheckRow("${shop.name}\n${shop.platform.uppercase()} · ${shop.site}", draft.allShops || shop.id in draft.shopIds) {
-                        val selected = if (draft.allShops) shops.map { it.id }.toSet() else draft.shopIds
+                    DailyCheckRow("${shop.name}\n${shop.platform.uppercase()} · ${shop.site}", !draft.allShops && shop.id in draft.shopIds) {
+                        val selected = if (draft.allShops) emptySet() else draft.shopIds
                         val next = if (shop.id in selected) selected - shop.id else selected + shop.id
-                        edit(draft.copy(allShops = next == shops.map { it.id }.toSet(), shopIds = next))
+                        edit(draft.copy(allShops = false, shopIds = next))
                     }
                 }
                 if (shops.isEmpty()) item { Text(stringResource(R.string.od_no_shops)) }
@@ -439,8 +516,8 @@ private fun DailyFilterSheet(state: OperatingDailyUiState, onDismiss: () -> Unit
             state.filterError?.let { Text(stringResource(it), color = FscmDanger) }
             Text(stringResource(R.string.od_saved_locally), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft, modifier = Modifier.padding(vertical = 8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-                OutlinedButton(onClick = { edit(OperatingDailyFilter()) }, enabled = !state.saving, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.od_reset)) }
-                Button(onClick = { onApply(draft) }, enabled = !state.saving && draft.range() != null && draft.selectionValid(state.directory), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.od_apply)) }
+                OutlinedButton(onClick = { edit(OperatingDailyFilter()) }, enabled = !state.saving, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.od_reset)) }
+                Button(onClick = { onApply(draft) }, enabled = !state.saving && draft.range() != null && draft.selectionValid(state.directory), modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.od_apply)) }
             }
         }
     }
@@ -459,19 +536,22 @@ private fun DailyShopDetail(state: OperatingDailyUiState, viewModel: OperatingDa
     val shop = state.selectedShop ?: return
     val scroll = rememberLazyListState()
     PullToRefreshBox(isRefreshing = state.detailLoading, onRefresh = { viewModel.loadDetail() }, modifier = modifier.fillMaxSize()) {
-        LazyColumn(state = scroll, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = scroll, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
             item {
-                Text("${shop.platform.uppercase()} · ${shop.site}", color = FscmInkSoft)
-                Text(state.range?.let { "${it.first} — ${it.second}" } ?: "—", color = FscmInkSoft)
+                Text(shop.channel(), color = FscmInkSoft)
+                Text(state.range?.periodText() ?: "—", fontWeight = FontWeight.Bold, color = FscmInkStrong)
             }
             state.detailError?.let { error -> item { DailyError(error) { viewModel.loadDetail() } } }
             state.detail?.let { detail ->
-                item { DailySummaryCards(detail.summary) }
-                item { Text(stringResource(R.string.od_coverage, detail.summary.reportDays, detail.summary.expectedDays, detail.summary.orderDays, detail.summary.profitDays), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall) }
+                if (detail.items.isEmpty() && !detail.summary.hasMetrics()) {
+                    item { BusinessEmpty(stringResource(R.string.od_no_data)) }
+                    return@let
+                }
+                item { DailySummaryCards(detail.summary, detail = true) }
                 item {
                     FscmCard(Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.od_costs), fontWeight = FontWeight.Bold)
-                        DailyCosts(detail.summary.productCost, detail.summary.adSpend, detail.summary.packingCost, detail.summary.platformCommission)
+                        DailyCosts(detail.summary.productCost, detail.summary.adSpend, detail.summary.packingCost, detail.summary.platformCommission, detail.summary.firstLegCost)
                         Text(stringResource(R.string.od_cost_basis), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -504,15 +584,15 @@ private fun DailyDayCard(day: OperatingDailyDay) {
         if (expanded) {
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
             Text(stringResource(R.string.od_average_currency, dailyMoney(day.averageOrderValue)))
-            DailyCosts(day.productCost, day.adSpend, day.packingCost, day.platformCommission)
+            DailyCosts(day.productCost, day.adSpend, day.packingCost, day.platformCommission, day.firstLegCost)
         }
     }
 }
 
 @Composable
-private fun DailyCosts(product: OperatingDailyCost, ads: OperatingDailyCost, packing: OperatingDailyCost, commission: OperatingDailyCost) {
-    listOf(R.string.od_product_cost to product, R.string.od_ads to ads, R.string.od_packing to packing, R.string.od_commission to commission).forEach { (label, cost) ->
-        Column(Modifier.padding(vertical = 6.dp)) {
+private fun DailyCosts(product: OperatingDailyCost, ads: OperatingDailyCost, packing: OperatingDailyCost, commission: OperatingDailyCost, firstLeg: OperatingDailyCost) {
+    listOf(R.string.od_product_cost to product, R.string.od_ads to ads, R.string.od_packing to packing, R.string.od_commission to commission, R.string.od_first_leg to firstLeg).forEach { (label, cost) ->
+        FlowRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(label), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
             Text("${dailyMoney(cost.amount)} / ${dailyPercent(cost.ratio)}", fontWeight = FontWeight.Medium)
         }
@@ -522,7 +602,7 @@ private fun DailyCosts(product: OperatingDailyCost, ads: OperatingDailyCost, pac
 @Composable
 private fun DailyError(resource: Int, onRetry: (() -> Unit)? = null) {
     FscmCard(Modifier.fillMaxWidth()) {
-        Text(stringResource(resource), color = FscmDanger)
+        Text(stringResource(resource), color = FscmDangerInk)
         if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.od_retry)) }
     }
 }
@@ -538,14 +618,14 @@ internal fun dailyMoney(value: String?): String = value?.toBigDecimalOrNull()?.l
 internal fun dailyPercent(value: String?): String = value?.toBigDecimalOrNull()?.multiply(100.toBigDecimal())?.setScale(2, RoundingMode.HALF_UP)?.toPlainString()?.plus("%") ?: "—"
 private fun dailyCount(value: Long?): String = value?.let { NumberFormat.getIntegerInstance().format(it) } ?: "—"
 private fun dailyProfitColor(value: String?): Color = when (value?.toBigDecimalOrNull()?.signum()) {
-    1 -> FscmSuccess
-    -1 -> FscmDanger
+    1 -> FscmSuccessInk
+    -1 -> FscmDangerInk
     else -> FscmInkStrong
 }
 private fun dailyTime(value: String?): String = runCatching { DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai")).format(Instant.parse(value)) }.getOrDefault("—")
-private fun dailyTimeDelayed(value: String?): Boolean = runCatching { Instant.now().epochSecond - Instant.parse(value).epochSecond > 600 }.getOrDefault(true)
 private fun dailyStatusLabel(status: String): Int = when (status) {
-    "已更新" -> R.string.od_updated
+    "已更新", "已入库" -> R.string.od_updated
+    "待同步", "同步中" -> R.string.od_waiting
     "同步失败" -> R.string.od_delayed
     "等待重新授权" -> R.string.od_reauthorize
     "等待重新校验" -> R.string.od_revalidate

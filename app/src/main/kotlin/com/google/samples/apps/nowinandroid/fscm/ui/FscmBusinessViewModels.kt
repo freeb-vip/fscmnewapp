@@ -51,16 +51,14 @@ import com.google.samples.apps.nowinandroid.fscm.data.allowedSupplierOrderStatus
 import com.google.samples.apps.nowinandroid.fscm.data.validateApprovalInput
 import com.google.samples.apps.nowinandroid.fscm.device.ReceivingScanFeedback
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerManager
-import com.google.samples.apps.nowinandroid.fscm.device.ScannerRuntimeState
 import com.google.samples.apps.nowinandroid.fscm.device.isSuccessfulScanResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -100,7 +98,7 @@ data class CentralReceivingUiState(
     val receipts: List<CentralReceipt> = emptyList(),
     val statistics: CentralReceiptStatistics = CentralReceiptStatistics(),
     val recentScans: List<CentralReceiptScanResult> = emptyList(),
-    val lastScannedCode: String = "",
+    val lastScan: CentralReceiptScanResult? = null,
     val snapshotAt: Long = 0,
     val pendingSyncCount: Int = 0,
     val problemCount: Int = 0,
@@ -123,11 +121,8 @@ class CentralReceivingViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(CentralReceivingUiState())
     val state = _state.asStateFlow()
-    val scannerState: StateFlow<ScannerRuntimeState> = scannerManager.scannerState.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = scannerManager.scannerState.value,
-    )
+    private var refresh: Job? = null
+    val scannerState = scannerManager.scannerState
 
     init {
         viewModelScope.launch {
@@ -135,60 +130,52 @@ class CentralReceivingViewModel @Inject constructor(
         }
     }
 
-    fun load(requestRemoteSync: Boolean = true) = viewModelScope.launch {
-        if (requestRemoteSync) repository.requestSync()
-        val filter = _state.value.filter
-        _state.update { it.copy(loading = true, error = null) }
-        runCatching {
-            CentralReceivingLoadResult(
-                receipts = repository.receipts(filter),
-                statistics = repository.statistics(),
-                scans = repository.pendingScans(),
-                sync = repository.syncSummary(),
-            )
-        }
-            .onSuccess { result ->
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        receipts = result.receipts,
-                        statistics = result.statistics,
-                        recentScans = result.scans,
-                        snapshotAt = result.sync.snapshotAt,
-                        pendingSyncCount = result.sync.pendingCount,
-                        problemCount = result.sync.problemCount,
-                    )
-                }
+    fun load(requestRemoteSync: Boolean = true) {
+        refresh?.cancel()
+        refresh = viewModelScope.launch {
+            if (requestRemoteSync) repository.requestSync()
+            val filter = _state.value.filter
+            _state.update { it.copy(loading = true, error = if (requestRemoteSync) null else it.error) }
+            runCatching {
+                CentralReceivingLoadResult(
+                    receipts = repository.receipts(filter),
+                    statistics = repository.statistics(),
+                    scans = repository.pendingScans(),
+                    sync = repository.syncSummary(),
+                )
             }
-            .onFailure { error -> _state.update { it.copy(loading = false, error = error.businessMessage(R.string.business_central_load_failed)) } }
+                .onSuccess { result ->
+                    if (!isActive) return@launch
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            receipts = result.receipts,
+                            statistics = result.statistics,
+                            recentScans = result.scans,
+                            snapshotAt = result.sync.snapshotAt,
+                            pendingSyncCount = result.sync.pendingCount,
+                            problemCount = result.sync.problemCount,
+                        )
+                    }
+                }
+                .onFailure { error -> if (isActive) _state.update { it.copy(loading = false, error = error.businessMessage(R.string.business_central_load_failed)) } }
+        }
     }
 
     fun setFilter(filter: BusinessFilter) {
         _state.update { it.copy(filter = filter) }
-        load()
+        load(requestRemoteSync = false)
     }
 
     fun preview(rawCode: String) {
-        if (rawCode.isBlank()) return
+        if (rawCode.isBlank() || _state.value.submitting) return
+        _state.update { it.copy(submitting = true, error = null, message = null, lastScan = null) }
         viewModelScope.launch {
-            _state.update { it.copy(submitting = true, error = null, message = null, lastScannedCode = rawCode.trim()) }
             runCatching { repository.scan(null, rawCode.trim()) }
                 .onSuccess { result ->
                     val successful = result.isSuccessfulScanResult()
                     if (successful) scanFeedback.success() else scanFeedback.failure()
-                    _state.update {
-                        it.copy(
-                            submitting = false,
-                            recentScans = (listOf(result) + it.recentScans).take(30),
-                            error = if (successful) {
-                                null
-                            } else {
-                                result.message.takeIf(String::isNotBlank)?.let(UiText::Dynamic)
-                                    ?: UiText.Resource(R.string.business_unrecognized_box_label)
-                            },
-                            message = if (successful) UiText.Dynamic(result.message) else null,
-                        )
-                    }
+                    _state.update { it.copy(submitting = false, lastScan = result) }
                     load(requestRemoteSync = false)
                 }
                 .onFailure { error ->
@@ -200,16 +187,21 @@ class CentralReceivingViewModel @Inject constructor(
 
     fun sync() {
         repository.requestSync()
-        _state.update { it.copy(message = UiText.Dynamic("已安排后台同步")) }
+        _state.update { it.copy(message = UiText.Resource(R.string.rcv_sync_queued)) }
     }
 
-    fun consumeNotice() = _state.update { it.copy(error = null, message = null) }
+    fun consumeNotice() = _state.update { it.copy(error = null, message = null, lastScan = null) }
     fun retryPending(id: Long) = updatePending(id, retry = true)
     fun cancelPending(id: Long) = updatePending(id, retry = false)
-    private fun updatePending(id: Long, retry: Boolean) = viewModelScope.launch {
-        runCatching { if (retry) repository.retryPending(id) else repository.cancelPending(id) }
-            .onSuccess { load() }
-            .onFailure { error -> _state.update { it.copy(error = error.businessMessage(R.string.submit_failed)) } }
+    private fun updatePending(id: Long, retry: Boolean) {
+        if (_state.value.submitting) return
+        _state.update { it.copy(submitting = true, error = null, message = null, lastScan = null) }
+        viewModelScope.launch {
+            runCatching { if (retry) repository.retryPending(id) else repository.cancelPending(id) }
+                .onSuccess { load() }
+                .onFailure { error -> _state.update { it.copy(error = error.businessMessage(R.string.submit_failed)) } }
+            _state.update { it.copy(submitting = false) }
+        }
     }
     fun registerScanner(owner: LifecycleOwner, onScan: (String) -> Unit) {
         scannerManager.pushOnScanListener(onScan)
@@ -224,7 +216,7 @@ data class CentralReceiptDetailUiState(
     val receipt: CentralReceipt? = null,
     val statistics: CentralReceiptStatistics = CentralReceiptStatistics(),
     val boxLabels: List<CentralReceiptBoxLabel> = emptyList(),
-    val lastScannedCode: String = "",
+    val lastScan: CentralReceiptScanResult? = null,
     val recentScans: List<CentralReceiptScanResult> = emptyList(),
     val error: UiText? = null,
     val message: UiText? = null,
@@ -245,6 +237,8 @@ class CentralReceiptDetailViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(CentralReceiptDetailUiState())
     val state = _state.asStateFlow()
+    private var refresh: Job? = null
+    val scannerState = scannerManager.scannerState
 
     init {
         viewModelScope.launch {
@@ -254,52 +248,44 @@ class CentralReceiptDetailViewModel @Inject constructor(
         }
     }
 
-    fun load(id: Long, requestRemoteSync: Boolean = true) = viewModelScope.launch {
-        if (requestRemoteSync) repository.requestSync()
-        _state.update { it.copy(loading = true, error = null) }
-        runCatching {
-            CentralReceiptDetailLoadResult(
-                receipt = repository.receipt(id),
-                statistics = repository.statistics(id),
-                labels = repository.boxLabels(id),
-                scans = repository.pendingScans().filter { it.centralReceiptId == id },
-            )
-        }
-            .onSuccess { result ->
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        receipt = result.receipt,
-                        statistics = result.statistics,
-                        boxLabels = result.labels,
-                        recentScans = result.scans,
-                    )
-                }
+    fun load(id: Long, requestRemoteSync: Boolean = true) {
+        refresh?.cancel()
+        refresh = viewModelScope.launch {
+            if (requestRemoteSync) repository.requestSync()
+            _state.update { it.copy(loading = true, error = if (requestRemoteSync) null else it.error) }
+            runCatching {
+                CentralReceiptDetailLoadResult(
+                    receipt = repository.receipt(id),
+                    statistics = repository.statistics(id),
+                    labels = repository.boxLabels(id),
+                    scans = repository.pendingScans().filter { it.centralReceiptId == id },
+                )
             }
-            .onFailure { error -> _state.update { it.copy(loading = false, error = error.businessMessage(R.string.business_central_detail_load_failed)) } }
+                .onSuccess { result ->
+                    if (!isActive) return@launch
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            receipt = result.receipt,
+                            statistics = result.statistics,
+                            boxLabels = result.labels,
+                            recentScans = result.scans,
+                        )
+                    }
+                }
+                .onFailure { error -> if (isActive) _state.update { it.copy(loading = false, error = error.businessMessage(R.string.business_central_detail_load_failed)) } }
+        }
     }
 
     fun preview(id: Long, rawCode: String) {
-        if (rawCode.isBlank()) return
+        if (rawCode.isBlank() || _state.value.submitting) return
+        _state.update { it.copy(submitting = true, error = null, message = null, lastScan = null) }
         viewModelScope.launch {
-            _state.update { it.copy(submitting = true, error = null, lastScannedCode = rawCode.trim()) }
             runCatching { repository.scan(id, rawCode.trim()) }
                 .onSuccess { result ->
                     val successful = result.isSuccessfulScanResult()
                     if (successful) scanFeedback.success() else scanFeedback.failure()
-                    _state.update {
-                        it.copy(
-                            submitting = false,
-                            recentScans = (listOf(result) + it.recentScans).take(12),
-                            error = if (successful) {
-                                null
-                            } else {
-                                result.message.takeIf(String::isNotBlank)?.let(UiText::Dynamic)
-                                    ?: UiText.Resource(R.string.business_unrecognized_box_label)
-                            },
-                            message = if (successful) UiText.Dynamic(result.message) else null,
-                        )
-                    }
+                    _state.update { it.copy(submitting = false, lastScan = result) }
                     load(id, requestRemoteSync = false)
                 }
                 .onFailure { error ->
@@ -309,7 +295,7 @@ class CentralReceiptDetailViewModel @Inject constructor(
         }
     }
 
-    fun consumeNotice() = _state.update { it.copy(error = null, message = null) }
+    fun consumeNotice() = _state.update { it.copy(error = null, message = null, lastScan = null) }
     fun registerScanner(owner: LifecycleOwner, onScan: (String) -> Unit) {
         scannerManager.pushOnScanListener(onScan)
         scannerManager.register(owner)

@@ -66,4 +66,10 @@
     <string name="od_load_failed">Update failed. Previous results, if any, are retained. Check your connection and retry.</string>
     <string name="od_reauthorize">Authorization required</string>
     <string name="od_revalidate">Validation pending</string>
+    <string name="od_average">Avg. order value</string>
+    <string name="od_first_leg">First-leg freight</string>
+    <string name="od_waiting">Awaiting sync</string>
+    <string name="od_timeout">Request timed out. Retry or select a shorter date range.</string>
+    <string name="od_service_error">Report service unavailable. Try again later.</string>
+    <string name="od_invalid_response">Invalid report data. Refresh to try again.</string>
 </resources>

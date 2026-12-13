@@ -1,0 +1,104 @@
+{
+  "msg": "ok",
+  "code": 0,
+  "data": {
+    "items": [
+      {
+        "id": 7,
+        "days": 1,
+        "name": "Shop A",
+        "site": "TH",
+        "alias": "",
+        "profit": "-1.20",
+        "reason": "",
+        "status": "已入库",
+        "adSpend": {
+          "days": 0,
+          "ratio": null,
+          "sales": null,
+          "amount": null
+        },
+        "enabled": true,
+        "platform": "shopee",
+        "orderDays": 1,
+        "ratioDays": 1,
+        "updatedAt": "2026-10-09T00:00:00+00:00",
+        "profitDays": 1,
+        "saleAmount": "109.90",
+        "averageDays": 0,
+        "nextRetryAt": null,
+        "packingCost": {
+          "days": 0,
+          "ratio": null,
+          "sales": null,
+          "amount": null
+        },
+        "productCost": {
+          "days": 0,
+          "ratio": null,
+          "sales": null,
+          "amount": null
+        },
+        "settledDays": 0,
+        "totalOrders": 0,
+        "firstLegCost": {
+          "days": 0,
+          "ratio": null,
+          "sales": null,
+          "amount": null
+        },
+        "missingDates": 0,
+        "profitMargin": "-0.01092",
+        "lastCheckedAt": "2026-10-09T00:00:00+00:00",
+        "platformShopId": "7001",
+        "salesUpdatedAt": null,
+        "sourceShopName": "Shop A",
+        "ordersUpdatedAt": null,
+        "profitUpdatedAt": null,
+        "sourceUpdatedAt": "2026-10-09T00:00:00+00:00",
+        "averageOrderValue": null,
+        "platformCommission": {
+          "days": 0,
+          "ratio": null,
+          "sales": null,
+          "amount": null
+        }
+      }
+    ],
+    "shops": [
+      {
+        "id": 7,
+        "name": "Shop A",
+        "site": "TH",
+        "status": "已入库",
+        "enabled": true,
+        "platform": "shopee",
+        "sourceShopId": "TH-7",
+        "platformShopId": "7001"
+      }
+    ],
+    "total": 1,
+    "summary": {
+      "days": 1,
+      "profit": "-1.20",
+      "orderDays": 1,
+      "ratioDays": 1,
+      "updatedAt": "2026-10-09T00:00:00+00:00",
+      "profitDays": 1,
+      "saleAmount": "109.90",
+      "averageDays": 0,
+      "nextRetryAt": null,
+      "totalOrders": 0,
+      "expectedDays": 1,
+      "missingDates": 0,
+      "profitMargin": "-0.01091901728844404004",
+      "lastCheckedAt": "2026-10-09T00:00:00+00:00",
+      "salesUpdatedAt": null,
+      "ordersUpdatedAt": null,
+      "profitUpdatedAt": null,
+      "sourceUpdatedAt": "2026-10-09T00:00:00+00:00",
+      "averageOrderValue": null
+    },
+    "currentRevision": "r1"
+  }
+}

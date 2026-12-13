@@ -28,6 +28,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailyShop
 import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailySource
 import com.google.samples.apps.nowinandroid.fscm.data.SessionExpiredException
 import com.google.samples.apps.nowinandroid.fscm.data.SessionState
+import com.google.samples.apps.nowinandroid.fscm.data.canViewOperatingDaily
 import com.google.samples.apps.nowinandroid.fscm.data.operatingDailyScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -79,10 +80,10 @@ class OperatingDailyViewModel @Inject constructor(
     private var generation = 0
     private var detailGeneration = 0
 
-    fun enter(session: SessionState) {
+    fun enter(session: SessionState, startYesterday: Boolean = false) {
         val scope = operatingDailyScope(session)
-        val allowed = "mobile-app:profit" in session.permissions && "operating-profit-daily" in session.permissions
-        if (scope != state.value.scope || allowed != state.value.allowed) {
+        val allowed = session.canViewOperatingDaily()
+        if (startYesterday || scope != state.value.scope || allowed != state.value.allowed) {
             generation++
             detailGeneration++
             request?.cancel()
@@ -102,7 +103,7 @@ class OperatingDailyViewModel @Inject constructor(
         preferenceRequest?.cancel()
         preferenceRequest = viewModelScope.launch {
             try {
-                val saved = preferences.read(scope)
+                val saved = if (startYesterday) OperatingDailyFilter() else preferences.read(scope)
                 if (scope != state.value.scope) return@launch
                 mutableState.update { it.copy(filter = saved, initialized = true) }
                 refresh()
@@ -112,6 +113,10 @@ class OperatingDailyViewModel @Inject constructor(
                 if (scope == state.value.scope) mutableState.update { it.copy(error = R.string.od_preferences_failed) }
             }
         }
+    }
+
+    fun resetFilters() {
+        apply(OperatingDailyFilter()) {}
     }
 
     fun apply(filter: OperatingDailyFilter, onApplied: () -> Unit) {
@@ -125,12 +130,13 @@ class OperatingDailyViewModel @Inject constructor(
             mutableState.update { it.copy(filterError = error) }
             return
         }
-        if (current.saving) return
+        if (!current.allowed || current.saving) return
+        preferenceRequest?.cancel()
         preferenceRequest = viewModelScope.launch {
             mutableState.update { it.copy(saving = true, filterError = null) }
             try {
                 preferences.save(current.scope, filter)
-                if (state.value.scope != current.scope) return@launch
+                if (state.value.scope != current.scope || !state.value.allowed) return@launch
                 mutableState.update { it.copy(filter = filter, initialized = true, saving = false, data = null, selectionInvalid = false, range = null) }
                 onApplied()
                 refresh()
@@ -196,6 +202,12 @@ class OperatingDailyViewModel @Inject constructor(
             try {
                 val result = source.overview(current.filter, range, page, current.sort)
                 if (version != generation) return@launch
+                // Never mix pages from different authorized snapshots.
+                val previous = current.data
+                if (append && previous != null && result.currentRevision != previous.currentRevision) {
+                    load(false)
+                    return@launch
+                }
                 val invalid = !current.filter.selectionValid(result.shops)
                 mutableState.update {
                     it.copy(
@@ -221,13 +233,14 @@ class OperatingDailyViewModel @Inject constructor(
                 if (error.isDailyAccessError()) {
                     clearAccess()
                 } else {
-                    mutableState.update { it.copy(loading = false, loadingMore = false, error = if (append) null else R.string.od_load_failed, pageError = append) }
+                    mutableState.update { it.copy(loading = false, loadingMore = false, error = if (append) null else error.dailyFailure(), pageError = append) }
                 }
             }
         }
     }
 
     fun openShop(shop: OperatingDailyShop) {
+        if (!state.value.allowed || state.value.directory.none { it.id == shop.id }) return
         mutableState.update { it.copy(selectedShop = shop, detail = null, detailPage = 1, detailError = null) }
         loadDetail()
     }
@@ -242,7 +255,7 @@ class OperatingDailyViewModel @Inject constructor(
         val current = state.value
         val shop = current.selectedShop ?: return
         val range = current.range ?: return
-        if (!current.allowed) return
+        if (!current.allowed || current.directory.none { it.id == shop.id }) return
         if (append && (current.detailLoading || current.detailLoadingMore || current.detail == null || current.detail.items.size >= current.detail.total)) return
         val version = ++detailGeneration
         detailRequest?.cancel()
@@ -268,7 +281,7 @@ class OperatingDailyViewModel @Inject constructor(
                     mutableState.update { it.copy(detail = null, detailLoading = false, detailLoadingMore = false, detailError = R.string.od_no_permission) }
                     refresh()
                 } else {
-                    mutableState.update { it.copy(detailLoading = false, detailLoadingMore = false, detailError = R.string.od_load_failed) }
+                    mutableState.update { it.copy(detailLoading = false, detailLoadingMore = false, detailError = error.dailyFailure()) }
                 }
             }
         }
@@ -284,3 +297,10 @@ class OperatingDailyViewModel @Inject constructor(
 }
 
 private fun Exception.isDailyAccessError(): Boolean = this is SessionExpiredException || this is FscmApiException && statusCode in listOf(401, 403)
+
+private fun Exception.dailyFailure(): Int = when {
+    this is java.net.SocketTimeoutException -> R.string.od_timeout
+    this is FscmApiException && statusCode in 500..599 -> R.string.od_service_error
+    this is FscmApiException && statusCode in 200..299 -> R.string.od_invalid_response
+    else -> R.string.od_load_failed
+}

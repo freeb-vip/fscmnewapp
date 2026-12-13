@@ -45,6 +45,9 @@ internal fun fscmRepeatedQueryPath(path: String, params: List<Pair<String, Strin
         "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value, "UTF-8") }"
     }
 
+internal fun SessionState.canViewOperatingDaily(): Boolean =
+    !isOffline && "mobile-app:profit" in permissions && "operating-profit-daily" in permissions
+
 fun operatingDailyToday(): LocalDate = LocalDate.now(ZoneId.of("Asia/Shanghai"))
 
 @Serializable
@@ -87,6 +90,8 @@ data class OperatingDailyFilter(
             (allPlatforms || directory.any { it.platform in platforms })
 
     fun overviewQuery(range: Pair<String, String>, page: Int, sort: String): List<Pair<String, String>> = buildList {
+        // Dashboard includes the authorized directory and period totals without the legacy full comparison directory.
+        add("view" to "dashboard")
         add("startDate" to range.first)
         add("endDate" to range.second)
         add("page" to page.toString())
@@ -110,6 +115,7 @@ data class OperatingDailySummary(
     val averageOrderValue: String? = null,
     val days: Int = 0,
     val reportDays: Int = 0,
+    val salesDays: Int = 0,
     val expectedDays: Int = 0,
     val orderDays: Int = 0,
     val profitDays: Int = 0,
@@ -122,6 +128,7 @@ data class OperatingDailySummary(
     val adSpend: OperatingDailyCost = OperatingDailyCost(),
     val packingCost: OperatingDailyCost = OperatingDailyCost(),
     val platformCommission: OperatingDailyCost = OperatingDailyCost(),
+    val firstLegCost: OperatingDailyCost = OperatingDailyCost(),
 )
 
 @Serializable
@@ -154,6 +161,7 @@ data class OperatingDailyOverview(
     val items: List<OperatingDailyShop> = emptyList(),
     val shops: List<OperatingDailyShop> = emptyList(),
     val total: Int = 0,
+    val currentRevision: String = "",
 )
 
 @Serializable
@@ -170,6 +178,7 @@ data class OperatingDailyDay(
     val adSpend: OperatingDailyCost = OperatingDailyCost(),
     val packingCost: OperatingDailyCost = OperatingDailyCost(),
     val platformCommission: OperatingDailyCost = OperatingDailyCost(),
+    val firstLegCost: OperatingDailyCost = OperatingDailyCost(),
     val status: String = "",
     val settlementStatus: String = "pending",
 )
@@ -214,8 +223,10 @@ class OperatingDailyFilterStore @Inject constructor(
 ) : OperatingDailyPreferences {
     private val store = context.operatingDailyDataStore
 
-    override suspend fun read(scope: String): OperatingDailyFilter = store.data.first()[stringPreferencesKey(scope)]
-        ?.let { json.decodeFromString<OperatingDailyFilter>(it) } ?: OperatingDailyFilter()
+    override suspend fun read(scope: String): OperatingDailyFilter {
+        val saved = store.data.first()[stringPreferencesKey(scope)] ?: return OperatingDailyFilter()
+        return json.decodeFromString<OperatingDailyFilter>(saved)
+    }
 
     override suspend fun save(scope: String, filter: OperatingDailyFilter) {
         store.edit { it[stringPreferencesKey(scope)] = json.encodeToString(filter) }

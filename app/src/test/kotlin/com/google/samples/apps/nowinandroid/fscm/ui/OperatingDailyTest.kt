@@ -18,6 +18,8 @@ package com.google.samples.apps.nowinandroid.fscm.ui
 
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.fscm.data.DailyDateMode
+import com.google.samples.apps.nowinandroid.fscm.data.DailyOverview
+import com.google.samples.apps.nowinandroid.fscm.data.DailySummary
 import com.google.samples.apps.nowinandroid.fscm.data.FscmApiException
 import com.google.samples.apps.nowinandroid.fscm.data.MobileAppEntry
 import com.google.samples.apps.nowinandroid.fscm.data.MobileWorkbenchOverview
@@ -32,8 +34,11 @@ import com.google.samples.apps.nowinandroid.fscm.data.OperatingDailySummary
 import com.google.samples.apps.nowinandroid.fscm.data.SessionMode
 import com.google.samples.apps.nowinandroid.fscm.data.SessionState
 import com.google.samples.apps.nowinandroid.fscm.data.UserProfile
+import com.google.samples.apps.nowinandroid.fscm.data.WorkbenchModule
 import com.google.samples.apps.nowinandroid.fscm.data.fscmRepeatedQueryPath
 import com.google.samples.apps.nowinandroid.fscm.data.operatingDailyScope
+import com.google.samples.apps.nowinandroid.fscm.data.operatingDailyToday
+import com.google.samples.apps.nowinandroid.fscm.data.resolveYesterday
 import com.google.samples.apps.nowinandroid.fscm.data.visibleMobileApps
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +96,7 @@ class OperatingDailyTest {
     fun repeatedQueryValuesAreEncodedIndividually() {
         val filter = OperatingDailyFilter(allPlatforms = false, platforms = setOf("tiktok", "shop & one"), allShops = false, shopIds = setOf(2, 10))
         val url = ("https://example.invalid/" + fscmRepeatedQueryPath("operating-profit-daily/overview", filter.overviewQuery("2026-01-01" to "2026-01-02", 2, "saleAmount"))).toHttpUrl()
+        assertEquals("dashboard", url.queryParameter("view"))
         assertEquals(listOf("shop & one", "tiktok"), url.queryParameterValues("platforms"))
         assertEquals(listOf("2", "10"), url.queryParameterValues("shopIds"))
         assertEquals("2", url.queryParameter("page"))
@@ -211,6 +217,67 @@ class OperatingDailyTest {
         }
     }
 
+    @Test
+    fun homeFallsBackIndependentlyAndZeroIsStillReported() = runTest {
+        val source = Source()
+        val yesterday = operatingDailyToday().minusDays(1).toString()
+        val empty = WorkbenchModule("ready", DailyOverview(yesterday))
+        val zero = WorkbenchModule("ready", DailyOverview(yesterday, DailySummary(totalOrders = 0)))
+        assertEquals(zero, source.resolveYesterday(zero))
+        assertEquals("", source.sort)
+        assertEquals("-24", source.resolveYesterday(empty).data?.summary?.profit)
+        assertEquals("profit", source.sort)
+        assertEquals(yesterday, source.resolveYesterday(WorkbenchModule(status = "error")).data?.date)
+        source.failure = FscmApiException("denied", 403)
+        assertEquals("no_permission", source.resolveYesterday(empty).status)
+        assertNull(source.resolveYesterday(empty).data)
+    }
+
+    @Test
+    fun yesterdayDoesNotOverwriteSavedPeriodAndFailedRequestsCanRecover() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source().apply { failure = java.net.SocketTimeoutException() }
+            val saved = OperatingDailyFilter(dateMode = DailyDateMode.Last30)
+            val prefs = Preferences().apply { values[operatingDailyScope(session())] = saved }
+            val vm = OperatingDailyViewModel(source, prefs)
+            vm.enter(session(), startYesterday = true)
+            runCurrent()
+            assertEquals(OperatingDailyFilter().range(), vm.state.value.range)
+            assertEquals(R.string.od_timeout, vm.state.value.error)
+            assertEquals(saved, prefs.read(operatingDailyScope(session())))
+            source.failure = null
+            vm.refresh()
+            runCurrent()
+            assertEquals(25, vm.state.value.data?.total)
+            vm.enter(session().copy(sessionMode = SessionMode.Offline))
+            runCurrent()
+            assertNull(vm.state.value.data)
+            assertEquals(R.string.od_no_permission, vm.state.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun changingRevisionRestartsThePageWithoutMixingRows() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val source = Source()
+            val vm = OperatingDailyViewModel(source, Preferences())
+            vm.enter(session())
+            runCurrent()
+            source.revision = "new"
+            vm.loadMore()
+            runCurrent()
+            assertEquals(1, vm.state.value.page)
+            assertEquals("new", vm.state.value.data?.currentRevision)
+            assertEquals(20, vm.state.value.data?.items?.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private class Preferences : OperatingDailyPreferences {
         val values = mutableMapOf<String, OperatingDailyFilter>()
         override suspend fun read(scope: String) = values[scope] ?: OperatingDailyFilter()
@@ -221,6 +288,7 @@ class OperatingDailyTest {
 
     private class Source : OperatingDailySource {
         val shops = (1L..25L).map { OperatingDailyShop(it, "Shop $it", "shopee", profit = if (it == 25L) null else "-1") }
+        var revision = "initial"
         var sort = ""
         var failure: Exception? = null
         var delayed: CompletableDeferred<OperatingDailyOverview>? = null
@@ -228,7 +296,7 @@ class OperatingDailyTest {
             this.sort = sort
             delayed?.let { return withContext(NonCancellable) { it.await() } }
             failure?.let { throw it }
-            return OperatingDailyOverview(summary = OperatingDailySummary(saleAmount = "12345.67", profit = "-24"), items = shops.drop((page - 1) * 20).take(20), shops = shops, total = shops.size)
+            return OperatingDailyOverview(summary = OperatingDailySummary(saleAmount = "12345.67", profit = "-24"), items = shops.drop((page - 1) * 20).take(20), shops = shops, total = shops.size, currentRevision = revision)
         }
         override suspend fun days(shopId: Long, range: Pair<String, String>, page: Int) = OperatingDailyPage()
     }

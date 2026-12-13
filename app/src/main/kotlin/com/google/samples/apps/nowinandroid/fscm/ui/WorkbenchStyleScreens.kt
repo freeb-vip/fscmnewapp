@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Assignment
@@ -44,8 +43,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,8 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +86,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.WarehouseBadges
 import com.google.samples.apps.nowinandroid.fscm.data.WarehouseWorkbench
 import com.google.samples.apps.nowinandroid.fscm.data.WorkbenchModule
 import com.google.samples.apps.nowinandroid.fscm.data.WorkbenchPresentation
+import com.google.samples.apps.nowinandroid.fscm.data.hasFigures
 import com.google.samples.apps.nowinandroid.fscm.data.isTodoCompleted
 import com.google.samples.apps.nowinandroid.fscm.data.orderedWarehouseHomeApps
 import com.google.samples.apps.nowinandroid.fscm.data.visibleMobileApps
@@ -94,8 +94,6 @@ import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmBadge
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import java.text.NumberFormat
 
 private val workbenchBlue = FscmBrandMain
 private val workbenchBackground = FscmPageTop
@@ -250,7 +248,6 @@ internal fun OperationsStyleScreen(
     onRefresh: () -> Unit,
 ) {
     val data = state.data
-    val columns = if (LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale >= 1.3f) 1 else 2
     PullToRefreshBox(isRefreshing = state.loading || realtimeState.loading, onRefresh = onRefresh) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().background(workbenchBackground).testTag("operations-home"),
@@ -273,20 +270,7 @@ internal fun OperationsStyleScreen(
                             Text(stringResource(R.string.style_yesterday_daily), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.rt_view_details), tint = FscmBrandDeep)
                         }
-                        val daily = data?.daily
-                        ModuleNotice(daily)
-                        daily?.data?.let { report ->
-                            StyleMetric(stringResource(R.string.style_operating_profit), money(report.summary.profit), prominent = true)
-                            if (columns == 1) {
-                                StyleMetric(stringResource(R.string.style_sales_orders), report.summary.totalOrders?.toString() ?: "—")
-                                StyleMetric(stringResource(R.string.style_profit_margin), percent(report.summary.profitMargin))
-                            } else {
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    StyleMetric(stringResource(R.string.style_sales_orders), report.summary.totalOrders?.toString() ?: "—", Modifier.weight(1f))
-                                    StyleMetric(stringResource(R.string.style_profit_margin), percent(report.summary.profitMargin), Modifier.weight(1f))
-                                }
-                            }
-                        }
+                        DailyHomeFigures(state)
                     }
                 }
             }
@@ -334,23 +318,34 @@ private fun OperationsTodoRow(todo: MobileTodo, onOpen: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DailyDetailScreen(state: LoadState<OperationsWorkbench>) {
-    val daily = state.data?.daily?.data
-    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            StyleCard {
-                Text(stringResource(R.string.style_yesterday_daily), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (daily == null) {
-                    Text(stringResource(R.string.style_data_unavailable))
-                } else {
-                    Text(daily.date)
-                    StyleMetric(stringResource(R.string.style_operating_profit), money(daily.summary.profit), prominent = true)
-                    StyleMetric(stringResource(R.string.style_sales_amount), money(daily.summary.saleAmount))
-                    StyleMetric(stringResource(R.string.style_sales_orders), daily.summary.totalOrders?.toString() ?: "—")
-                    StyleMetric(stringResource(R.string.style_profit_margin), percent(daily.summary.profitMargin))
+internal fun DailyDetailScreen(state: LoadState<OperationsWorkbench>, refresh: () -> Unit) {
+    PullToRefreshBox(state.loading, refresh, Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+            item {
+                StyleCard {
+                    Text(stringResource(R.string.style_yesterday_daily), fontWeight = FontWeight.Bold)
+                    DailyHomeFigures(state)
+                    if (state.data?.daily?.data == null && !state.loading) TextButton(onClick = refresh) { Text(stringResource(R.string.od_retry)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DailyHomeFigures(state: LoadState<OperationsWorkbench>) {
+    val daily = state.data?.daily
+    val report = daily?.data
+    when {
+        state.loading && report == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        daily?.status != "ready" -> ModuleNotice(daily)
+        report == null || !report.summary.hasFigures -> Text(stringResource(R.string.od_no_data), color = FscmInkSoft)
+        else -> {
+            Text(report.date, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+            val summary = report.summary
+            DailyMetrics(summary.totalOrders, summary.saleAmount, summary.profit, summary.profitMargin)
         }
     }
 }
@@ -370,28 +365,3 @@ private fun <T> ModuleNotice(module: WorkbenchModule<T>?) {
 private fun StyleCard(onClick: (() -> Unit)? = null, blue: Boolean = false, content: @Composable () -> Unit) {
     FscmCard(Modifier.fillMaxWidth(), onClick = onClick, containerColor = if (blue) FscmBrandSoft else FscmSurfaceRaised, spacing = 8) { content() }
 }
-
-@Composable
-private fun StyleMetric(label: String, value: String, modifier: Modifier = Modifier, prominent: Boolean = false) {
-    Column(modifier) {
-        Text(label, style = MaterialTheme.typography.bodySmall)
-        Text(
-            value,
-            modifier = Modifier.fillMaxWidth(),
-            style = if (prominent) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
-            autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = if (prominent) MaterialTheme.typography.headlineMedium.fontSize else MaterialTheme.typography.headlineSmall.fontSize, stepSize = 1.sp),
-            fontWeight = FontWeight.Bold,
-            color = workbenchBlue,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private fun money(raw: String?): String = raw?.toBigDecimalOrNull()?.let {
-    NumberFormat.getCurrencyInstance().apply { currency = java.util.Currency.getInstance("CNY") }.format(it)
-} ?: "—"
-
-private fun percent(raw: String?): String = raw?.toBigDecimalOrNull()?.let {
-    "${it.multiply(BigDecimal(100)).setScale(1, java.math.RoundingMode.HALF_UP)}%"
-} ?: "—"

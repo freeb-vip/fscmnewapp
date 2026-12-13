@@ -135,10 +135,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -209,13 +206,13 @@ import com.google.samples.apps.nowinandroid.fscm.data.MobileAppUsage
 import com.google.samples.apps.nowinandroid.fscm.data.MobileWorkbenchOverview
 import com.google.samples.apps.nowinandroid.fscm.data.NamespaceProfile
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductBusiness
-import com.google.samples.apps.nowinandroid.fscm.data.ReceivingScanItem
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingSession
 import com.google.samples.apps.nowinandroid.fscm.data.SearchDestination
 import com.google.samples.apps.nowinandroid.fscm.data.SessionState
 import com.google.samples.apps.nowinandroid.fscm.data.Sku
 import com.google.samples.apps.nowinandroid.fscm.data.boxMarkPrintAvailability
 import com.google.samples.apps.nowinandroid.fscm.data.canAccessRealtime
+import com.google.samples.apps.nowinandroid.fscm.data.canViewOperatingDaily
 import com.google.samples.apps.nowinandroid.fscm.data.commonMobileApps
 import com.google.samples.apps.nowinandroid.fscm.data.hiddenMobileApps
 import com.google.samples.apps.nowinandroid.fscm.data.realtimeScope
@@ -1063,8 +1060,8 @@ private fun FeatureScreen(
     onOpenReceivingDetail: (Long) -> Unit,
     onScanResult: (String) -> Unit = {},
 ) {
-    if (route == FeatureRoute.Profit) {
-        OperatingDailyScreen(session, onBack)
+    if (route == FeatureRoute.Profit || (route == FeatureRoute.DailyDetail && session.canViewOperatingDaily())) {
+        OperatingDailyScreen(session, onBack, startYesterday = route == FeatureRoute.DailyDetail)
         return
     }
     if (route == FeatureRoute.PurchaseInsights) {
@@ -1172,7 +1169,7 @@ private fun FeatureScreen(
                             val detailState by viewModel.state.collectAsStateWithLifecycle()
                             IconButton(
                                 onClick = { viewModel.sync(requireNotNull(receivingDetailId)) },
-                                enabled = !detailState.syncing,
+                                enabled = !detailState.busy,
                             ) {
                                 if (detailState.syncing) {
                                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -1249,7 +1246,7 @@ private fun FeatureScreen(
         Box(Modifier.padding(padding)) {
             when (route) {
                 FeatureRoute.RealtimeData -> RealtimeDataScreen(realtimeState, onRealtimeSelect, onRealtimeRefresh)
-                FeatureRoute.DailyDetail -> DailyDetailScreen(operationsState)
+                FeatureRoute.DailyDetail -> DailyDetailScreen(operationsState) { workbenchViewModel.loadStyle(session, force = true) }
                 FeatureRoute.Todos -> TodosScreen(
                     onCreate = { onNavigate(FeatureRoute.TodoDetail(null)) },
                     onOpen = { onNavigate(FeatureRoute.TodoDetail(it)) },
@@ -1260,7 +1257,6 @@ private fun FeatureScreen(
                 FeatureRoute.ReceivingList -> WarehouseReceivingScreen(onOpenReceivingDetail)
                 is FeatureRoute.ReceivingDetail -> ReceivingDetailScreen(
                     route.id,
-                    onOpenCamera = { onScanResult("") },
                     viewModel = requireNotNull(receivingDetailViewModel),
                 )
                 FeatureRoute.InboundManagement -> InboundSessionListScreen(
@@ -1274,7 +1270,10 @@ private fun FeatureScreen(
                 FeatureRoute.CentralReceivingList -> CentralReceivingScreen(
                     onOpenDetail = { onNavigate(FeatureRoute.CentralReceivingDetail(it)) },
                 )
-                is FeatureRoute.CentralReceivingDetail -> CentralReceiptDetailScreen(route.id)
+                is FeatureRoute.CentralReceivingDetail -> CentralReceiptDetailScreen(
+                    route.id,
+                    viewModel = hiltViewModel(key = "central-receipt-${session.user?.id}-${session.currentNamespace?.id}-${route.id}"),
+                )
                 is FeatureRoute.ReceivingProductProgress -> ReceivingProductProgressScreen(
                     business = route.business,
                     documentId = route.documentId,
@@ -2765,170 +2764,6 @@ private fun ReceivingSessionCard(session: ReceivingSession, onOpenDetail: (Long)
             MiniStat(stringResource(R.string.receiving_received), session.talliedBoxCount.takeIf { it > 0 } ?: session.scannedBoxCount, modifier = Modifier.weight(1f))
             MiniStat(stringResource(R.string.receiving_exception), session.exceptionBoxCount, color = Danger, modifier = Modifier.weight(1f))
         }
-    }
-}
-
-@Composable
-private fun ReceivingDetailScreen(
-    sessionId: Long,
-    onOpenCamera: () -> Unit = {},
-    viewModel: ReceivingDetailViewModel = hiltViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    var scanCode by rememberSaveable(sessionId) { mutableStateOf("") }
-    var showCamera by remember { mutableStateOf(false) }
-    ScannerInputScope(!showCamera && !state.submitting)
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val focusRequester = remember { FocusRequester() }
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { isGranted ->
-        if (isGranted) showCamera = true
-    }
-
-    fun submitBarcode(rawCode: String = scanCode) {
-        val normalized = rawCode.normalizeBarcode()
-        if (normalized.isBlank() || state.submitting) return
-        scanCode = ""
-        viewModel.scanAndReceive(sessionId, normalized)
-    }
-
-    if (showCamera) {
-        Dialog(
-            onDismissRequest = { showCamera = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                BarcodeScanner(
-                    onBarcodeDetected = { barcode ->
-                        showCamera = false
-                        submitBarcode(barcode)
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    showSelectionDialogForMultiple = true,
-                    preferredBarcodeMatcher = viewModel::isKnownBoxLabelCode,
-                    preferredBarcodeWaitMillis = 800L,
-                    noPreferredBarcodeTitle = stringResource(R.string.box_label_scan_not_detected),
-                    noPreferredBarcodePrompt = stringResource(R.string.box_label_scan_retry_prompt),
-                    retryScanLabel = stringResource(R.string.box_label_scan_retry),
-                )
-                FscmTopBar(title = stringResource(R.string.scan_receiving), onBack = { showCamera = false })
-            }
-        }
-    }
-    LaunchedEffect(sessionId) {
-        viewModel.load(sessionId)
-    }
-    DisposableEffect(sessionId, lifecycleOwner) {
-        viewModel.registerScanner(lifecycleOwner) { rawCode ->
-            submitBarcode(rawCode)
-        }
-        onDispose { viewModel.unregisterScanner() }
-    }
-    val session = state.session
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        state.error?.let { item { FscmErrorCard(it) { viewModel.load(sessionId) } } }
-        if (session != null) {
-            item { CrossOrderReceivingPanel(viewModel.crossOrder) }
-            item {
-                FscmCard {
-                    SectionHeader(stringResource(R.string.receiving_scan_label), stringResource(R.string.receiving_scanner_or_manual))
-                    OutlinedTextField(
-                        value = scanCode,
-                        onValueChange = { value ->
-                            scanCode = value.normalizeBarcode()
-                            if (value.hasBarcodeTerminator()) {
-                                submitBarcode(value)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                            .onPreviewKeyEvent { event ->
-                                if (
-                                    event.type == KeyEventType.KeyUp &&
-                                    (event.key == Key.Enter || event.key == Key.NumPadEnter)
-                                ) {
-                                    submitBarcode()
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                        label = { Text(stringResource(R.string.receiving_label_code)) },
-                        leadingIcon = {
-                            IconButton(onClick = {
-                                if (PdaPermissions.hasCameraPermission(context)) {
-                                    showCamera = true
-                                } else {
-                                    cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
-                                }
-                            }) {
-                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.business_camera_scan))
-                            }
-                        },
-                        supportingText = { Text(stringResource(R.string.receiving_input_support)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { submitBarcode() }),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = { submitBarcode() },
-                        enabled = scanCode.isNotBlank() && !state.submitting,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(if (state.submitting) R.string.receiving_processing else R.string.receiving_identify_label))
-                    }
-                }
-            }
-            item {
-                FscmProgressOverview(
-                    title = stringResource(R.string.business_receiving_progress_overview),
-                    totalLabel = stringResource(R.string.business_metric_total_boxes),
-                    pendingLabel = stringResource(R.string.business_metric_pending),
-                    completedLabel = stringResource(R.string.business_metric_received),
-                    exceptionLabel = stringResource(R.string.business_metric_exception),
-                    metrics = warehouseReceivingProgress(session),
-                )
-            }
-            item {
-                FscmCard(containerColor = FscmBrandSoft) {
-                    SectionHeader(stringResource(R.string.business_recent_scans), "")
-                    session.scanItems.take(10).forEach { item ->
-                        ScanItemRow(item, onVoid = { viewModel.voidScan(sessionId, item) })
-                    }
-                    if (session.scanItems.isEmpty()) Text(stringResource(R.string.receiving_no_scan_records), color = FscmInkSoft, modifier = Modifier.padding(vertical = 12.dp))
-                }
-            }
-        } else if (state.loading) {
-            item { LinearLoadingCard(stringResource(R.string.receiving_loading_detail)) }
-        }
-    }
-}
-
-@Composable
-private fun ScanItemRow(item: ReceivingScanItem, onVoid: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(item.boxNo.ifBlank { item.labelCode.ifBlank { item.boxUid } }, color = FscmInkStrong, fontWeight = FontWeight.Bold)
-            if (item.rawCode.isNotBlank() && !item.rawCode.equals(item.labelCode, ignoreCase = true)) {
-                Text(item.rawCode, color = FscmBrandDeep, style = MaterialTheme.typography.labelSmall)
-            }
-            Text(stringResource(R.string.receiving_pieces_per_box, item.skuCode.ifBlank { "-" }, item.boxQty.takeIf { it > 0 } ?: item.qtyPerCarton), color = FscmInkSoft, style = MaterialTheme.typography.labelMedium)
-        }
-        StatusChip(localizedStatusText(item.status), if (item.status == "normal") Success else Warning)
-        TextButton(onClick = onVoid) { Text(stringResource(R.string.common_cancel)) }
     }
 }
 
