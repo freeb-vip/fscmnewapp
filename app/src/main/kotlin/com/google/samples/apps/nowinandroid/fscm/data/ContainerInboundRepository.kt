@@ -279,21 +279,55 @@ class ContainerInboundRepository @Inject constructor(
                 at = Instant.now().toString(), operator = user.name.ifBlank { user.username }, status = status,
                 unplanned = box != null && !box.planned, reason = exception?.reason.orEmpty(), source = exception?.source.orEmpty(),
                 photosJson = exception?.let { Json.encodeToString(it.photos) }.orEmpty(), photoPending = exception != null,
-                firstLocation = previous?.location ?: box?.location.orEmpty(),
+                firstLocation = previous?.let { first ->
+                    dao.moves(first.runId).firstOrNull { first.id in requireNotNull(it.move).receipts }?.location ?: first.location
+                } ?: box?.location.orEmpty(),
                 firstOperator = previous?.operator ?: box?.operator.orEmpty(),
                 firstAt = previous?.at ?: box?.scannedAt.orEmpty(),
             )
             dao.add(row)
-            dao.advance(run.id, row.seq)
             if (reference) dao.draft(run.id, Json.encodeToString(requireNotNull(draft).copy(source = row.id, raw = raw)))
             if (confirm) {
                 dao.draft(run.id, "")
                 dao.locate(run.id, scannedLocation)
             }
+            dao.advance(run.id, row.seq)
             row
         }
         scheduler.kick()
         return event
+    }
+
+    suspend fun moveTarget(run: ContainerRun, raw: String): String {
+        val target = raw.trimScannerSuffix().uppercase()
+        if (!validLocation(run, target) || target.equals(run.location, ignoreCase = true)) {
+            throw InboundClientException(InboundClientError.LocationNotFound)
+        }
+        return target
+    }
+
+    suspend fun move(run: ContainerRun, ids: Set<String>, raw: String): ContainerEvent {
+        val target = moveTarget(run, raw)
+        val user = requireNotNull(sessions.current().user)
+        val row = db.withTransaction {
+            val current = active(run)
+            check(current.location.isNotBlank() && current.location == run.location && ids.size in 1..10000)
+            val selected = dao.snapshot(run.id).currentReceipts().filter { it.id in ids }
+            check(selected.size == ids.size && selected.all { it.location == current.location })
+            val move = ContainerMove(current.location, selected.sortedBy { it.seq }.map { it.id })
+            val event = ContainerEvent(
+                runId = run.id, userId = run.userId, namespaceId = run.namespaceId, seq = current.lastSeq + 1,
+                raw = "", plan = 0, location = target, at = Instant.now().toString(),
+                operator = user.name.ifBlank { user.username }, status = "moving", unplanned = false,
+                moveJson = Json.encodeToString(move),
+            )
+            dao.add(event)
+            dao.locate(run.id, target)
+            dao.advance(run.id, event.seq)
+            event
+        }
+        scheduler.kick()
+        return row
     }
 
     suspend fun saveDraft(run: ContainerRun, draft: ContainerDraft?) {

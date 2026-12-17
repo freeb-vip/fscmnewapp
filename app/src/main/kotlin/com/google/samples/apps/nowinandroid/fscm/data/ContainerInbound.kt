@@ -114,6 +114,7 @@ data class ContainerRun(
     val token: String = "",
     val location: String = "",
     val lastSeq: Long = 0,
+    val batchAfter: Long = 0,
     val ending: Boolean = false,
     val finished: Boolean = false,
     val settled: Boolean = false,
@@ -150,9 +151,29 @@ data class ContainerEvent(
     val firstOperator: String = "",
     val firstAt: String = "",
     val message: String = "",
+    val moveJson: String = "",
 ) {
     val photos: List<ContainerPhoto> get() = if (photosJson.isEmpty()) emptyList() else Json.decodeFromString(photosJson)
+    val move: ContainerMove? get() = if (moveJson.isEmpty()) null else Json.decodeFromString(moveJson)
     val accepted: Boolean get() = status == "received" || status == "local"
+}
+
+@Serializable
+data class ContainerMove(
+    @SerialName("from_location") val from: String,
+    @SerialName("receipt_ids") val receipts: List<String>,
+)
+
+// Keep receipt IDs, evidence and upload payloads immutable. Replay moves in run order.
+internal fun List<ContainerEvent>.currentReceipts(): List<ContainerEvent> {
+    val byId = filter { it.accepted }.associateByTo(linkedMapOf()) { it.id }
+    filter { it.status == "moving" || it.status == "moved" }.sortedBy { it.seq }.forEach { action ->
+        val move = requireNotNull(action.move)
+        if (move.receipts.all { byId[it]?.location == move.from }) {
+            move.receipts.forEach { id -> byId[id] = byId.getValue(id).copy(location = action.location, seq = action.seq) }
+        }
+    }
+    return byId.values.toList()
 }
 
 data class ContainerSummary(
@@ -186,6 +207,12 @@ interface ContainerInboundDao {
     @Query("SELECT * FROM container_events WHERE runId=:id ORDER BY seq DESC")
     fun events(id: String): Flow<List<ContainerEvent>>
 
+    @Query("SELECT * FROM container_events WHERE runId=:id ORDER BY seq DESC")
+    suspend fun snapshot(id: String): List<ContainerEvent>
+
+    @Query("SELECT * FROM container_events WHERE runId=:id AND status IN ('moving','moved') ORDER BY seq DESC")
+    suspend fun moves(id: String): List<ContainerEvent>
+
     @Query("SELECT * FROM container_events WHERE id=:id")
     suspend fun event(id: String): ContainerEvent?
 
@@ -207,7 +234,7 @@ interface ContainerInboundDao {
     @Query("SELECT * FROM container_events WHERE runId=:id AND pending=0 AND photoPending=1 ORDER BY seq")
     suspend fun pictures(id: String): List<ContainerEvent>
 
-    @Query("UPDATE container_runs SET location=:location WHERE id=:id")
+    @Query("UPDATE container_runs SET batchAfter=CASE WHEN location<>:location THEN lastSeq ELSE batchAfter END, location=:location WHERE id=:id")
     suspend fun locate(id: String, location: String)
 
     @Query("UPDATE container_runs SET draftJson=:draft WHERE id=:id")
@@ -240,5 +267,13 @@ internal val CONTAINER_MIGRATION_24_25 = object : Migration(24, 25) {
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_container_events_runId_seq ON container_events(runId,seq)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_container_events_userId_namespaceId_plan ON container_events(userId,namespaceId,plan)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_container_events_runId_pending ON container_events(runId,pending)")
+    }
+}
+
+internal val CONTAINER_MIGRATION_25_26 = object : Migration(25, 26) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE container_runs ADD COLUMN batchAfter INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE container_runs SET batchAfter=lastSeq")
+        db.execSQL("ALTER TABLE container_events ADD COLUMN moveJson TEXT NOT NULL DEFAULT ''")
     }
 }

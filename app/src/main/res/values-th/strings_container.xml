@@ -49,4 +49,11 @@
     <string name="cw_original">กล่องแรก · %1$s</string>
     <string name="cw_offline">เก็บในเครื่อง</string>
     <string name="cw_back_scan">กลับไปสแกน</string>
+    <string name="cw_here">ตำแหน่งนี้ %1$d กล่อง</string>
+    <string name="cw_move_batch">เลือกทั้งชุดนี้ (%1$d กล่อง)</string>
+    <string name="cw_move_route">%1$s → %2$s</string>
+    <string name="cw_move_confirm">ยืนยันย้าย %1$d กล่อง</string>
+    <string name="cw_move_conflict">รอตรวจสอบการย้าย %1$d กล่อง</string>
+    <string name="cw_move_local">ย้าย %1$d กล่องแล้ว รออัปโหลด</string>
+    <string name="cw_move_done">ย้ายแล้ว %1$d กล่อง</string>
 </resources>

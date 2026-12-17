@@ -75,6 +75,7 @@ private data class PhotoOffset(@SerialName("next_offset") val offset: Long = 0, 
 internal fun ContainerEvent.uploadBody() = buildJsonObject {
     put("event_id", id)
     put("seq", seq)
+    move?.let { put("move", Json.encodeToJsonElement(it)) }
     put("raw_code", raw)
     put("box_plan_id", plan)
     put("location_code", location)
@@ -207,7 +208,13 @@ class ContainerSyncWorker @AssistedInject constructor(
         check(run.token.isNotBlank())
         while (true) {
             verify(run)
-            val pending = dao.pending(run.id)
+            val queue = dao.pending(run.id)
+            // A move is one atomic request. Wait for receipt acks before submitting it.
+            val pending = when (val index = queue.indexOfFirst { it.moveJson.isNotEmpty() }) {
+                -1 -> queue
+                0 -> queue.take(1)
+                else -> queue.take(index)
+            }
             if (pending.isEmpty()) break
             val reply = api.post<ContainerAcks>(
                 "${run.path}/events",
@@ -225,7 +232,8 @@ class ContainerSyncWorker @AssistedInject constructor(
             db.withTransaction {
                 for (row in pending) {
                     val ack = byId[row.id]
-                    if (ack == null || ack.status !in setOf("received", "duplicate", "review")) {
+                    val statuses = if (row.moveJson.isEmpty()) setOf("received", "duplicate", "review") else setOf("moved", "review")
+                    if (ack == null || ack.status !in statuses) {
                         retry = true
                         continue
                     }

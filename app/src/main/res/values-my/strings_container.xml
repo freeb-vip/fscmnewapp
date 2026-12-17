@@ -49,4 +49,11 @@
     <string name="cw_original">ပထမပုံးနေရာ · %1$s</string>
     <string name="cw_offline">စက်တွင်သိမ်း</string>
     <string name="cw_back_scan">ပြန်စကင်ဖတ်ရန်</string>
+    <string name="cw_here">ဒီနေရာတွင် %1$d ပုံး</string>
+    <string name="cw_move_batch">ယခုအသုတ် အားလုံးရွေးရန် (%1$d ပုံး)</string>
+    <string name="cw_move_route">%1$s → %2$s</string>
+    <string name="cw_move_confirm">%1$d ပုံး ရွှေ့ရန် အတည်ပြုပါ</string>
+    <string name="cw_move_conflict">%1$d ပုံး ရွှေ့မှု စစ်ဆေးရန်</string>
+    <string name="cw_move_local">%1$d ပုံး ရွှေ့ပြီး တင်ရန်စောင့်နေသည်</string>
+    <string name="cw_move_done">%1$d ပုံး ရွှေ့ပြီး</string>
 </resources>

@@ -256,10 +256,12 @@ class SkuCatalogResolutionTest {
             old.localInboundDao().insertBatch(LocalInboundBatchEntity("draft", 1, 2, 3, "A-01", 10))
             old.localInboundDao().insertItem(LocalInboundItemEntity("pending", "done", 1, 2, 3, 4, "BOX", "BOX", "A-01", status = "pending"))
             removeSkuFoldedCode(old.openHelper.writableDatabase)
+            old.openHelper.writableDatabase.execSQL("DROP TABLE container_events")
+            old.openHelper.writableDatabase.execSQL("DROP TABLE container_runs")
             old.openHelper.writableDatabase.execSQL("DROP TABLE pda_scans")
             old.openHelper.writableDatabase.version = 20
             old.close()
-            val migrated = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries().addMigrations(FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23, PDA_MIGRATION_23_24, CONTAINER_MIGRATION_24_25).build()
+            val migrated = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries().addMigrations(FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23, PDA_MIGRATION_23_24, CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26).build()
             try {
                 val dao = migrated.localSkuCatalogDao()
                 assertTrue(dao.find(1, 2, listOf(brown.code)).isEmpty())

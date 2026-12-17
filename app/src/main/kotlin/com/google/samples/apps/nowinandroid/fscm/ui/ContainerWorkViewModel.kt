@@ -30,6 +30,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.ContainerScope
 import com.google.samples.apps.nowinandroid.fscm.data.InboundClientException
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainer
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainers
+import com.google.samples.apps.nowinandroid.fscm.data.currentReceipts
 import com.google.samples.apps.nowinandroid.fscm.device.ReceivingScanFeedback
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,9 +47,10 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
-enum class ContainerTab { Scan, Recent, Collected, Missing, Exceptions, Extra, Upload, Review }
+enum class ContainerTab { Scan, Recent, Collected, Missing, Exceptions, Extra, Upload, Review, Location, Move }
 
 data class ContainerProgress(
+    val receipts: Map<Long, ContainerEvent> = emptyMap(),
     val collected: List<ContainerBox> = emptyList(),
     val missing: List<ContainerBox> = emptyList(),
     val extra: List<ContainerBox> = emptyList(),
@@ -63,11 +65,13 @@ data class ContainerProgress(
 internal fun containerProgress(catalog: ContainerCatalog, events: List<ContainerEvent>): ContainerProgress {
     val linked = events.filter { it.accepted && it.source.isNotBlank() }.mapTo(mutableSetOf()) { it.source }
     val received = catalog.boxes.filter { it.receivedHere }.associateBy { it.plan }.toMutableMap()
-    events.filter { it.accepted }.forEach { event ->
+    val receipts = events.currentReceipts()
+    receipts.forEach { event ->
         val box = catalog.plans[event.plan] ?: ContainerBox(event.plan, label = event.raw, planned = !event.unplanned)
         received[event.plan] = box.copy(location = event.location, operator = event.operator, scannedAt = event.at, unplanned = event.unplanned, reason = event.reason)
     }
     return ContainerProgress(
+        receipts = receipts.associateBy { it.plan },
         collected = received.values.toList(),
         missing = catalog.boxes.filter { it.planned && !it.receivedHere && it.plan !in received },
         extra = received.values.filter { it.unplanned },
@@ -95,6 +99,8 @@ data class ContainerWorkState(
     val error: UiText? = null,
     val refreshing: Boolean = false,
     val stale: Boolean = false,
+    val moveTarget: String = "",
+    val savingMove: Boolean = false,
     val editing: Boolean = false,
     val linking: Boolean = false,
     val processingPhoto: Boolean = false,
@@ -129,7 +135,7 @@ class ContainerWorkViewModel @Inject constructor(
                 } catch (error: Exception) {
                     feedback.failure()
                     mutable.update {
-                        it.copy(error = if (error is InboundClientException) error.inboundUiText() else UiText.Resource(R.string.cw_failed))
+                        it.copy(savingMove = false, error = if (error is InboundClientException) error.inboundUiText() else UiText.Resource(R.string.cw_failed))
                     }
                 }
             }
@@ -261,7 +267,24 @@ class ContainerWorkViewModel @Inject constructor(
         val snapshot = state.value
         val run = snapshot.run ?: return
         val catalog = snapshot.catalog ?: return
-        if (code.isBlank() || !snapshot.active) return
+        if (code.isBlank() || !snapshot.active || snapshot.savingMove) return
+        if (snapshot.tab == ContainerTab.Move) {
+            mutable.update { it.copy(moveTarget = "", error = null) }
+            commands.trySend {
+                if (state.value.tab != ContainerTab.Move || state.value.run?.id != run.id) return@trySend
+                if (code.trim().equals(run.location, true)) {
+                    mutable.update { it.copy(moveTarget = "", error = UiText.Resource(R.string.inbound_same_location)) }
+                    feedback.failure()
+                    return@trySend
+                }
+                val target = repository.moveTarget(run, code)
+                mutable.update {
+                    if (it.tab == ContainerTab.Move && it.run?.id == run.id) it.copy(moveTarget = target, error = null) else it
+                }
+                feedback.success()
+            }
+            return
+        }
         commands.trySend {
             val row = repository.capture(run, catalog, code, snapshot.editing, snapshot.linking)
             if (row?.status == "duplicate") feedback.failure() else feedback.success()
@@ -275,7 +298,21 @@ class ContainerWorkViewModel @Inject constructor(
     }
 
     fun tab(tab: ContainerTab, reference: ContainerEvent? = null) {
-        mutable.update { it.copy(tab = tab, reference = reference) }
+        mutable.update { if (it.savingMove) it else it.copy(tab = tab, reference = reference, moveTarget = "", error = null) }
+    }
+
+    fun move(ids: Set<String>) {
+        val snapshot = state.value
+        val run = snapshot.run ?: return
+        if (!snapshot.active || snapshot.tab != ContainerTab.Move || snapshot.moveTarget.isBlank() || ids.isEmpty() || snapshot.savingMove) return
+        mutable.update { it.copy(savingMove = true) }
+        commands.trySend {
+            val row = repository.move(run, ids, snapshot.moveTarget)
+            mutable.update {
+                if (it.run?.id == run.id) it.copy(tab = ContainerTab.Scan, latest = row, moveTarget = "", savingMove = false, error = null) else it
+            }
+            feedback.success()
+        }
     }
 
     fun draft(draft: ContainerDraft?) {

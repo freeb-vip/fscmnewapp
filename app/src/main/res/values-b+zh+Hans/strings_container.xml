@@ -49,4 +49,11 @@
     <string name="cw_original">首箱库位 %1$s</string>
     <string name="cw_offline">本机采集</string>
     <string name="cw_back_scan">返回扫码</string>
+    <string name="cw_here">本库位 %1$d 箱</string>
+    <string name="cw_move_batch">全选本批次（%1$d 箱）</string>
+    <string name="cw_move_route">%1$s → %2$s</string>
+    <string name="cw_move_confirm">确认更换 %1$d 箱</string>
+    <string name="cw_move_conflict">换位待核实 · %1$d 箱</string>
+    <string name="cw_move_local">已换位 %1$d 箱 · 待上传</string>
+    <string name="cw_move_done">已换位 %1$d 箱</string>
 </resources>

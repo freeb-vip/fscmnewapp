@@ -94,11 +94,13 @@ class ReferenceCatalogRefreshTest {
             old.localInboundDao().insertItem(LocalInboundItemEntity("pending", "done", 1, 2, 3, 4, "BOX", "BOX", "A-01", status = "pending"))
             old.openHelper.writableDatabase.execSQL("ALTER TABLE local_sku_catalog DROP COLUMN syncedAt")
             removeSkuFoldedCode(old.openHelper.writableDatabase)
+            old.openHelper.writableDatabase.execSQL("DROP TABLE container_events")
+            old.openHelper.writableDatabase.execSQL("DROP TABLE container_runs")
             old.openHelper.writableDatabase.execSQL("DROP TABLE pda_scans")
             old.openHelper.writableDatabase.version = 19
             old.close()
             val migrated = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries()
-                .addMigrations(FscmDatabaseModule.MIGRATION_19_20, FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23, PDA_MIGRATION_23_24, CONTAINER_MIGRATION_24_25).build()
+                .addMigrations(FscmDatabaseModule.MIGRATION_19_20, FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23, PDA_MIGRATION_23_24, CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26).build()
             try {
                 assertTrue(migrated.localSkuCatalogDao().find(1, 2, listOf("A")).isEmpty())
                 assertEquals("draft", migrated.localInboundDao().batch("draft")?.status)

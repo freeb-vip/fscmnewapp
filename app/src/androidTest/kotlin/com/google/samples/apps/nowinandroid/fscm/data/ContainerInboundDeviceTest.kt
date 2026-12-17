@@ -185,6 +185,38 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(pieces).assertIsDisplayed()
                     compose.onNodeWithText(app.getString(R.string.cw_upload)).assertDoesNotExist()
                     snapshot("normal")
+                    fun here(count: Int) = app.getString(R.string.cw_here, count)
+                    fun change(count: Int) = app.getString(R.string.cw_move_confirm, count)
+                    compose.onNodeWithText(here(101)).performClick()
+                    compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Location }
+                    compose.onNodeWithText(catalog.boxes[101].label).assertIsDisplayed()
+                    tap(R.string.inbound_change_location)
+                    compose.onNodeWithText(change(101)).assertIsNotEnabled()
+                    compose.onNodeWithText(app.getString(R.string.cw_move_batch, 101)).performClick()
+                    compose.onNodeWithText(change(0)).assertIsNotEnabled()
+                    compose.onNodeWithText(catalog.boxes[101].label).performClick()
+                    compose.onNodeWithText(catalog.boxes[99].label).performClick()
+                    compose.onNodeWithText(change(2)).assertIsNotEnabled()
+                    scan("A-03-02", KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.error != null }
+                    compose.onNodeWithText(change(2)).assertIsNotEnabled()
+                    scan("A-05-03", KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.moveTarget == "A-05-03" }
+                    snapshot("move")
+                    compose.onNodeWithText(change(2)).performClick()
+                    compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Scan && vm.state.value.progress.locationCounts["A-05-03"] == 2 }
+                    assertEquals(99, vm.state.value.progress.locationCounts["A-03-02"])
+                    assertEquals(101, vm.state.value.progress.collected.size)
+                    compose.onNodeWithText(here(2)).performClick()
+                    compose.onNodeWithText(catalog.boxes[99].label).assertIsDisplayed()
+                    snapshot("detail")
+                    tap(R.string.inbound_change_location)
+                    compose.onNodeWithText(change(2)).assertIsNotEnabled()
+                    scan("A-03-02", KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.moveTarget == "A-03-02" }
+                    compose.onNodeWithText(change(2)).performClick()
+                    compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Scan && vm.state.value.progress.locationCounts["A-03-02"] == 101 }
+                    assertEquals(101, vm.state.value.progress.collected.size)
                     scan("A-05-03", KeyEvent.KEYCODE_TAB)
                     compose.waitUntil(10000) { vm.state.value.run?.location == "A-05-03" && vm.state.value.latest == null }
                     compose.onNodeWithText("A-05-03").assertIsDisplayed()
@@ -232,7 +264,9 @@ class ContainerInboundDeviceTest {
             reopen { db, repo ->
                 val rows = repo.events(run.id).first()
                 val progress = containerProgress(catalog, rows)
-                assertEquals((1L..103L).toList(), rows.map { it.seq }.sorted())
+                assertEquals(2, rows.count { it.move != null })
+                assertEquals(101, progress.locationCounts["A-03-02"])
+                assertEquals((1L..105L).toList(), rows.map { it.seq }.sorted())
                 assertEquals(102, progress.collected.size)
                 assertEquals(1, progress.extra.size)
                 assertEquals(1, progress.exceptions.size)

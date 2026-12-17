@@ -49,4 +49,11 @@
     <string name="cw_original">First box · %1$s</string>
     <string name="cw_offline">Local mode</string>
     <string name="cw_back_scan">Back to scanning</string>
+    <string name="cw_here">Here · %1$d cartons</string>
+    <string name="cw_move_batch">Select this batch (%1$d)</string>
+    <string name="cw_move_route">%1$s → %2$s</string>
+    <string name="cw_move_confirm">Move %1$d cartons</string>
+    <string name="cw_move_conflict">Move needs review · %1$d cartons</string>
+    <string name="cw_move_local">Moved locally · %1$d cartons</string>
+    <string name="cw_move_done">Moved · %1$d cartons</string>
 </resources>

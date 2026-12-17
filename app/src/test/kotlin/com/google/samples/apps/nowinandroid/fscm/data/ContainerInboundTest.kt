@@ -76,6 +76,29 @@ class ContainerInboundTest {
     }
 
     @Test
+    fun offlineMovesReplayInSequenceWithoutChangingEvidenceOrReceiptCounts() {
+        val a = row(1, 1, "received").copy(pending = false)
+        val b = row(2, 2)
+        val move = ContainerMove("A01", listOf(a.id, b.id))
+        val firstMove = row(3, 0, "moving").copy(raw = "", location = "B02", moveJson = Json.encodeToString(move))
+        val again = row(4, 0, "moving").copy(raw = "", location = "C03", moveJson = Json.encodeToString(ContainerMove("B02", listOf(b.id))))
+        assertEquals(Json.encodeToJsonElement(ContainerMove.serializer(), move), firstMove.uploadBody()["move"])
+        assertNull(a.uploadBody()["move"])
+        assertEquals("A01", a.uploadBody()["location_code"]?.jsonPrimitive?.content)
+        val catalog = ContainerCatalog(listOf(first, first.copy(plan = 2), first.copy(plan = 3, receivedHere = true, location = "A01")))
+        val p = containerProgress(catalog, listOf(again, firstMove.copy(status = "moved", pending = false), b, a))
+        assertEquals(mapOf("A01" to 1, "B02" to 1, "C03" to 1), p.locationCounts)
+        assertEquals(3, p.collected.size)
+        assertEquals(2, p.receipts.size)
+        assertTrue(p.exceptions.isEmpty())
+        val conflict = containerProgress(catalog, listOf(again, firstMove.copy(status = "review", pending = false), b, a))
+        assertEquals(mapOf("A01" to 3), conflict.locationCounts)
+        assertEquals(1, conflict.review.size)
+        val stale = listOf(firstMove, b.copy(status = "duplicate"), a).currentReceipts()
+        assertEquals(listOf(a), stale)
+    }
+
+    @Test
     fun physicalTotalsKeepOriginalShortagesAndDoNotDoubleCountServerEchoes() {
         val manifest = ContainerCatalog(
             listOf(
@@ -176,7 +199,7 @@ class ContainerQueueTest {
         val context = RuntimeEnvironment.getApplication()
         val name = "container-${java.util.UUID.randomUUID()}"
         fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries()
-            .addMigrations(CONTAINER_MIGRATION_24_25).build()
+            .addMigrations(CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26).build()
         suspend fun withDatabase(action: suspend (FscmDatabase) -> Unit) {
             val database = open()
             try {
