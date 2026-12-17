@@ -25,7 +25,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -42,6 +45,10 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmTheme
 import com.google.samples.apps.nowinandroid.core.model.data.DisplayMode
+import com.google.samples.apps.nowinandroid.fscm.data.CenterBusiness
+import com.google.samples.apps.nowinandroid.fscm.data.CenterLine
+import com.google.samples.apps.nowinandroid.fscm.data.CenterProbe
+import com.google.samples.apps.nowinandroid.fscm.data.CenterRouteStatus
 import com.google.samples.apps.nowinandroid.fscm.data.MobileAppEntry
 import com.google.samples.apps.nowinandroid.fscm.data.NamespaceProfile
 import com.google.samples.apps.nowinandroid.fscm.data.OperationsWorkbench
@@ -127,6 +134,7 @@ class SettingsLocalizationScreenTest {
         val language = mutableStateOf(AppLanguage.System)
         val displayMode = mutableStateOf(DisplayMode.FULL)
         val showMore = mutableStateOf(false)
+        var openedRoutes = false
         var updateChecks = 0
         var switchedWorkspace: Long? = null
         val warehouses = listOf(NamespaceProfile(id = 7, name = "Demo warehouse A"), NamespaceProfile(id = 8, name = "Demo warehouse B"))
@@ -134,7 +142,7 @@ class SettingsLocalizationScreenTest {
         compose.setContent {
             LocalizedContent {
                 if (showMore.value) {
-                    MoreSettingsScreen(TerminalFindState(), displayPolicy, { opened = it })
+                    MoreSettingsScreen(TerminalFindState(), displayPolicy, { opened = it }, { openedRoutes = true })
                 } else {
                     ProfileScreen(
                         onOpenFeature = {
@@ -183,9 +191,111 @@ class SettingsLocalizationScreenTest {
         compose.runOnIdle { assertEquals(FeatureRoute.PdaSettings, opened) }
         compose.onNodeWithText(text(R.string.feature_edge_nodes)).performClick()
         compose.runOnIdle { assertEquals(FeatureRoute.EdgeNodes, opened) }
+        scrollTo(text(R.string.center_routes_title))
+        compose.onNodeWithText(text(R.string.center_routes_title)).performClick()
+        compose.runOnIdle { assertEquals(true, openedRoutes) }
         scrollTo(text(R.string.terminal_find_title))
         compose.onNodeWithText(text(R.string.terminal_find_title)).assertIsDisplayed()
         saveImage("more-settings-zh-large-font")
+    }
+
+    @Test
+    fun centerRoutesShowActualConnectionAndKeepManualChoiceDuringFailover() {
+        val selected = CenterLine("a.example.org", "192.0.2.1", "TH", false)
+        val backup = CenterLine("b.example.org", "192.0.2.2", "CN", false)
+        val now = 1_800_000_000_000L
+        val state = CenterRouteStatus(
+            network = "wifi", version = 7, lines = listOf(backup, selected),
+            manual = selected, effective = backup, recommended = backup, reason = "failover",
+            business = CenterBusiness(now, "base.example.org", "", "192.0.2.3", false, 6),
+            probes = listOf(
+                CenterProbe(selected.host, selected.ip, null, 0, 3, "timeout", now),
+                CenterProbe(backup.host, backup.ip, 85, 3, 3, "", now),
+            ),
+        )
+        val switches = mutableListOf<CenterLine?>()
+        var tests = 0
+        compose.setContent {
+            LocalizedContent {
+                CenterRoutesPanel(state, CenterLineSelection(), { tests++ }, { switches.add(it) }, {})
+            }
+        }
+        compose.onNodeWithText("192.0.2.3", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.center_routes_bypass)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.center_routes_retest)).performClick()
+        scrollTo(selected.ip)
+        compose.onNodeWithText(selected.ip).assertIsSelected().assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.center_routes_timeout)).assertIsDisplayed()
+        scrollTo(backup.ip)
+        compose.onNodeWithText(text(R.string.center_routes_recommended)).performClick()
+        scrollTo(text(R.string.center_routes_auto))
+        compose.onNodeWithText(text(R.string.center_routes_auto)).performClick()
+        compose.runOnIdle {
+            assertEquals(1, tests)
+            assertEquals(listOf(backup, null), switches)
+        }
+    }
+
+    @Test
+    fun centerRoutesOnlyAttachTestResultsToTheConnectedEndpoint() {
+        val line = CenterLine("a.example.org", "2001:db8::7", "CN", false)
+        val now = 1_800_000_000_000L
+        val last = CenterBusiness(now, line.host, line.ip, "2001:db8:0:0:0:0:0:7", false, 7)
+        val status = CenterRouteStatus(
+            network = "wifi",
+            version = 7,
+            lines = listOf(line),
+            effective = line,
+            business = last,
+            probes = listOf(CenterProbe(line.host, line.ip, 126, 2, 3, "timeout", now)),
+        )
+        assertEquals(line, status.lastConnectedLine())
+        listOf(
+            last.copy(proxy = true),
+            last.copy(host = "b.example.org"),
+            last.copy(ip = ""),
+            last.copy(actualIp = ""),
+            last.copy(actualIp = "2001:db8::9"),
+            last.copy(version = 6),
+        ).forEach { assertEquals(null, status.copy(business = it).lastConnectedLine()) }
+        compose.setContent {
+            LocalizedContent { CenterRoutesPanel(status, CenterLineSelection(), {}, {}, {}) }
+        }
+        val resources = context.createConfigurationContext(configuration())
+        val latency = resources.getString(R.string.center_routes_latency, 126)
+        val summary = resources.getString(R.string.center_routes_result, latency, 2, 3)
+        compose.onNodeWithText(summary).assertIsDisplayed()
+        scrollTo(text(R.string.center_routes_last))
+        compose.onNodeWithText(text(R.string.center_routes_last)).assertIsDisplayed()
+    }
+
+    @Test
+    fun centerRoutesLocalizeProxyAndVerificationFailuresOnNarrowScreens() {
+        val line = CenterLine("direct.example.org", "2001:db8:3:4:5:6:7:8", "CN", false)
+        val state = CenterRouteStatus(
+            network = "vpn",
+            version = 4,
+            lines = listOf(line),
+            reason = "dns",
+            business = CenterBusiness(1_800_000_000_000L, "base.example.org", "", "", true, 4),
+            probes = listOf(CenterProbe(line.host, line.ip, null, 0, 3, "identity", 1_800_000_000_000L)),
+        )
+        compose.setContent {
+            LocalizedContent {
+                CenterRoutesPanel(state, CenterLineSelection(failed = line), {}, {}, {})
+            }
+        }
+        listOf("en", "zh-Hans", "th", "my").forEach { tag ->
+            compose.runOnIdle { languageTag.value = tag }
+            compose.onNodeWithText(text(R.string.center_routes_title)).assertIsDisplayed()
+            val proxy = context.createConfigurationContext(configuration()).getString(R.string.center_routes_proxy, text(R.string.common_unknown))
+            scrollTo(proxy)
+            compose.onNodeWithText(proxy).assertIsDisplayed()
+            scrollTo(text(R.string.center_routes_rejected))
+            compose.onNodeWithText(text(R.string.center_routes_identity)).assertIsNotEnabled()
+            compose.onNodeWithText(text(R.string.center_routes_rejected)).assertIsDisplayed()
+        }
+        saveImage("center-routes-my-large-font")
     }
 
     private fun assertAppTitlesAcrossLocales() {
@@ -219,6 +329,7 @@ class SettingsLocalizationScreenTest {
         CompositionLocalProvider(
             LocalContext provides localized,
             LocalConfiguration provides configuration,
+            LocalResources provides localized.resources,
             LocalDensity provides Density(density.density, configuration.fontScale),
         ) { FscmTheme { content() } }
     }

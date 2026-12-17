@@ -65,6 +65,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -215,6 +216,17 @@ class TerminalFindService : Service() {
 
     private fun observeSession() {
         if (sessionJob != null) return
+        serviceScope.launch {
+            terminalRepository.diagnosticsChanged.conflate().collect {
+                delay(750)
+                try {
+                    if (terminalRepository.maintainCenterPresence()) startCenterPresence()
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    Log.w(LOG_TAG, "Route diagnostics deferred until next heartbeat", error)
+                }
+            }
+        }
         hourlyRetryJob = serviceScope.launch {
             retryIdleTerminalHourly(
                 isIdle = {

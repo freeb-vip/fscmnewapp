@@ -261,6 +261,7 @@ fun FscmApp(
     val terminalFindState by rootViewModel.terminalFindState.collectAsStateWithLifecycle()
     val appUpdateMessage by appUpdateViewModel.message.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var centerRoutesOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val devicePermissionLauncher = rememberLauncherForActivityResult(
@@ -346,6 +347,7 @@ fun FscmApp(
                             onUsernameChanged = rootViewModel::onLoginUsernameChanged,
                             onRefreshCaptcha = rootViewModel::refreshLoginCaptcha,
                             onLogin = rootViewModel::login,
+                            onOpenCenterRoutes = { centerRoutesOpen = true },
                         )
                         else -> MainShell(
                             session = session,
@@ -358,10 +360,17 @@ fun FscmApp(
                             onUpdateDisplayMode = rootViewModel::updateDisplayMode,
                             onCheckForUpdate = appUpdateViewModel::checkManually,
                             terminalFindState = terminalFindState,
+                            onOpenCenterRoutes = { centerRoutesOpen = true },
                         )
                     }
                 }
             }
+            CenterRouteOverlay(
+                snackbarHostState = snackbarHostState,
+                visible = centerRoutesOpen,
+                onOpen = { centerRoutesOpen = true },
+                onDismiss = { centerRoutesOpen = false },
+            )
             AppUpdateDialog(
                 state = appUpdateState,
                 onDownload = appUpdateViewModel::startDownload,
@@ -526,6 +535,7 @@ private fun LoginScreen(
     onUsernameChanged: (String) -> Unit,
     onRefreshCaptcha: (String) -> Unit,
     onLogin: (String, String, String) -> Unit,
+    onOpenCenterRoutes: () -> Unit,
 ) {
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -693,6 +703,16 @@ private fun LoginScreen(
                     Text(stringResource(R.string.login))
                 }
             }
+            TextButton(
+                onClick = {
+                    keyboardController?.hide()
+                    onOpenCenterRoutes()
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.center_routes_title))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+            }
         }
     }
 }
@@ -793,6 +813,7 @@ private fun MainShell(
     onUpdateDisplayMode: (DisplayMode) -> Unit,
     onCheckForUpdate: () -> Unit,
     terminalFindState: TerminalFindState,
+    onOpenCenterRoutes: () -> Unit,
 ) {
     val rootViewModel: FscmRootViewModel = hiltViewModel()
     val workbenchViewModel: WorkbenchViewModel = hiltViewModel()
@@ -916,10 +937,18 @@ private fun MainShell(
             onRealtimeRefresh = realtimeViewModel::refresh,
             onRealtimeSelect = realtimeViewModel::select,
             settingsContent = {
+                val routes by hiltViewModel<CenterRoutesViewModel>().status.collectAsStateWithLifecycle()
                 MoreSettingsScreen(
                     terminalFindState = terminalFindState,
+                    lastConnection = routes.business?.let { last ->
+                        stringResource(
+                            if (last.proxy) R.string.center_routes_proxy else R.string.center_routes_actual,
+                            last.actualIp.ifBlank { stringResource(R.string.common_unknown) },
+                        )
+                    },
                     displayPolicy = displayPolicy,
                     onOpenFeature = { featureRoute = it },
+                    onOpenCenterRoutes = onOpenCenterRoutes,
                 )
             },
             route = featureRoute,
@@ -2216,6 +2245,8 @@ internal fun MoreSettingsScreen(
     terminalFindState: TerminalFindState,
     displayPolicy: FscmDisplayPolicy,
     onOpenFeature: (FeatureRoute) -> Unit,
+    onOpenCenterRoutes: () -> Unit,
+    lastConnection: String? = null,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2234,6 +2265,14 @@ internal fun MoreSettingsScreen(
                 title = stringResource(R.string.feature_edge_nodes),
                 displayPolicy = displayPolicy,
                 onClick = { onOpenFeature(FeatureRoute.EdgeNodes) },
+            )
+        }
+        item {
+            SettingsNavigationCard(
+                title = stringResource(R.string.center_routes_title),
+                subtitle = lastConnection ?: stringResource(R.string.center_routes_summary),
+                displayPolicy = displayPolicy,
+                onClick = onOpenCenterRoutes,
             )
         }
         item { TerminalFindSettingsCard(terminalFindState, displayPolicy) }

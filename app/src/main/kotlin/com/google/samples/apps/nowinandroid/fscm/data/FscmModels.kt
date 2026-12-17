@@ -511,6 +511,7 @@ data class EdgeTerminalRegistrationRequest(
     @SerialName("lan_ip") val lanIp: String,
     val capabilities: List<String>,
     @SerialName("center_routes") val centerRoutes: List<CenterRouteUse> = emptyList(),
+    @SerialName("center_route_diagnostics") val centerRouteDiagnostics: CenterRouteDiagnostics? = null,
 )
 
 @Serializable

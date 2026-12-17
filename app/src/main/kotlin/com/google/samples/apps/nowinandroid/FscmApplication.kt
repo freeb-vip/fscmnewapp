@@ -90,9 +90,16 @@ class FscmApplication : Application(), ImageLoaderFactory, Configuration.Provide
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: android.app.Activity) = refreshReferences()
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
-            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            private var started = 0
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (++started == 1) centerRouting.setForeground(true)
+            }
+
             override fun onActivityPaused(activity: android.app.Activity) = Unit
-            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) {
+                if (--started == 0) centerRouting.setForeground(false)
+            }
+
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
         })

@@ -1069,6 +1069,8 @@ class EdgeTerminalRepository @Inject constructor(
     private var lastRegistrationKey = ""
     private var lastRegistrationAtMillis = 0L
 
+    internal val diagnosticsChanged get() = centerRouting.diagnosticsChanged
+
     suspend fun registerCurrentTerminal() {
         maintainCenterPresence()
     }
@@ -1088,6 +1090,7 @@ class EdgeTerminalRepository @Inject constructor(
             ).joinToString(":")
             val request = registration("", lanIp).copy(
                 centerRoutes = centerRouting.recentRoutes(session.currentNamespace.id),
+                centerRouteDiagnostics = centerRouting.diagnostics(session.currentNamespace.id),
             )
             val needsRegistration = registrationKey != lastRegistrationKey ||
                 now - lastRegistrationAtMillis >= REGISTRATION_INTERVAL_MS
