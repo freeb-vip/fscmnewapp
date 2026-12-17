@@ -182,7 +182,7 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                                     OutlinedButton(onClick = { vm.edit(true) }) { Text(stringResource(R.string.cw_resume)) }
                                 }
                                 state.latest?.let { latest ->
-                                    if (latest.status == "duplicate" || latest.status == "review") {
+                                    if (state.tab == ContainerTab.Recent && (latest.status == "duplicate" || latest.status == "review")) {
                                         EventLine(latest, vm)
                                     }
                                 }
@@ -203,6 +203,14 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                     state.linking -> R.string.cw_link
                     draft != null || run.location.isBlank() -> R.string.inbound_scan_location
                     else -> R.string.cw_scan
+                }
+                if (draft != null && draft.location.isNotBlank()) {
+                    Text(
+                        stringResource(R.string.cw_target_location, draft.location),
+                        fontWeight = FontWeight.Bold,
+                        color = FscmBrandDeep,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
                 PdaScanInput(
                     title = stringResource(title),
@@ -372,6 +380,10 @@ private fun ExceptionReason(reason: String) {
 }
 
 @Composable
+private fun firstReceiptInfo(event: ContainerEvent): String =
+    stringResource(R.string.cw_dup_info, event.firstLocation.ifBlank { "—" }, event.firstOperator.ifBlank { "—" }, localScanTime(event.firstAt).ifBlank { "—" })
+
+@Composable
 private fun EventLine(event: ContainerEvent, vm: ContainerWorkViewModel) {
     val duplicate = event.status == "duplicate"
     val review = event.status == "review"
@@ -394,7 +406,7 @@ private fun EventLine(event: ContainerEvent, vm: ContainerWorkViewModel) {
         else -> R.string.cw_processed
     }
     Text(stringResource(status) + if (duplicate) "" else " · " + event.location, color = color)
-    if (duplicate) Text(stringResource(R.string.cw_dup_info, event.firstLocation.ifBlank { "—" }, event.firstOperator.ifBlank { "—" }, localScanTime(event.firstAt).ifBlank { "—" }), color = color)
+    if (duplicate) Text(firstReceiptInfo(event), color = color)
     if (vm.state.value.active && event.reason.isBlank() && (duplicate || review) && event.id !in vm.state.value.progress.linkedSources) {
         TextButton(onClick = { vm.tab(ContainerTab.Missing, event) }) { Text(stringResource(R.string.cw_pick)) }
     }
@@ -426,14 +438,20 @@ private fun ExceptionEditor(state: ContainerWorkState, draft: ContainerDraft, vm
             }
         }
         if (draft.reason == "duplicate") {
-            if (draft.source.isNotEmpty()) Text(draft.raw, color = FscmDangerInk)
-            val used = state.progress.linkedSources
-            state.events.filter { it.status == "duplicate" && it.reason.isBlank() && it.id !in used && it.plan != draft.plan }.take(5).forEach { source ->
-                FilterChip(
-                    selected = draft.source == source.id,
-                    onClick = { vm.draft(draft.copy(source = source.id, raw = source.raw)) },
-                    label = { Text(source.raw + " · " + localScanTime(source.at)) },
-                )
+            val linked = state.events.firstOrNull { it.id == draft.source }
+            if (linked != null) {
+                Text(state.catalog?.plans?.get(linked.plan)?.code ?: draft.raw, color = FscmDangerInk, fontWeight = FontWeight.Bold)
+                Text(firstReceiptInfo(linked), color = FscmDangerInk)
+            }
+            if (linked == null || state.linking) {
+                val used = state.progress.linkedSources
+                state.events.filter { it.status == "duplicate" && it.reason.isBlank() && it.id !in used && it.plan != draft.plan }.take(5).forEach { source ->
+                    FilterChip(
+                        selected = draft.source == source.id,
+                        onClick = { vm.draft(draft.copy(source = source.id, raw = source.raw)) },
+                        label = { Text(source.raw + " · " + localScanTime(source.at)) },
+                    )
+                }
             }
             OutlinedButton(onClick = { vm.edit(true, !state.linking) }) { Text(stringResource(if (state.linking) R.string.common_cancel else R.string.cw_link)) }
         }
@@ -449,7 +467,6 @@ private fun ExceptionEditor(state: ContainerWorkState, draft: ContainerDraft, vm
                 }
             }
             if (draft.photos.size > 1 && draft.photos.distinctBy { it.sha256 }.size < 2) Text(stringResource(R.string.cw_different), color = FscmDangerInk)
-            Text(draft.location.ifBlank { stringResource(R.string.inbound_scan_location) }, fontWeight = FontWeight.Bold, color = FscmBrandDeep)
         }
         FlowRow {
             TextButton(onClick = { vm.edit(false) }) { Text(stringResource(R.string.cw_later)) }

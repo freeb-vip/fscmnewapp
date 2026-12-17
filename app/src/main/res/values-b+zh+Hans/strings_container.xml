@@ -42,4 +42,5 @@
     <string name="cw_location_count">%1$s · %2$d 箱</string>
     <string name="cw_exception_received">异常实收</string>
     <string name="cw_duplicate_attempts">本机重复扫码记录 · 不计入实收</string>
+    <string name="cw_target_location">本箱入库库位 · %1$s</string>
 </resources>

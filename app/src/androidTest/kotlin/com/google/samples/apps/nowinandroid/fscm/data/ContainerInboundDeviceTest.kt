@@ -1,0 +1,225 @@
+/*
+ * Copyright 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.google.samples.apps.nowinandroid.fscm.data
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.util.Log
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.samples.apps.nowinandroid.R
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmTheme
+import com.google.samples.apps.nowinandroid.core.testing.repository.TestUserDataRepository
+import com.google.samples.apps.nowinandroid.fscm.device.ReceivingScanFeedback
+import com.google.samples.apps.nowinandroid.fscm.device.ScannerManager
+import com.google.samples.apps.nowinandroid.fscm.ui.ContainerTab
+import com.google.samples.apps.nowinandroid.fscm.ui.ContainerWorkViewModel
+import com.google.samples.apps.nowinandroid.fscm.ui.InboundSessionScreen
+import com.google.samples.apps.nowinandroid.fscm.ui.containerProgress
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+import java.lang.reflect.Proxy
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ContainerInboundDeviceTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun localBurstDuplicateAndEvidenceSurviveReopen() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        compose.activityRule.scenario.onActivity {
+            it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+        val name = "field-test-" + UUID.randomUUID()
+        val folder = File(app.cacheDir, name).also { check(it.mkdirs()) }
+        val context = object : ContextWrapper(app) {
+            var dedicated = false
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File {
+                dedicated = true
+                return folder
+            }
+        }
+        val identity = DeviceIdentityManager(context)
+        val clock = TrustedClock(context)
+        val sessions = SessionStore(context, Json, SessionCipher(context), identity, OfflineLeaseVerifier(), clock)
+        check(sessions.current() == SessionState() && context.dedicated)
+        sessions.applyAuth(AuthPayload(user = UserProfile(id = 2, name = "Test"), currentNamespace = NamespaceProfile(id = 3)))
+        val transport = Proxy.newProxyInstance(
+            FscmRetrofitApi::class.java.classLoader,
+            arrayOf(FscmRetrofitApi::class.java),
+        ) { _, method, _ -> error("Unexpected network call: " + method.name) } as FscmRetrofitApi
+        val api = FscmApiClient(CenterRouting(context, Json), transport, sessions, Json, identity, clock)
+        val scheduler = ContainerSyncScheduler(context)
+        val key = UUID.randomUUID().toString().encodeToByteArray()
+        System.loadLibrary("sqlcipher")
+        val run = ContainerRun(userId = 2, namespaceId = 3, sessionId = 4, containerId = 5, device = "test", warehouse = "WH")
+        val catalog = ContainerCatalog(
+            (1L..110L).map {
+                ContainerBox(it, label = "BOX" + it.toString().padStart(8, '0'), sku = "TX204", planned = it != 100L, eligible = true, inContainer = it != 100L, quantity = 200)
+            },
+        )
+        suspend fun reopen(block: suspend (FscmDatabase, ContainerInboundRepository) -> Unit) {
+            val db = Room.databaseBuilder(app, FscmDatabase::class.java, name)
+                .openHelperFactory(SupportOpenHelperFactory(key.copyOf())).build()
+            try {
+                val repository = ContainerInboundRepository(
+                    context, db, api, sessions, identity, scheduler,
+                    WarehouseLocationRepository(api, sessions, db.warehouseLocationDao()),
+                    LocalSkuCatalogRepository(api, sessions, db),
+                    BoxLabelMappingRepository(api, sessions, db.boxLabelMappingDao(), db), Json,
+                )
+                block(db, repository)
+            } finally {
+                db.close()
+            }
+        }
+        suspend fun photo(repo: ContainerInboundRepository, role: String, color: Int) {
+            val file = repo.cameraFile(run)
+            val image = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+            image.eraseColor(color)
+            file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            image.recycle()
+            repo.attach(run, role, file)
+        }
+        try {
+            reopen { db, repo ->
+                db.warehouseLocationDao().upsertAll(
+                    listOf("A-03-02", "A-05-03").mapIndexed { i, code ->
+                        LocalWarehouseLocationEntity(2, 3, i + 1L, 1, "WH", "WH", 1, "A", "A", code, code, "storage", true, "", 1)
+                    },
+                )
+                val dao = db.containerInbound()
+                dao.create(run)
+                repo.capture(run, catalog, "A-03-02")
+                val times = catalog.boxes.take(100).map { box ->
+                    val start = System.nanoTime()
+                    val event = requireNotNull(repo.capture(run, catalog, box.label))
+                    assertEquals("local", event.status)
+                    (System.nanoTime() - start) / 1000000.0
+                }.sorted()
+                Log.i("InboundDeviceTest", "100 captures, p50=" + times[49] + " p95=" + times[94] + " max=" + times.last())
+                val info = InboundContainers(0, "WH", "CO-TEST", items = listOf(InboundContainer(5, "TEST-1", 109)))
+                fun cache(k: String, data: String) = OfflineCacheEntity(userId = 2, namespaceId = 3, cacheKey = k, payload = data, updatedAt = 1)
+                db.offlineCacheDao().upsertAll(
+                    listOf(
+                        cache("container-list:4", Json.encodeToString(info)),
+                        cache("container-box:4:5:0:", "1"),
+                        cache("container-box:4:5:0:0", Json.encodeToString(catalog.boxes)),
+                    ),
+                )
+                val feedback = ReceivingScanFeedback(app)
+                val vm = ContainerWorkViewModel(repo, feedback, ScannerManager(app, TestUserDataRepository(), feedback))
+                try {
+                    vm.load(4)
+                    compose.waitUntil(15000) { vm.state.value.progress.collected.size == 100 }
+                    compose.setContent { FscmTheme { InboundSessionScreen(4, vm) } }
+                    fun scan(text: String, suffix: Int) {
+                        compose.onNode(hasSetTextAction()).assertIsFocused()
+                        val instrument = InstrumentationRegistry.getInstrumentation()
+                        instrument.sendStringSync(text)
+                        instrument.sendKeyDownUpSync(suffix)
+                    }
+                    scan(catalog.boxes.first().label, KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.latest?.status == "duplicate" }
+                    val repeat = requireNotNull(vm.state.value.latest)
+                    assertEquals("A-03-02", repeat.firstLocation)
+                    fun tap(label: Int) {
+                        val title = app.getString(label)
+                        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
+                        compose.onAllNodesWithText(title)[0].performClick()
+                    }
+                    tap(R.string.cw_pick)
+                    compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Missing }
+                    tap(R.string.cw_exception)
+                    compose.waitUntil(10000) { vm.state.value.editing && vm.state.value.run?.draft != null }
+                    compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsNotEnabled()
+                    val unlocated = ContainerDraft(101, "duplicate", repeat.raw, repeat.id)
+                    assertEquals(unlocated, vm.state.value.run?.draft)
+                    compose.onNodeWithText("A-03-02", substring = true).assertIsDisplayed()
+                    scan("A-05-03", KeyEvent.KEYCODE_TAB)
+                    compose.waitUntil(10000) { vm.state.value.run?.draft?.location == "A-05-03" }
+                    compose.onNodeWithText(app.getString(R.string.cw_target_location, "A-05-03")).assertIsDisplayed()
+                    assertEquals("A-03-02", vm.state.value.run?.location)
+                    compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsNotEnabled()
+                    repo.saveDraft(run, unlocated)
+                } finally {
+                    vm.viewModelScope.cancel()
+                }
+                photo(repo, "first", Color.BLUE)
+                assertEquals(0, dao.end(run.id))
+                assertTrue(runCatching { repo.capture(run, catalog, "", confirm = true) }.isFailure)
+            }
+            reopen { db, repo ->
+                val draft = requireNotNull(db.containerInbound().run(run.id)?.draft)
+                assertEquals("first", draft.photos.single().role)
+                photo(repo, "current", Color.RED)
+                assertTrue(runCatching { repo.capture(run, catalog, "", confirm = true) }.isFailure)
+                repo.capture(run, catalog, "A-05-03", editing = true)
+                val receipt = requireNotNull(repo.capture(run, catalog, "", confirm = true))
+                assertEquals(101L, receipt.plan)
+                assertEquals("A-05-03", receipt.location)
+                repo.finish(run)
+            }
+            reopen { db, repo ->
+                val rows = repo.events(run.id).first()
+                val progress = containerProgress(catalog, rows)
+                assertEquals((1L..102L).toList(), rows.map { it.seq }.sorted())
+                assertEquals(101, progress.collected.size)
+                assertEquals(1, progress.extra.size)
+                assertEquals(1, progress.exceptions.size)
+                assertEquals(1, progress.duplicateAttempts.size)
+                assertEquals(9, progress.missing.size)
+                assertTrue(rows.all { it.pending })
+                assertTrue(rows.first().photoPending)
+                assertEquals(2, rows.first().photos.count { repo.photoFile(run, it.id).length() == it.size })
+                assertTrue(db.containerInbound().run(run.id)?.ending == true)
+            }
+        } finally {
+            sessions.clear()
+            app.deleteDatabase(name)
+            folder.deleteRecursively()
+        }
+    }
+}

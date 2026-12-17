@@ -42,4 +42,5 @@
     <string name="cw_location_count">%1$s · %2$d กล่อง</string>
     <string name="cw_exception_received">รับเข้ากรณีพิเศษแล้ว</string>
     <string name="cw_duplicate_attempts">การสแกนซ้ำในเครื่องนี้ · ไม่นับรวมยอดรับเข้า</string>
+    <string name="cw_target_location">ตำแหน่งรับกล่องนี้ · %1$s</string>
 </resources>

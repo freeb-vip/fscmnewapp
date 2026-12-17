@@ -42,4 +42,5 @@
     <string name="cw_location_count">%1$s · %2$d cartons</string>
     <string name="cw_exception_received">Exception receipts</string>
     <string name="cw_duplicate_attempts">Duplicate scans on this device · excluded from receipts</string>
+    <string name="cw_target_location">This box · %1$s</string>
 </resources>

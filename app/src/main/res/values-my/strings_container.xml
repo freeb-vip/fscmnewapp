@@ -42,4 +42,5 @@
     <string name="cw_location_count">%1$s · %2$d ပုံး</string>
     <string name="cw_exception_received">ခြွင်းချက်ဖြင့် လက်ခံပြီး</string>
     <string name="cw_duplicate_attempts">ဤစက်တွင် ထပ်ဖတ်ထားသော မှတ်တမ်းများ · လက်ခံစာရင်းတွင် မရေတွက်ပါ</string>
+    <string name="cw_target_location">ဤပုံးထားမည့်နေရာ · %1$s</string>
 </resources>
