@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -60,6 +61,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -119,6 +121,7 @@ private class RouteSession(
     var round: Job? = null
     var fullRound = false
     var nextTest = 0L
+    var nextDns = 0L
     var completed: CenterProbeRound? = null
     val version get() = snapshot?.version ?: 0L
 }
@@ -227,7 +230,14 @@ class CenterRouting @Inject constructor(
     }
 
     private fun saveMeasurements(run: RouteSession) {
-        val items = run.policy.results
+        val results = run.policy.results
+        // Older centers accept up to 64 samples. Keep the active and recommended routes in a full manifest.
+        val items = if (results.size <= 64) {
+            results
+        } else {
+            val priority = listOfNotNull(run.policy.effective, run.policy.manual, run.policy.recommended).map { it.target() }
+            results.sortedByDescending { CenterTarget(it.host, it.ip) in priority }.take(64)
+        }
         if (run.completed?.items == items) return
         val at = maxOf(System.currentTimeMillis(), (run.completed?.atMs ?: 0L) + 1)
         run.completed = CenterProbeRound(at, run.version, items)
@@ -320,12 +330,25 @@ class CenterRouting @Inject constructor(
             type == "cellular" -> context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty().uppercase()
             else -> ""
         }
+        val policy = CenterRoutePolicy(lines, region, manual, reason)
+        val fallback = direct.newBuilder().connectionPool(ConnectionPool())
+            .addNetworkInterceptor { chain ->
+                // System DNS may return the very LAN endpoint rejected by a pinned identity probe.
+                val connection = chain.connection()
+                if (connection != null && connection.route().proxy.type() == Proxy.Type.DIRECT) {
+                    val remote = connection.socket().inetAddress
+                    if (remote.isPrivateCenterAddress() && synchronized(this) { policy.rejectedAddress(base.host, remote) }) {
+                        throw IOException("Center identity mismatch on DNS fallback")
+                    }
+                }
+                chain.proceed(chain.request())
+            }.build()
         val run = RouteSession(
             network,
             manifest,
-            CenterRoutePolicy(lines, region, manual, reason),
+            policy,
             if (!changed) old.since else System.currentTimeMillis(),
-            direct.newBuilder().connectionPool(ConnectionPool()).build(),
+            fallback,
         )
         session = run
         if (manual != null && previous != null && !old.policy.isAvailable(previous)) {
@@ -468,7 +491,7 @@ class CenterRouting @Inject constructor(
             if (!retestLock.tryLock()) return@launch
             try {
                 val run = current()
-                if (run.policy.lines.isEmpty()) {
+                if (run.snapshot == null) {
                     synchronized(this@CenterRouting) {
                         if (session === run) mutableStatus.value = mutableStatus.value.copy(testing = true)
                     }
@@ -485,23 +508,64 @@ class CenterRouting @Inject constructor(
         }
     }
 
+    private suspend fun resolveLan(run: RouteSession): List<CenterLine>? {
+        val network = run.network.net ?: return emptyList()
+        val manifest = run.snapshot ?: return emptyList()
+        if (!base.isHttps || base.port != 443) return emptyList()
+        // Android DNS can outlive a coroutine timeout. Never wait for it on a business request.
+        val lookup = run.scope.async {
+            try {
+                val answers = network.getAllByName(base.host).toList()
+                val local = connectivity.getLinkProperties(network)?.linkAddresses.orEmpty().map { it.address }
+                dnsLanLines(base.host, answers, local, manifest.routes)
+            } catch (_: IOException) {
+                null
+            }
+        }
+        return withTimeoutOrNull(1_500L) { lookup.await() }
+    }
+
+    private fun replaceDns(run: RouteSession, discovered: List<CenterLine>) {
+        for (line in run.policy.updateDns(discovered)) {
+            run.recovering.remove(line)?.cancel()
+            val pool = run.clients.remove(line)?.client?.connectionPool
+            if (pool != null) scope.launch { pool.evictAll() }
+        }
+    }
+
     @Synchronized
     private fun test(run: RouteSession, full: Boolean) {
-        if (run !== session || run.policy.lines.isEmpty()) return
-        if (!full && SystemClock.elapsedRealtime() < run.nextTest) return
+        if (run !== session || run.network.net == null || run.snapshot == null) return
+        val now = SystemClock.elapsedRealtime()
+        val dueForRound = full || now >= run.nextTest
+        if (!dueForRound && now < run.nextDns) return
         if (run.round != null) {
             if (!full || run.fullRound) return
             run.round?.cancel()
         }
         val policy = run.policy
-        val first = policy.effective
-        val country = policy.country
         run.pending.clear()
         run.changedDuringRound.clear()
         run.fullRound = full
         val job = run.scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val token = coroutineContext[Job]
-            val results = probeCenterLines(policy.lines, first, country, full, { backgroundSample(run, it) }) { line, result ->
+            val discovered = resolveLan(run)
+            val (lines, first, country) = synchronized(this@CenterRouting) {
+                if (run.round !== token || current() !== run) return@launch
+                val existing = policy.lines.filter { it.dnsLan }
+                // A transient lookup failure can retain a previously verified address only until the next round.
+                val local = discovered ?: if (dueForRound) emptyList() else existing
+                run.nextDns = SystemClock.elapsedRealtime() + if (discovered == null) RECOVERY_DELAY_MS else 60_000L
+                if (local == existing && !dueForRound) {
+                    run.round = null
+                    publish(run)
+                    return@launch
+                }
+                if (local != existing) replaceDns(run, local)
+                publish(run)
+                Triple(policy.lines, policy.effective, policy.country)
+            }
+            val results = probeCenterLines(lines, first, country, full, { backgroundSample(run, it) }) { line, result ->
                 synchronized(this@CenterRouting) {
                     if (run === session && run.round === token) {
                         run.pending[line] = result
@@ -513,10 +577,10 @@ class CenterRouting @Inject constructor(
                 }
             }
             synchronized(this@CenterRouting) {
-                if (run !== session || run.round !== token) return@synchronized
+                if (run.round !== token || current() !== run) return@synchronized
                 run.round = null
                 policy.finishRound(results, run.changedDuringRound + run.recovering.keys)
-                val retryAll = policy.effective == null && policy.lines.size > 1
+                val retryAll = policy.effective == null && policy.lines.isNotEmpty()
                 run.nextTest = SystemClock.elapsedRealtime() + if (retryAll) RECOVERY_DELAY_MS else ROUTE_VALID_MS
                 saveMeasurements(run)
                 for (line in listOfNotNull(policy.manual, first).distinct()) {
@@ -526,7 +590,7 @@ class CenterRouting @Inject constructor(
             }
         }
         run.round = job
-        publish(run)
+        if (dueForRound) publish(run)
         job.start()
     }
 
@@ -541,10 +605,10 @@ class CenterRouting @Inject constructor(
     internal suspend fun selectLine(line: CenterLine): Boolean = withContext(Dispatchers.IO) {
         ready.await()
         val run = current()
-        if (line !in run.policy.lines) return@withContext false
+        if (!synchronized(this@CenterRouting) { line in run.policy.lines }) return@withContext false
         val result = sample(run, line)
         synchronized(this@CenterRouting) {
-            if (run !== current()) return@synchronized false
+            if (run !== current() || line !in run.policy.lines) return@synchronized false
             if (result.latencyMs == null) {
                 failed(run, line, line.summarize(listOf(result), System.currentTimeMillis()))
                 saveMeasurements(run)
@@ -562,7 +626,7 @@ class CenterRouting @Inject constructor(
 
     @Synchronized
     private fun failed(run: RouteSession, line: CenterLine, probe: CenterProbe? = null) {
-        if (session !== run) return
+        if (session !== run || line !in run.policy.lines) return
         run.changedDuringRound.add(line)
         if (run.policy.failed(line, probe)) {
             scheduleRecovery(run, line)

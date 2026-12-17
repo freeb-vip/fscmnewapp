@@ -174,7 +174,7 @@ internal suspend fun probeCenterLines(
         lines
     } else {
         val best = rankCenterLines(lines, results, country).filter { results.getValue(it).successes > 0 }.take(2)
-        (best + listOfNotNull(current)).distinct().filter { it in lines }
+        (best + listOfNotNull(current) + lines.filter { it.dnsLan }).distinct().filter { it in lines }
     }
     repeat(2) { pass(followUp) }
     results

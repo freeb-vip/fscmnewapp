@@ -18,6 +18,10 @@ package com.google.samples.apps.nowinandroid.fscm.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 
 @Serializable
 data class CenterTarget(val host: String, val ip: String)
@@ -84,6 +88,31 @@ internal data class CenterRouteStatus(
 
 internal fun CenterLine.target() = CenterTarget(host, ip)
 
+// Published LAN entries always have a network allowlist. DNS candidates exist only in this session.
+internal val CenterLine.dnsLan: Boolean get() = lan && networks.isEmpty()
+
+internal fun InetAddress.isPrivateCenterAddress(): Boolean = when (this) {
+    is Inet4Address -> isSiteLocalAddress
+    is Inet6Address -> (address[0].toInt() and 0xfe) == 0xfc
+    else -> false
+}
+
+internal fun dnsLanLines(
+    host: String,
+    answers: List<InetAddress>,
+    localAddresses: List<InetAddress>,
+    published: List<CenterLine>,
+): List<CenterLine> {
+    // An explicitly published address must still pass its configured subnet restrictions.
+    val configured = published.filter { it.host == host }.map { InetAddress.getByName(it.ip) }.toSet()
+    return answers.asSequence()
+        .filter { it.isPrivateCenterAddress() && it !in localAddresses && it !in configured }
+        .map { HttpUrl.Builder().scheme("https").host(it.hostAddress!!.substringBefore('%')).build().host }
+        .distinct().sorted().take(4)
+        .map { CenterLine(host, it, country = "", lan = true) }
+        .toList()
+}
+
 internal data class CenterSample(val latencyMs: Long? = null, val error: String = "")
 
 internal fun CenterLine.summarize(samples: List<CenterSample>, atMs: Long): CenterProbe {
@@ -111,11 +140,27 @@ internal fun rankCenterLines(
 
 /** Mutable only under CenterRouting's lock. Each network and manifest generation has its own policy. */
 internal class CenterRoutePolicy(
-    val lines: List<CenterLine>,
+    lines: List<CenterLine>,
     var country: String,
     initialManual: CenterLine? = null,
     initialReason: String = "automatic",
 ) {
+    var lines = lines
+        private set
+
+    fun updateDns(discovered: List<CenterLine>): Set<CenterLine> {
+        val removed = lines.filterTo(mutableSetOf()) { it.dnsLan && it !in discovered }
+        lines = lines.filterNot { it.dnsLan } + discovered
+        unavailable.removeAll(removed)
+        measurements.keys.removeAll(removed)
+        if (manual in removed) {
+            manual = null
+            reason = "removed"
+        }
+        if (auto in removed) auto = recommended
+        return removed
+    }
+
     private val measurements = mutableMapOf<CenterLine, CenterProbe>()
     private val unavailable = mutableSetOf<CenterLine>()
     private var auto: CenterLine? = null
@@ -126,14 +171,19 @@ internal class CenterRoutePolicy(
     val ranked: List<CenterLine> get() = rankCenterLines(lines, measurements, country)
     val recommended: CenterLine? get() = ranked.firstOrNull { it !in unavailable && (measurements[it]?.successes ?: 0) > 0 }
     val effective: CenterLine? get() = manual?.takeUnless { it in unavailable } ?: auto?.takeUnless { it in unavailable }
-        ?: ranked.firstOrNull { it !in unavailable }
+        ?: ranked.firstOrNull { isAvailable(it) }
     val results: List<CenterProbe> get() = measurements.values.toList()
 
-    fun isAvailable(line: CenterLine) = line in lines && line !in unavailable
+    fun isAvailable(line: CenterLine) = line in lines && line !in unavailable &&
+        (!line.dnsLan || (measurements[line]?.successes ?: 0) > 0)
+
+    fun rejectedAddress(host: String, address: InetAddress): Boolean = measurements.any { (line, result) ->
+        line.host == host && result.error in setOf("tls", "identity") && InetAddress.getByName(line.ip) == address
+    }
 
     fun candidates(): List<CenterLine> {
         val first = effective
-        return listOfNotNull(first) + ranked.filter { it != first && it !in unavailable }
+        return listOfNotNull(first) + ranked.filter { it != first && isAvailable(it) }
     }
 
     fun manual(line: CenterLine, result: CenterProbe) {
@@ -197,7 +247,10 @@ internal class CenterRoutePolicy(
         val best = recommended ?: return
         val old = auto?.takeIf { it !in unavailable }?.let { measurements[it] }
         val next = measurements.getValue(best)
-        if (old == null || next.successRate > old.successRate ||
+        // Prefer a verified LAN over a public route even if the saving is below the usual 50 ms threshold.
+        val preferLan = best.lan && auto?.lan == false && next.latencyMs != null &&
+            old?.latencyMs != null && next.latencyMs <= old.latencyMs && next.successRate >= old.successRate
+        if (old == null || preferLan || next.successRate > old.successRate ||
             next.successRate == old.successRate && old.latencyMs != null && next.latencyMs != null &&
             old.latencyMs - next.latencyMs >= 50 && next.latencyMs * 5 <= old.latencyMs * 4
         ) {

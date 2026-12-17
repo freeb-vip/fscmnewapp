@@ -22,6 +22,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Test
+import java.net.InetAddress
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -39,6 +40,77 @@ class CenterRoutePolicyTest {
         durations.map { if (it <= 0) CenterSample(error = "timeout") else CenterSample(it.toLong()) },
         100L,
     )
+
+    private val dns = CenterLine(cn.host, "192.168.98.33", "", true)
+
+    @Test
+    fun dnsOnlyAddsUniquePrivateAnswersAndRespectsConfiguredAddresses() {
+        val addresses = listOf(
+            dns.ip, "127.0.0.1", "169.254.4.1", "::1", "fe80::1", "0.0.0.0", "8.8.8.8", "224.1.1.1",
+            dns.ip, "172.18.0.2", "10.0.0.1", "192.168.98.52", "fd00::3",
+        ).map { InetAddress.getByName(it) }
+        val restricted = dns.copy(ip = "10.0.0.1", country = "CN", networks = listOf("10.0.0.0/8"))
+        val found = dnsLanLines(cn.host, addresses, listOf(InetAddress.getByName("192.168.98.52")), listOf(restricted))
+        assertEquals(setOf(dns.ip, "172.18.0.2", "fd00::3"), found.map { it.ip }.toSet())
+        assertTrue(found.all { it.dnsLan && it.host == cn.host })
+    }
+
+    @Test
+    fun fastestHealthyLanOverridesPublicHysteresisButNotManualSelection() {
+        val route = CenterRoutePolicy(listOf(cn), "CN")
+        route.finishRound(mapOf(cn to cn.result(90)), emptySet())
+        route.updateDns(listOf(dns))
+        assertEquals(listOf(cn), route.candidates())
+        route.finishRound(mapOf(cn to cn.result(90), dns to dns.result(75, 0, 75)), emptySet())
+        assertEquals(cn, route.effective)
+        route.finishRound(mapOf(cn to cn.result(90), dns to dns.result(75, 75, 75)), emptySet())
+        assertEquals(dns, route.effective)
+        route.manual(cn, cn.result(90))
+        route.finishRound(mapOf(cn to cn.result(90), dns to dns.result(5)), emptySet())
+        assertEquals(cn, route.effective)
+        assertEquals(dns, route.recommended)
+        route.automatic()
+        assertEquals(dns, route.effective)
+        route.failed(dns)
+        assertEquals(cn, route.effective)
+        route.recovered(dns, dns.result(70))
+        assertEquals(dns, route.effective)
+    }
+
+    @Test
+    fun emptyManifestAllowsVerifiedDnsAndDropsStalePreferencesWhenResolutionChanges() {
+        val route = CenterRoutePolicy(emptyList(), "TH")
+        route.updateDns(listOf(dns))
+        assertNull(route.effective)
+        route.finishRound(mapOf(dns to dns.result(30).copy(error = "identity")), emptySet())
+        assertNull(route.recommended)
+        assertTrue(route.candidates().isEmpty())
+        assertTrue(route.rejectedAddress(dns.host, InetAddress.getByName(dns.ip)))
+        route.finishRound(mapOf(dns to dns.result(30)), emptySet())
+        assertFalse(route.rejectedAddress(dns.host, InetAddress.getByName(dns.ip)))
+        assertEquals(dns, route.effective)
+        route.manual(dns, dns.result(35))
+        val next = dns.copy(ip = "192.168.98.34")
+        assertEquals(setOf(dns), route.updateDns(listOf(next)))
+        assertNull(route.manual)
+        assertTrue(route.results.isEmpty())
+        assertTrue(route.candidates().isEmpty())
+        route.finishRound(mapOf(next to next.result(25)), emptySet())
+        assertEquals(next, route.effective)
+    }
+
+    @Test
+    fun automaticProbeChecksDnsThreeTimesEvenAfterSlowFirstSample() = runTest {
+        val results = probeCenterLines(
+            listOf(cn, th, dns),
+            cn,
+            "TH",
+            false,
+            { CenterSample(if (it == dns) 220 else 55) },
+            { _, _ -> },
+        )
+        assertEquals(3, results.getValue(dns).attempts)
+    }
 
     @Test
     fun crossBorderStabilityBeatsRegionAndUnstableLowLatency() {

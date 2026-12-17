@@ -73,6 +73,7 @@ import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningI
 import com.google.samples.apps.nowinandroid.fscm.data.CenterLine
 import com.google.samples.apps.nowinandroid.fscm.data.CenterProbe
 import com.google.samples.apps.nowinandroid.fscm.data.CenterRouteStatus
+import com.google.samples.apps.nowinandroid.fscm.data.dnsLan
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmStatusChip
 import java.text.SimpleDateFormat
@@ -184,7 +185,8 @@ internal fun CenterRoutesPanel(
                     onSelect = { onSelect(line) },
                 ) {
                     Text(line.ip, style = MaterialTheme.typography.titleMedium, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
-                    RouteDetail(stringResource(R.string.center_routes_host, line.host, line.country))
+                    val source = if (line.dnsLan) stringResource(R.string.center_routes_dns) else line.country
+                    RouteDetail(stringResource(R.string.center_routes_host, line.host, source))
                     if (line.lan || line == connected || line == status.recommended || line == status.manual || line == status.effective) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (line == connected) FscmStatusChip(stringResource(R.string.center_routes_last), FscmBrandDeep)
