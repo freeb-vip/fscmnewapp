@@ -237,6 +237,11 @@ private fun InboundSessionCard(session: InboundSessionSummary, onClick: () -> Un
             color = if (session.isEffectivelyComplete()) FscmSuccessInk else FscmBrandMain,
             trackColor = FscmBrandSoft,
         )
+        session.containerSummary?.let { field ->
+            val extra = stringResource(R.string.cw_extra)
+            val review = stringResource(R.string.cw_review)
+            Text("$extra ${field.extra} · $review ${field.review}", style = MaterialTheme.typography.bodySmall, color = if (field.review > 0) FscmWarningInk else FscmInkSoft)
+        }
         if (!session.snapshotComplete) Text(stringResource(R.string.inbound_snapshot_not_ready), color = FscmWarningInk, style = MaterialTheme.typography.bodySmall)
         if (!session.locationCacheComplete) Text(stringResource(R.string.inbound_location_cache_not_ready), color = FscmWarningInk, style = MaterialTheme.typography.bodySmall)
         if (session.pendingCount + session.conflictCount + session.rejectedCount > 0) {
@@ -255,7 +260,7 @@ private fun InboundSessionCard(session: InboundSessionSummary, onClick: () -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboundSessionScreen(
+fun LegacyInboundSessionScreen(
     sessionId: Long,
     viewModel: InboundSessionViewModel = hiltViewModel(),
 ) {

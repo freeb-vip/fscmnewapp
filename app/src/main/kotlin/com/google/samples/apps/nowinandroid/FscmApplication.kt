@@ -64,6 +64,9 @@ class FscmApplication : Application(), ImageLoaderFactory, Configuration.Provide
     lateinit var localInboundSyncScheduler: LocalInboundSyncScheduler
 
     @Inject
+    lateinit var containerSync: com.google.samples.apps.nowinandroid.fscm.data.ContainerSyncScheduler
+
+    @Inject
     lateinit var offlineSyncScheduler: OfflineSyncScheduler
 
     @Inject
@@ -114,6 +117,8 @@ class FscmApplication : Application(), ImageLoaderFactory, Configuration.Provide
             }.distinctUntilChanged().collect { (user, namespace, offline) ->
                 if (user > 0 && namespace > 0 && !offline) {
                     localInboundSyncScheduler.enqueueCacheRefresh(userId = user, namespaceId = namespace)
+                    containerSync.kick()
+                    containerSync.pictures()
                 }
             }
         }
@@ -140,6 +145,8 @@ class FscmApplication : Application(), ImageLoaderFactory, Configuration.Provide
             val namespace = session.currentNamespace?.id ?: 0L
             if (user > 0 && namespace > 0 && !session.isOffline) {
                 localInboundSyncScheduler.enqueueCacheRefresh(userId = user, namespaceId = namespace)
+                containerSync.kick()
+                containerSync.pictures()
                 productCaptureRepository.recoverUploads()
             }
         }

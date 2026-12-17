@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cw_failed">บันทึกไม่ได้ ตรวจสอบตำแหน่ง สิทธิ์ และพื้นที่ว่าง</string>
+    <string name="cw_choose">เลือกตู้ที่จะรับสินค้า</string>
+    <string name="cw_container">ตู้ %1$s</string>
+    <string name="cw_legacy">ชุดงานเดิมและประวัติ</string>
+    <string name="cw_finish">เครื่องนี้สแกนตู้นี้เสร็จแล้ว</string>
+    <string name="cw_finish_note">ยืนยันว่าตู้นี้สแกนเสร็จบนเครื่องนี้แล้ว %1$s หรือไม่ ข้อมูลที่ค้างจะอัปโหลดต่ออัตโนมัติ</string>
+    <string name="cw_finishing">เครื่องนี้เสร็จแล้ว · รอซิงค์</string>
+    <string name="cw_finished">เครื่องนี้เสร็จแล้ว · รอสรุปทั้งตู้</string>
+    <string name="cw_settled">สรุปตู้แล้ว</string>
+    <string name="cw_recent">สแกนล่าสุด</string>
+    <string name="cw_extra">นอกแผน</string>
+    <string name="cw_review">รอตรวจสอบ</string>
+    <string name="cw_upload">รออัปโหลด</string>
+    <string name="cw_photo_pending">รออัปโหลดรูป</string>
+    <string name="cw_uploaded">อัปโหลดแล้ว</string>
+    <string name="cw_processed">รับแล้ว</string>
+    <string name="cw_dup">ป้ายกล่องซ้ำ</string>
+    <string name="cw_dup_info">รับแล้ว · ตำแหน่ง %1$s · %2$s · %3$s</string>
+    <string name="cw_damaged">ป้ายกล่องเสียหาย</string>
+    <string name="cw_unknown">ไม่รู้จักป้ายกล่อง</string>
+    <string name="cw_exception">รับเข้ากรณีพิเศษ</string>
+    <string name="cw_reason">เลือกสาเหตุ</string>
+    <string name="cw_link">สแกนป้ายที่ซ้ำ</string>
+    <string name="cw_first">ถ่ายรูปกล่องแรก</string>
+    <string name="cw_current">ถ่ายรูปกล่องนี้</string>
+    <string name="cw_resume">ทำรายการกรณีพิเศษต่อ</string>
+    <string name="cw_discard">ทิ้งแบบร่าง</string>
+    <string name="cw_later">เก็บแบบร่าง</string>
+    <string name="cw_confirm">ยืนยันรับเข้า</string>
+    <string name="cw_missing">ยังไม่ได้รับตามแผนเดิม</string>
+    <string name="cw_scan">สแกนกล่องหรือตำแหน่งถัดไป</string>
+    <string name="cw_search">ป้ายกล่อง สินค้า หรือ SKU</string>
+    <string name="cw_local">บันทึกในเครื่องแล้ว</string>
+    <string name="cw_different">ถ่ายรูปแต่ละกล่องแยกกัน</string>
+    <string name="cw_no_data">ไม่มีข้อมูล</string>
+    <string name="cw_retry">ซิงค์</string>
+    <string name="cw_pick">ดูที่ยังไม่รับ</string>
+    <string name="cw_settling">ตู้ปิดแล้ว ข้อมูลที่ค้างเก็บไว้รอตรวจสอบ</string>
+    <string name="cw_unregistered">ยังไม่ได้ลงทะเบียนงาน บันทึกในเครื่องและซิงค์เมื่อออนไลน์</string>
+    <string name="cw_location_count">%1$s · %2$d กล่อง</string>
+    <string name="cw_exception_received">รับเข้ากรณีพิเศษแล้ว</string>
+    <string name="cw_duplicate_attempts">การสแกนซ้ำในเครื่องนี้ · ไม่นับรวมยอดรับเข้า</string>
+</resources>

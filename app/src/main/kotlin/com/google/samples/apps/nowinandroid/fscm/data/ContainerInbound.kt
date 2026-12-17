@@ -1,0 +1,244 @@
+/*
+ * Copyright 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.google.samples.apps.nowinandroid.fscm.data
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+@Serializable
+data class InboundContainer(
+    @SerialName("container_id") val id: Long,
+    @SerialName("container_no") val number: String = "",
+    @SerialName("planned_count") val planned: Int = 0,
+    val settled: Boolean = false,
+)
+
+@Serializable
+data class InboundContainers(
+    @SerialName("inbound_cycle") val cycle: Long = 0,
+    @SerialName("warehouse_code") val warehouse: String = "",
+    @SerialName("order_code") val order: String = "",
+    val status: String = "",
+    val items: List<InboundContainer> = emptyList(),
+)
+
+@Serializable
+data class ContainerBox(
+    @SerialName("box_plan_id") val plan: Long,
+    @SerialName("box_uid") val uid: String = "",
+    @SerialName("box_no") val number: String = "",
+    @SerialName("label_code") val label: String = "",
+    @SerialName("sku_code") val sku: String = "",
+    @SerialName("product_code") val product: String = "",
+    @SerialName("product_name") val name: String = "",
+    @SerialName("supplier_order_id") val supplierOrder: Long = 0,
+    @SerialName("supplier_code") val supplier: String = "",
+    @SerialName("location_code") val location: String = "",
+    @SerialName("scanned_at") val scannedAt: String = "",
+    @SerialName("received_here") val receivedHere: Boolean = false,
+    @SerialName("in_container") val inContainer: Boolean = false,
+    @SerialName("is_mixed") val mixed: Boolean = false,
+    val operator: String = "",
+    val quantity: Int = 0,
+    val planned: Boolean = false,
+    val eligible: Boolean = false,
+    @SerialName("exception_eligible") val exceptionEligible: Boolean = eligible,
+    val received: Boolean = false,
+    val unplanned: Boolean = false,
+    val reason: String = "",
+) {
+    val code: String get() = label.ifBlank { number.ifBlank { uid } }
+
+    fun priority(reference: ContainerBox?): Int {
+        if (reference == null || sku.isBlank() || mixed || reference.mixed || sku != reference.sku || quantity <= 0 || quantity != reference.quantity) return 2
+        val sameOrder = if (supplierOrder > 0 && reference.supplierOrder > 0) supplierOrder == reference.supplierOrder else supplier.isNotBlank() && supplier == reference.supplier
+        return if (sameOrder) 0 else 1
+    }
+}
+
+@Serializable
+data class ContainerPhoto(val id: String, val role: String, val sha256: String, val size: Long)
+
+@Serializable
+data class ContainerDraft(
+    val plan: Long,
+    val reason: String,
+    val raw: String = "",
+    val source: String = "",
+    val location: String = "",
+    val photos: List<ContainerPhoto> = emptyList(),
+) {
+    val complete: Boolean get() = location.isNotBlank() && photos.any { it.role == "current" } &&
+        when (reason) {
+            "duplicate" -> source.isNotBlank() && photos.any { it.role == "first" } && photos.map { it.sha256 }.distinct().size == 2
+            "damaged", "unrecognized" -> true
+            else -> false
+        }
+}
+
+@Entity(tableName = "container_runs", indices = [Index(value = ["userId", "namespaceId", "sessionId", "containerId", "cycle"], unique = true)])
+data class ContainerRun(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val userId: Long,
+    val namespaceId: Long,
+    val sessionId: Long,
+    val containerId: Long,
+    val device: String,
+    val warehouse: String,
+    val cycle: Long = 0,
+    val token: String = "",
+    val location: String = "",
+    val lastSeq: Long = 0,
+    val ending: Boolean = false,
+    val finished: Boolean = false,
+    val settled: Boolean = false,
+    val draftJson: String = "",
+) {
+    val draft: ContainerDraft? get() = if (draftJson.isEmpty()) null else Json.decodeFromString(draftJson)
+    val path: String get() = "mobile/app/inbound/sessions/$sessionId"
+    val headers: Map<String, String> get() = inboundScopeHeaders(userId, namespaceId)
+}
+
+@Entity(
+    tableName = "container_events",
+    indices = [Index(value = ["runId", "seq"], unique = true), Index(value = ["userId", "namespaceId", "plan"]), Index(value = ["runId", "pending"])],
+)
+data class ContainerEvent(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val runId: String,
+    val userId: Long,
+    val namespaceId: Long,
+    val seq: Long,
+    val raw: String,
+    val plan: Long,
+    val location: String,
+    val at: String,
+    val operator: String,
+    val status: String,
+    val unplanned: Boolean,
+    val reason: String = "",
+    val source: String = "",
+    val photosJson: String = "",
+    val photoPending: Boolean = false,
+    val pending: Boolean = true,
+    val firstLocation: String = "",
+    val firstOperator: String = "",
+    val firstAt: String = "",
+    val message: String = "",
+) {
+    val photos: List<ContainerPhoto> get() = if (photosJson.isEmpty()) emptyList() else Json.decodeFromString(photosJson)
+    val accepted: Boolean get() = status == "received" || status == "local"
+}
+
+data class ContainerSummary(
+    val sessionId: Long,
+    val collected: Int,
+    val received: Int,
+    val extra: Int,
+    val pending: Int,
+    val review: Int,
+    val ready: Boolean,
+)
+
+@Dao
+interface ContainerInboundDao {
+    @Insert suspend fun create(run: ContainerRun)
+
+    @Insert suspend fun add(event: ContainerEvent)
+
+    @Query("SELECT * FROM container_runs WHERE id=:id")
+    suspend fun run(id: String): ContainerRun?
+
+    @Query("SELECT * FROM container_runs WHERE userId=:user AND namespaceId=:ns AND sessionId=:session AND containerId=:container AND cycle=:cycle")
+    suspend fun find(user: Long, ns: Long, session: Long, container: Long, cycle: Long = 0): ContainerRun?
+
+    @Query("SELECT * FROM container_runs WHERE userId=:user AND namespaceId=:ns")
+    suspend fun all(user: Long, ns: Long): List<ContainerRun>
+
+    @Query("SELECT * FROM container_runs WHERE id=:id")
+    fun watch(id: String): Flow<ContainerRun?>
+
+    @Query("SELECT * FROM container_events WHERE runId=:id ORDER BY seq DESC")
+    fun events(id: String): Flow<List<ContainerEvent>>
+
+    @Query("SELECT * FROM container_events WHERE id=:id")
+    suspend fun event(id: String): ContainerEvent?
+
+    @Query("SELECT e.* FROM container_events e JOIN container_runs r ON e.runId=r.id WHERE e.userId=:user AND e.namespaceId=:ns AND e.plan=:plan AND e.status IN ('local','received') AND (r.sessionId<>:session OR r.cycle=:cycle) ORDER BY e.at LIMIT 1")
+    suspend fun first(user: Long, ns: Long, plan: Long, session: Long = 0, cycle: Long = 0): ContainerEvent?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE runId=:id AND source=:source AND status IN ('local','received'))")
+    suspend fun linked(id: String, source: String): Boolean
+
+    @Query("UPDATE container_events SET status='review' WHERE runId=:id AND pending=1")
+    suspend fun markForReview(id: String)
+
+    @Query("UPDATE container_runs SET ending=1,settled=1 WHERE id=:id")
+    suspend fun close(id: String)
+
+    @Query("SELECT * FROM container_events WHERE runId=:id AND pending=1 ORDER BY seq LIMIT 100")
+    suspend fun pending(id: String): List<ContainerEvent>
+
+    @Query("SELECT * FROM container_events WHERE runId=:id AND pending=0 AND photoPending=1 ORDER BY seq")
+    suspend fun pictures(id: String): List<ContainerEvent>
+
+    @Query("UPDATE container_runs SET location=:location WHERE id=:id")
+    suspend fun locate(id: String, location: String)
+
+    @Query("UPDATE container_runs SET draftJson=:draft WHERE id=:id")
+    suspend fun draft(id: String, draft: String)
+
+    @Query("UPDATE container_runs SET lastSeq=:seq WHERE id=:id")
+    suspend fun advance(id: String, seq: Long)
+
+    @Query("UPDATE container_runs SET token=:token, settled=:settled WHERE id=:id")
+    suspend fun started(id: String, token: String, settled: Boolean)
+
+    @Query("UPDATE container_runs SET ending=1 WHERE id=:id AND draftJson='' AND ending=0")
+    suspend fun end(id: String): Int
+
+    @Query("UPDATE container_runs SET finished=1,settled=:settled WHERE id=:id")
+    suspend fun finish(id: String, settled: Boolean)
+
+    @Query("UPDATE container_events SET photoPending=0 WHERE id=:id")
+    suspend fun photosSaved(id: String)
+
+    @Query("UPDATE container_events SET pending=0,status=:status,plan=:plan,firstLocation=:location,firstOperator=:operator,firstAt=:at,unplanned=:unplanned,message=:message WHERE id=:id")
+    suspend fun ack(id: String, status: String, plan: Long, location: String, operator: String, at: String, unplanned: Boolean, message: String)
+}
+
+internal val CONTAINER_MIGRATION_24_25 = object : Migration(24, 25) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS container_runs (id TEXT NOT NULL PRIMARY KEY, userId INTEGER NOT NULL, namespaceId INTEGER NOT NULL, sessionId INTEGER NOT NULL, containerId INTEGER NOT NULL, cycle INTEGER NOT NULL, device TEXT NOT NULL, warehouse TEXT NOT NULL, token TEXT NOT NULL, location TEXT NOT NULL, lastSeq INTEGER NOT NULL, ending INTEGER NOT NULL, finished INTEGER NOT NULL, settled INTEGER NOT NULL, draftJson TEXT NOT NULL)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_container_runs_userId_namespaceId_sessionId_containerId_cycle ON container_runs(userId,namespaceId,sessionId,containerId,cycle)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS container_events (id TEXT NOT NULL PRIMARY KEY, runId TEXT NOT NULL, userId INTEGER NOT NULL, namespaceId INTEGER NOT NULL, seq INTEGER NOT NULL, raw TEXT NOT NULL, plan INTEGER NOT NULL, location TEXT NOT NULL, at TEXT NOT NULL, operator TEXT NOT NULL, status TEXT NOT NULL, unplanned INTEGER NOT NULL, reason TEXT NOT NULL, source TEXT NOT NULL, photosJson TEXT NOT NULL, photoPending INTEGER NOT NULL, pending INTEGER NOT NULL, firstLocation TEXT NOT NULL, firstOperator TEXT NOT NULL, firstAt TEXT NOT NULL, message TEXT NOT NULL)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_container_events_runId_seq ON container_events(runId,seq)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_container_events_userId_namespaceId_plan ON container_events(userId,namespaceId,plan)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_container_events_runId_pending ON container_events(runId,pending)")
+    }
+}

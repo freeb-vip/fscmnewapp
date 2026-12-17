@@ -112,6 +112,9 @@ class InboundSessionListViewModel @Inject constructor(
     fun load() = viewModelScope.launch {
         if (_state.value.loading || _state.value.preparingOffline) return@launch
         _state.update { it.copy(loading = true, error = null) }
+        runCatching { repository.sessionSummaries(refreshRemote = false) }.onSuccess { cached ->
+            if (cached.isNotEmpty()) _state.update { it.copy(sessions = cached, loading = false, preparingOffline = true) }
+        }
         runCatching { repository.sessionSummaries(refreshRemote = true) }
             .onSuccess { sessions ->
                 _state.update {
@@ -136,7 +139,7 @@ class InboundSessionListViewModel @Inject constructor(
                         _state.update { it.copy(preparingOffline = false, error = error.inboundUiText()) }
                     }
             }
-            .onFailure { error -> _state.update { it.copy(loading = false, error = error.inboundUiText()) } }
+            .onFailure { error -> _state.update { it.copy(loading = false, preparingOffline = false, error = error.inboundUiText()) } }
     }
 
     fun setFilter(filter: InboundSessionFilter) = _state.update { it.copy(filter = filter) }

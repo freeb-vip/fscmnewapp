@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cw_failed">未能保存，请检查库位、权限和剩余空间</string>
+    <string name="cw_choose">选择本次作业货柜</string>
+    <string name="cw_container">货柜 %1$s</string>
+    <string name="cw_legacy">原库位批次与历史记录</string>
+    <string name="cw_finish">本机扫完本柜</string>
+    <string name="cw_finish_note">确认本机已扫完货柜 %1$s？待上传数据将在后台继续同步。</string>
+    <string name="cw_finishing">本机已扫完 · 等待同步</string>
+    <string name="cw_finished">本机已扫完 · 待整柜结算</string>
+    <string name="cw_settled">本柜已结算</string>
+    <string name="cw_recent">最近扫码</string>
+    <string name="cw_extra">计划外</string>
+    <string name="cw_review">待核实</string>
+    <string name="cw_upload">待上传</string>
+    <string name="cw_photo_pending">照片待补传</string>
+    <string name="cw_uploaded">已上传</string>
+    <string name="cw_processed">已实收</string>
+    <string name="cw_dup">箱唛重复</string>
+    <string name="cw_dup_info">已收货 · 库位 %1$s · %2$s · %3$s</string>
+    <string name="cw_damaged">箱唛破损</string>
+    <string name="cw_unknown">箱唛未识别</string>
+    <string name="cw_exception">异常入库</string>
+    <string name="cw_reason">选择异常原因</string>
+    <string name="cw_link">扫描重复箱唛</string>
+    <string name="cw_first">拍摄首箱</string>
+    <string name="cw_current">拍摄当前箱</string>
+    <string name="cw_resume">继续异常入库草稿</string>
+    <string name="cw_discard">放弃草稿</string>
+    <string name="cw_later">保留草稿</string>
+    <string name="cw_confirm">确认入库</string>
+    <string name="cw_missing">原计划未采集</string>
+    <string name="cw_scan">扫箱唛或下一库位</string>
+    <string name="cw_search">箱唛、产品或 SKU</string>
+    <string name="cw_local">已保存到本机</string>
+    <string name="cw_different">首箱和当前箱需分别拍摄</string>
+    <string name="cw_no_data">暂无记录</string>
+    <string name="cw_retry">同步</string>
+    <string name="cw_pick">查看未采集</string>
+    <string name="cw_settling">货柜已关闭，本机待上传记录已保留待核实。</string>
+    <string name="cw_unregistered">作业尚未登记，扫码保存在本机，联网后自动补传</string>
+    <string name="cw_location_count">%1$s · %2$d 箱</string>
+    <string name="cw_exception_received">异常实收</string>
+    <string name="cw_duplicate_attempts">本机重复扫码记录 · 不计入实收</string>
+</resources>

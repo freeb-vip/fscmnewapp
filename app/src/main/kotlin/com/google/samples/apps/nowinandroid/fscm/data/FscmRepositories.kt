@@ -1903,7 +1903,7 @@ class ReceivingRepository @Inject constructor(
         return updated.copy(localCached = true, localSyncedAt = remoteSyncedAt)
     }
 
-    private suspend fun cachedSessions(userId: Long, namespaceId: Long): List<ReceivingSession> =
+    internal suspend fun cachedSessions(userId: Long, namespaceId: Long): List<ReceivingSession> =
         receivingDao.sessions(userId, namespaceId).mapNotNull { entity ->
             entity.toModel(json)?.copy(
                 localCached = true,

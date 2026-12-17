@@ -342,6 +342,8 @@ interface LocalReceivingDao {
         AutoReceiptIntentEntity::class,
         AutoReceiptScanSnapshot::class,
         AutoReceiptSubmissionEntity::class,
+        ContainerRun::class,
+        ContainerEvent::class,
         OfflineCacheEntity::class,
         ReceivingSessionEntity::class,
         PendingSyncOperationEntity::class,
@@ -368,10 +370,11 @@ interface LocalReceivingDao {
         LocalSkuCodeAlias::class,
         ReferenceCacheMeta::class,
     ],
-    version = 24,
+    version = 25,
     exportSchema = false,
 )
 abstract class FscmDatabase : RoomDatabase() {
+    abstract fun containerInbound(): ContainerInboundDao
     abstract fun pdaScans(): PdaScanDao
     abstract fun autoReceiptDao(): AutoReceiptDao
     abstract fun crossOrderCatalogDao(): CrossOrderCatalogDao
@@ -438,6 +441,7 @@ object FscmDatabaseModule {
                     MIGRATION_21_22,
                     MIGRATION_22_23,
                     PDA_MIGRATION_23_24,
+                    CONTAINER_MIGRATION_24_25,
                 )
                 .build()
         } finally {

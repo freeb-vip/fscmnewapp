@@ -1,0 +1,248 @@
+/*
+ * Copyright 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.google.samples.apps.nowinandroid.fscm.data
+
+import androidx.room.Room
+import androidx.room.withTransaction
+import com.google.samples.apps.nowinandroid.fscm.ui.containerProgress
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private fun row(seq: Long, plan: Long, status: String = "local") =
+    ContainerEvent("e$seq", "run", 7, 9, seq, "raw-$plan", plan, "A01", "2026-12-17T05:00:00Z", "Worker", status, plan > 2)
+
+class ContainerInboundTest {
+    private val first = ContainerBox(1, uid = "uid", label = "A", number = "N", sku = "S", supplier = "Alpha", quantity = 5, planned = true, eligible = true)
+
+    @Test
+    fun identitiesAreUniqueAcrossAliasesAndSkuIsNeverABox() {
+        val catalog = ContainerCatalog(listOf(first, ContainerBox(2, label = "B", number = "N")))
+        assertEquals(first, catalog.lookup(listOf("UID", "a"), listOf(1)))
+        assertNull(catalog.lookup(listOf("N"), emptyList()))
+        assertNull(catalog.lookup(listOf("A"), listOf(2)))
+        assertNull(catalog.lookup(listOf("S"), emptyList()))
+        assertNull(catalog.lookup(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun parsedQuantityMustMatchEvenForMixedCartonsUnlessAlreadyReceived() {
+        val single = parseBoxLabelQr("ABCDEF123456,S=5")
+        val mixed = parseBoxLabelQr("ABCDEF123456,S=2,T=3")
+        val wrong = parseBoxLabelQr("ABCDEF123456,S=4")
+        val mixedBox = first.copy(mixed = true)
+        assertEquals(first, first.checkedLabel(single, true, false))
+        assertEquals(mixedBox, mixedBox.checkedLabel(mixed, true, false))
+        assertNull(first.checkedLabel(single, false, false))
+        assertNull(first.checkedLabel(wrong, true, false))
+        assertNull(mixedBox.checkedLabel(wrong, true, false))
+        assertNull(first.copy(quantity = 0).checkedLabel(single, true, false))
+        assertEquals(first, first.checkedLabel(wrong, false, true))
+        assertNotNull(first.copy(received = true).checkedLabel(wrong, false, false))
+        assertEquals(first, first.checkedLabel(parseBoxLabelQr("ABCDEF123456"), true, false))
+    }
+
+    @Test
+    fun exactSupplierAndPackingWinsAndMixedCartonsAreNotMatchedByFirstSku() {
+        assertEquals(0, first.copy(plan = 2).priority(first))
+        assertEquals(1, first.copy(plan = 3, supplier = "Other").priority(first))
+        assertEquals(2, first.copy(quantity = 6).priority(first))
+        assertEquals(2, first.copy(mixed = true).priority(first))
+    }
+
+    @Test
+    fun physicalTotalsKeepOriginalShortagesAndDoNotDoubleCountServerEchoes() {
+        val manifest = ContainerCatalog(
+            listOf(
+                first.copy(received = true, receivedHere = true),
+                first.copy(plan = 2, label = "B"),
+                ContainerBox(3, eligible = true),
+                ContainerBox(4, received = true),
+                ContainerBox(5, eligible = true),
+            ),
+        )
+        val events = listOf(
+            row(1, 1, "received").copy(pending = false),
+            row(2, 1, "duplicate"),
+            row(3, 3),
+            row(4, 0, "review"),
+            row(5, 0, "review"),
+            row(6, 5, "received").copy(pending = false, photoPending = true),
+        )
+        val progress = containerProgress(manifest, events)
+        assertEquals(listOf(1L, 3L, 5L), progress.collected.map { it.plan })
+        assertEquals(listOf(2L), progress.missing.map { it.plan })
+        assertEquals(2, progress.extra.size)
+        assertEquals(1, progress.duplicateAttempts.size)
+        assertTrue(progress.exceptions.isEmpty())
+        assertEquals(2, progress.review.size)
+        assertEquals(5, progress.upload.size)
+    }
+
+    @Test
+    fun duplicateScanAndExceptionReceiptCountAsOneExceptionAndIncludeOtherDevicesOnlyOnce() {
+        val original = first.copy(label = "X001", receivedHere = true, received = true, location = "A01")
+        val replacement = first.copy(plan = 2, label = "X002")
+        val attempt = row(1, 1, "duplicate").copy(raw = "X001")
+        val receipt = row(2, 2).copy(raw = "X001", reason = "duplicate", source = attempt.id)
+        val review = row(3, 4, "review").copy(reason = "damaged")
+        val events = listOf(attempt, receipt, review)
+        val local = containerProgress(ContainerCatalog(listOf(original, replacement)), events)
+        assertEquals(listOf(2L), local.exceptions.map { it.plan })
+        assertEquals(listOf(attempt), local.duplicateAttempts)
+        assertTrue(attempt.id in local.linkedSources)
+        assertEquals(2, local.locationCounts["A01"])
+        val echo = replacement.copy(receivedHere = true, received = true, location = "A01", reason = receipt.reason)
+        val remote = original.copy(plan = 3, label = "X003", location = "B02", reason = "damaged")
+        val refreshed = containerProgress(ContainerCatalog(listOf(original, echo, remote)), events)
+        assertEquals(listOf(2L, 3L), refreshed.exceptions.map { it.plan })
+        assertEquals(mapOf("A01" to 2, "B02" to 1), refreshed.locationCounts)
+    }
+
+    @Test
+    fun lateDeviceStillUploadsButViewingAClosedContainerDoesNotOpenARun() {
+        val run = ContainerRun("late", 7, 9, 11, 2, "device", "W")
+        assertFalse(run.needsSync())
+        assertTrue(run.copy(location = "A01").needsSync())
+        assertFalse(run.copy(settled = true).needsSync())
+        val late = run.copy(settled = true, lastSeq = 3, token = "token")
+        assertTrue(late.needsSync())
+        assertFalse(late.copy(finished = true).needsSync())
+    }
+
+    @Test
+    fun unknownLinkedToAcceptedExceptionIsOnlyCountedOnce() {
+        val source = row(1, 0, "review")
+        val linked = row(2, 1, "received").copy(source = source.id, reason = "unrecognized")
+        val accepted = containerProgress(ContainerCatalog(listOf(first)), listOf(source, linked))
+        assertTrue(accepted.review.isEmpty())
+        assertEquals(1, accepted.collected.size)
+        assertEquals(1, accepted.exceptions.size)
+        val rejected = containerProgress(ContainerCatalog(listOf(first)), listOf(source, linked.copy(status = "review")))
+        assertTrue(rejected.collected.isEmpty())
+        assertEquals(2, rejected.review.size)
+    }
+
+    @Test
+    fun evidenceAndLocationAreRequiredAndRetryUsesTheSamePayload() {
+        val photo = ContainerPhoto("1", "current", "a", 100)
+        val draft = ContainerDraft(2, "duplicate", "bad", "src", "A01", listOf(photo))
+        assertFalse(draft.complete)
+        assertFalse(draft.copy(photos = draft.photos + photo.copy(role = "first")).complete)
+        val complete = draft.copy(photos = draft.photos + photo.copy(id = "2", role = "first", sha256 = "b"))
+        assertTrue(complete.complete)
+        assertFalse(complete.copy(source = "").complete)
+        assertFalse(complete.copy(location = "").complete)
+        assertTrue(draft.copy(reason = "damaged", source = "").complete)
+        assertTrue(draft.copy(reason = "unrecognized").complete)
+        val event = row(1, 2).copy(reason = complete.reason, source = complete.source, raw = complete.raw, photosJson = Json.encodeToString(complete.photos))
+        val payload = event.uploadBody()
+        assertEquals("bad", payload.getValue("raw_code").jsonPrimitive.content)
+        assertEquals("src", payload.getValue("source_event_id").jsonPrimitive.content)
+        assertEquals("2", payload.getValue("box_plan_id").jsonPrimitive.content)
+        assertEquals(payload, event.copy().uploadBody())
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class ContainerQueueTest {
+    @Test
+    fun upgradeAndReopenKeepSequencesDraftsAndPendingPhotosSeparate() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "container-${java.util.UUID.randomUUID()}"
+        fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries()
+            .addMigrations(CONTAINER_MIGRATION_24_25).build()
+        suspend fun withDatabase(action: suspend (FscmDatabase) -> Unit) {
+            val database = open()
+            try {
+                action(database)
+            } finally {
+                database.close()
+            }
+        }
+
+        try {
+            withDatabase { old ->
+                old.localInboundDao().insertBatch(LocalInboundBatchEntity("legacy", 7, 9, 11, "A-01", 101))
+                val sql = old.openHelper.writableDatabase
+                sql.execSQL("DROP TABLE container_events")
+                sql.execSQL("DROP TABLE container_runs")
+                sql.version = 24
+            }
+            val draft = ContainerDraft(2, "damaged", photos = listOf(ContainerPhoto("1", "current", "digest", 108)))
+            withDatabase { db ->
+                assertNotNull(db.localInboundDao().batch("legacy"))
+                val dao = db.containerInbound()
+                dao.create(ContainerRun("run", 7, 9, 11, 2, "device", "W"))
+                db.withTransaction {
+                    for (seq in 1L..102L) {
+                        dao.add(row(seq, seq).copy(photoPending = seq == 1L))
+                        dao.advance("run", seq)
+                    }
+                }
+                dao.locate("run", "A02")
+                dao.draft("run", Json.encodeToString(draft))
+                assertEquals(0, dao.end("run"))
+                assertNull(dao.find(8, 9, 11, 2))
+                assertNull(dao.first(7, 10, 1))
+                assertEquals(100, dao.pending("run").size)
+                assertTrue(dao.pictures("run").isEmpty())
+                dao.ack("e1", "received", 1, "A01", "Worker", "", false, "")
+                dao.ack("e2", "duplicate", 2, "B", "Other", "", false, "")
+            }
+            withDatabase { db ->
+                val dao = db.containerInbound()
+                val run = requireNotNull(dao.run("run"))
+                assertEquals(102L, run.lastSeq)
+                val counts = db.localInboundDao().containerSummaries(7, 9).single()
+                assertEquals(101, counts.collected)
+                assertEquals(101, counts.pending)
+                assertEquals(100, counts.extra)
+                assertFalse(counts.ready)
+                assertEquals("A02", run.location)
+                assertEquals(draft, run.draft)
+                assertEquals(3L, dao.pending("run").first().seq)
+                assertEquals("e1", dao.pictures("run").single().id)
+                assertNull(dao.first(7, 9, 2))
+                assertEquals("B", dao.event("e2")?.firstLocation)
+                assertEquals(102, dao.events("run").first().size)
+                dao.draft("run", "")
+                assertEquals(1, dao.end("run"))
+                assertEquals(0, dao.end("run"))
+                dao.create(ContainerRun("reopened", 7, 9, 11, 2, "device", "W", cycle = 1))
+                assertEquals("reopened", dao.find(7, 9, 11, 2, 1)?.id)
+                assertNull(dao.first(7, 9, 1, 11, 1))
+                assertEquals("e1", dao.first(7, 9, 1, 11, 0)?.id)
+                dao.photosSaved("e1")
+                assertTrue(dao.pictures("run").isEmpty())
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+}

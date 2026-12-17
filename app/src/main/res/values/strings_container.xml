@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cw_failed">Could not save. Check the location, access and available space.</string>
+    <string name="cw_choose">Select a container</string>
+    <string name="cw_container">Container %1$s</string>
+    <string name="cw_legacy">Previous batches and records</string>
+    <string name="cw_finish">Done on this device</string>
+    <string name="cw_finish_note">Finish %1$s on this device? Remaining uploads will continue in the background.</string>
+    <string name="cw_finishing">Done on this device · syncing</string>
+    <string name="cw_finished">Device finished · awaiting container settlement</string>
+    <string name="cw_settled">Container settled</string>
+    <string name="cw_recent">Recent scans</string>
+    <string name="cw_extra">Unplanned</string>
+    <string name="cw_review">To verify</string>
+    <string name="cw_upload">To upload</string>
+    <string name="cw_photo_pending">Photos pending</string>
+    <string name="cw_uploaded">Uploaded</string>
+    <string name="cw_processed">Received</string>
+    <string name="cw_dup">Duplicate label</string>
+    <string name="cw_dup_info">Already received · %1$s · %2$s · %3$s</string>
+    <string name="cw_damaged">Damaged label</string>
+    <string name="cw_unknown">Unrecognized label</string>
+    <string name="cw_exception">Receive as exception</string>
+    <string name="cw_reason">Choose a reason</string>
+    <string name="cw_link">Scan the duplicate label</string>
+    <string name="cw_first">Photograph the first carton</string>
+    <string name="cw_current">Photograph this carton</string>
+    <string name="cw_resume">Continue exception draft</string>
+    <string name="cw_discard">Discard draft</string>
+    <string name="cw_later">Save for later</string>
+    <string name="cw_confirm">Confirm receipt</string>
+    <string name="cw_missing">Uncollected from plan</string>
+    <string name="cw_scan">Scan carton or next location</string>
+    <string name="cw_search">Label, product or SKU</string>
+    <string name="cw_local">Saved on device</string>
+    <string name="cw_different">Use a different photo for each carton</string>
+    <string name="cw_no_data">No records</string>
+    <string name="cw_retry">Sync</string>
+    <string name="cw_pick">See uncollected cartons</string>
+    <string name="cw_settling">The container is closed. Pending scans are kept for review.</string>
+    <string name="cw_unregistered">Device not registered yet · scans stay on this device until synced</string>
+    <string name="cw_location_count">%1$s · %2$d cartons</string>
+    <string name="cw_exception_received">Exception receipts</string>
+    <string name="cw_duplicate_attempts">Duplicate scans on this device · excluded from receipts</string>
+</resources>

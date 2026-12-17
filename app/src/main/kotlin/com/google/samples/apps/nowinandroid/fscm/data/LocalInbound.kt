@@ -219,6 +219,28 @@ enum class InboundItemStatus(val value: String) {
 
 @Dao
 interface LocalInboundDao {
+    @Query(
+        """
+        SELECT r.sessionId AS sessionId,
+          COUNT(DISTINCT CASE WHEN e.status IN ('local','received') THEN e.plan END) AS collected,
+          COUNT(DISTINCT CASE WHEN e.status='received' THEN e.plan END) AS received,
+          COUNT(DISTINCT CASE WHEN e.status IN ('local','received') AND e.unplanned=1 THEN e.plan END) AS extra,
+          SUM(CASE WHEN e.pending=1 OR e.photoPending=1 THEN 1 ELSE 0 END) AS pending,
+          SUM(CASE WHEN e.status='review' AND NOT EXISTS (
+              SELECT 1 FROM container_events a WHERE a.runId=r.id AND a.source=e.id AND a.status IN ('local','received')
+          ) THEN 1 ELSE 0 END) AS review,
+          MIN(CASE WHEN c.cacheKey IS NOT NULL THEN 1 ELSE 0 END) AS ready
+        FROM container_runs r
+        LEFT JOIN container_events e ON e.runId=r.id
+        LEFT JOIN offline_cache c ON c.userId=r.userId AND c.namespaceId=r.namespaceId
+          AND c.cacheKey='container-box:' || r.sessionId || ':' || r.containerId || ':' || r.cycle || ':'
+        WHERE r.userId=:user AND r.namespaceId=:ns
+          AND r.cycle=(SELECT MAX(cycle) FROM container_runs h WHERE h.userId=:user AND h.namespaceId=:ns AND h.sessionId=r.sessionId)
+        GROUP BY r.sessionId
+        """,
+    )
+    suspend fun containerSummaries(user: Long, ns: Long): List<ContainerSummary>
+
     @Query("DELETE FROM local_inbound_product_summaries WHERE userId = :userId AND namespaceId = :namespaceId AND sessionId NOT IN (SELECT DISTINCT sessionId FROM local_inbound_items WHERE userId = :userId AND namespaceId = :namespaceId AND status IN ('pending','syncing','conflict_pending','rejected','accept_remote_pending'))")
     suspend fun purgeProductCaches(userId: Long, namespaceId: Long)
 
@@ -722,6 +744,7 @@ data class InboundSessionSummary(
     val productCacheComplete: Boolean,
     val productCacheAt: Long,
     val status: String,
+    val containerSummary: ContainerSummary? = null,
 )
 
 data class InboundWorkspace(
@@ -1171,7 +1194,7 @@ constructor(
         val localRows = dao.sessions(scope.userId, scope.namespaceId)
         val remote =
             if (!refreshRemote || sessionStore.current().isOffline) {
-                emptyList()
+                receivingRepository.cachedSessions(scope.userId, scope.namespaceId)
             } else {
                 runCatching { receivingRepository.sessions() }.getOrElse { error ->
                     if (localRows.isEmpty()) throw error else emptyList()
@@ -1180,11 +1203,12 @@ constructor(
         val local = localRows.associateBy { it.sessionId }
         val remoteById = remote.associateBy { it.id }
         val cacheState = warehouseLocationRepository.cacheState()
-        val orderedIds = mergeInboundSessionIds(remote, localRows)
+        val counts = dao.containerSummaries(scope.userId, scope.namespaceId).associateBy { it.sessionId }
+        val orderedIds = mergeInboundSessionIds(remote, localRows) + counts.keys
         return orderedIds.map { sessionId ->
             val session = remoteById[sessionId]
             val localSession = local[sessionId]
-            buildSummary(
+            val summary = buildSummary(
                 userId = scope.userId,
                 namespaceId = scope.namespaceId,
                 sessionId = sessionId,
@@ -1198,6 +1222,17 @@ constructor(
                 localSession = localSession,
                 fallbackTotal = session?.expectedBoxCount ?: 0,
                 locationCache = cacheState,
+            )
+            val field = counts[sessionId] ?: return@map summary
+            val collected = maxOf(summary.inboundedCount, field.collected)
+            val synced = maxOf(summary.inboundedCount, field.received)
+            summary.copy(
+                inboundedCount = synced,
+                localAssignedCount = collected - synced,
+                remainingCount = (summary.totalCount - (field.collected - field.extra)).coerceAtLeast(0),
+                pendingCount = summary.pendingCount + field.pending,
+                snapshotComplete = field.ready,
+                containerSummary = field,
             )
         }
     }

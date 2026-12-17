@@ -94,6 +94,13 @@ interface FscmRetrofitApi {
     @DELETE
     suspend fun delete(@Url url: String, @HeaderMap headers: Map<String, String> = emptyMap()): Response<JsonElement>
 
+    @POST
+    suspend fun uploadJpegPart(
+        @Url url: String,
+        @HeaderMap headers: Map<String, String>,
+        @Body bytes: okhttp3.RequestBody,
+    ): Response<JsonElement>
+
     @Multipart
     @POST
     suspend fun upload(
