@@ -56,4 +56,14 @@
     <string name="cw_move_conflict">Move needs review · %1$d cartons</string>
     <string name="cw_move_local">Moved locally · %1$d cartons</string>
     <string name="cw_move_done">Moved · %1$d cartons</string>
+    <string name="cw_guide_first">Show the first carton and its label</string>
+    <string name="cw_guide_second">Show the same label on the other carton</string>
+    <string name="cw_guide_damage">Show the carton and the damaged label</string>
+    <string name="cw_guide_unknown">Show the whole carton and its label</string>
+    <string name="cw_side_location">Press the side key to scan the bin</string>
+    <string name="cw_link_recent">Choose from recent duplicates</string>
+    <string name="cw_retake_first">Retake first carton photo</string>
+    <string name="cw_retake_current">Retake this carton photo</string>
+    <string name="cw_reset_reason">Choose a new reason? Photos and bin for this draft will be cleared.</string>
+    <string name="cw_scan_bin">Scan bin</string>
 </resources>

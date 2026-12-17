@@ -204,6 +204,7 @@ class ContainerInboundRepository @Inject constructor(
         val raw = input.trimScannerSuffix()
         val current = active(run)
         val draft = current.draft
+        if (editing) check(draft?.step == if (reference) ExceptionStep.Link else ExceptionStep.Location)
         val isLocation = !confirm && validLocation(current, raw)
         if (isLocation) {
             val code = raw.uppercase()
@@ -270,7 +271,7 @@ class ContainerInboundRepository @Inject constructor(
             }
             val scannedLocation = location.ifBlank { previous?.location ?: box?.location.orEmpty() }
             if (reference) {
-                check(status == "duplicate" && draft?.reason == "duplicate")
+                check(status == "duplicate" && draft?.reason == "duplicate" && draft.plan != box?.plan)
                 if (scannedLocation.isBlank()) throw InboundClientException(InboundClientError.LocationNotFound)
             }
             val row = ContainerEvent(
@@ -353,6 +354,6 @@ class ContainerInboundRepository @Inject constructor(
         val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
         val photo = ContainerPhoto(file.nameWithoutExtension, role, digest, file.length())
         check(active(run).draft == draft)
-        saveDraft(run, draft.copy(photos = draft.photos.filterNot { it.role == role } + photo))
+        saveDraft(run, draft.copy(location = "", photos = draft.photos.filterNot { it.role == role } + photo))
     }
 }

@@ -27,6 +27,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.ContainerEvent
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerInboundRepository
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerRun
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerScope
+import com.google.samples.apps.nowinandroid.fscm.data.ExceptionStep
 import com.google.samples.apps.nowinandroid.fscm.data.InboundClientException
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainer
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainers
@@ -102,7 +103,6 @@ data class ContainerWorkState(
     val moveTarget: String = "",
     val savingMove: Boolean = false,
     val editing: Boolean = false,
-    val linking: Boolean = false,
     val processingPhoto: Boolean = false,
 ) {
     val active: Boolean get() = run != null && !run.ending && !run.finished && !run.settled && selected?.settled != true && info?.status != "completed"
@@ -268,6 +268,8 @@ class ContainerWorkViewModel @Inject constructor(
         val run = snapshot.run ?: return
         val catalog = snapshot.catalog ?: return
         if (code.isBlank() || !snapshot.active || snapshot.savingMove) return
+        val step = if (snapshot.editing) run.draft?.step else null
+        if (snapshot.processingPhoto || snapshot.editing && step != ExceptionStep.Link && step != ExceptionStep.Location) return
         if (snapshot.tab == ContainerTab.Move) {
             mutable.update { it.copy(moveTarget = "", error = null) }
             commands.trySend {
@@ -286,12 +288,12 @@ class ContainerWorkViewModel @Inject constructor(
             return
         }
         commands.trySend {
-            val row = repository.capture(run, catalog, code, snapshot.editing, snapshot.linking)
+            val row = repository.capture(run, catalog, code, snapshot.editing, step == ExceptionStep.Link)
             if (row?.status == "duplicate") feedback.failure() else feedback.success()
             if (state.value.run?.id == run.id) {
                 mutable.update { current ->
                     val latest = row?.let { event -> current.events.firstOrNull { it.id == event.id } ?: event }
-                    current.copy(latest = latest, error = null, linking = false, tab = if (current.editing) current.tab else ContainerTab.Scan)
+                    current.copy(latest = latest, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
                 }
             }
         }
@@ -319,12 +321,12 @@ class ContainerWorkViewModel @Inject constructor(
         val run = state.value.run ?: return
         commands.trySend {
             repository.saveDraft(run, draft)
-            if (state.value.run?.id == run.id) mutable.update { it.copy(editing = draft != null, linking = draft?.reason == "duplicate" && draft.source.isBlank(), error = null) }
+            if (state.value.run?.id == run.id) mutable.update { it.copy(editing = draft != null, error = null) }
         }
     }
 
-    fun edit(open: Boolean, linking: Boolean = false) {
-        mutable.update { it.copy(editing = open, linking = linking, error = null) }
+    fun edit(open: Boolean) {
+        mutable.update { it.copy(editing = open, error = null) }
     }
 
     fun cameraFile(run: ContainerRun) = repository.cameraFile(run)
@@ -347,7 +349,7 @@ class ContainerWorkViewModel @Inject constructor(
         commands.trySend {
             val row = repository.capture(run, catalog, "", confirm = true)
             feedback.success()
-            mutable.update { it.copy(latest = row, editing = false, linking = false, tab = ContainerTab.Scan, reference = null, error = null) }
+            mutable.update { it.copy(latest = row, editing = false, tab = ContainerTab.Scan, reference = null, error = null) }
         }
     }
 

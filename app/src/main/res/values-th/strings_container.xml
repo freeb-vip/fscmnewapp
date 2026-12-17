@@ -56,4 +56,14 @@
     <string name="cw_move_conflict">รอตรวจสอบการย้าย %1$d กล่อง</string>
     <string name="cw_move_local">ย้าย %1$d กล่องแล้ว รออัปโหลด</string>
     <string name="cw_move_done">ย้ายแล้ว %1$d กล่อง</string>
+    <string name="cw_guide_first">ถ่ายให้เห็นกล่องแรกและป้ายชัดเจน</string>
+    <string name="cw_guide_second">ถ่ายอีกกล่องให้เห็นป้ายที่ซ้ำกัน</string>
+    <string name="cw_guide_damage">ถ่ายให้เห็นกล่องและจุดที่ป้ายชำรุด</string>
+    <string name="cw_guide_unknown">ถ่ายให้เห็นทั้งกล่องและป้ายที่ติดอยู่</string>
+    <string name="cw_side_location">กดปุ่มด้านข้างเพื่อสแกนตำแหน่งจัดเก็บ</string>
+    <string name="cw_link_recent">เลือกจากรายการซ้ำล่าสุด</string>
+    <string name="cw_retake_first">ถ่ายกล่องแรกใหม่</string>
+    <string name="cw_retake_current">ถ่ายกล่องนี้ใหม่</string>
+    <string name="cw_reset_reason">เลือกสาเหตุใหม่จะลบรูปและตำแหน่งในแบบร่างนี้ ดำเนินการต่อหรือไม่</string>
+    <string name="cw_scan_bin">สแกนที่เก็บ</string>
 </resources>

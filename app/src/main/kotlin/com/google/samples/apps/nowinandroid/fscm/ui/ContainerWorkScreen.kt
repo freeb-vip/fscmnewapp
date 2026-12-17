@@ -37,10 +37,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -80,6 +86,7 @@ import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerBox
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerDraft
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerEvent
+import com.google.samples.apps.nowinandroid.fscm.data.ExceptionStep
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerInputMode
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 
@@ -105,8 +112,10 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
     var finishing by remember { mutableStateOf(false) }
     var purchase by remember { mutableStateOf(false) }
     val enabled = state.active && state.catalog != null && !state.savingMove && !finishing && !purchase && camera.isEmpty() && !state.processingPhoto
-    val canScan by rememberUpdatedState(enabled)
-    ScannerInputScope(enabled)
+    val step = draft?.step
+    val showScanner = !state.editing || step == ExceptionStep.Link || step == ExceptionStep.Location
+    val canScan by rememberUpdatedState(enabled && showScanner)
+    ScannerInputScope(canScan)
     DisposableEffect(owner, vm) {
         vm.register(owner) { canScan }
         onDispose { vm.unregister() }
@@ -135,11 +144,11 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
     val batch = selectable.filter { it.seq > (run?.batchAfter ?: 0L) }.map { it.id }.toSet()
     var chosen by remember(run?.id, moving) { mutableStateOf(batch) }
     val picked = chosen.intersect(selectable.map { it.id }.toSet())
-    val input = remember(run?.id, state.editing, state.linking, moving) { mutableStateOf("") }
+    val input = remember(run?.id, state.editing, step, moving) { mutableStateOf("") }
     val list = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(state.tab, state.savingMove) { keyboard?.hide() }
-    LaunchedEffect(state.tab, state.editing, state.latest?.id, run?.id) { list.scrollToItem(0) }
+    LaunchedEffect(state.tab, state.savingMove, state.editing, step) { keyboard?.hide() }
+    LaunchedEffect(state.tab, state.editing, step, state.latest?.id, run?.id) { list.scrollToItem(0) }
     val working = state.active && state.catalog != null && draft == null
     val scanning = working && state.tab == ContainerTab.Scan
     val choosingBox = working && state.tab == ContainerTab.Missing
@@ -269,32 +278,27 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
         }
         if (state.active && run != null && state.catalog != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                val title = when {
-                    moving -> R.string.inbound_new_location
-                    state.linking -> R.string.cw_link
-                    draft != null || run.location.isBlank() -> R.string.inbound_scan_location
-                    else -> R.string.cw_scan
-                }
-                if (draft != null && draft.location.isNotBlank()) {
-                    Text(
-                        stringResource(R.string.cw_target_location, draft.location),
-                        fontWeight = FontWeight.Bold,
-                        color = FscmBrandDeep,
-                        style = MaterialTheme.typography.titleMedium,
+                if (showScanner) {
+                    val title = when {
+                        moving -> R.string.inbound_new_location
+                        step == ExceptionStep.Link -> R.string.cw_link
+                        draft != null || run.location.isBlank() -> R.string.inbound_scan_location
+                        else -> R.string.cw_scan
+                    }
+                    if (moving && state.moveTarget.isNotBlank()) {
+                        Text(stringResource(R.string.cw_move_route, run.location, state.moveTarget), color = FscmBrandDeep, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                    }
+                    PdaScanInput(
+                        title = stringResource(title),
+                        value = input.value,
+                        loading = !enabled,
+                        broadcastMode = scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
+                        onValueChange = { handleInboundKeyboardInput(input, it, it.hasScanTerminator(), vm::scan) },
+                        onSubmit = { handleInboundKeyboardInput(input, input.value, true, vm::scan) },
+                        cameraLabel = if (step == ExceptionStep.Location) stringResource(R.string.cw_scan_bin) else null,
+                        onCamera = { openCamera("scan") },
                     )
                 }
-                if (moving && state.moveTarget.isNotBlank()) {
-                    Text(stringResource(R.string.cw_move_route, run.location, state.moveTarget), color = FscmBrandDeep, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                }
-                PdaScanInput(
-                    title = stringResource(title),
-                    value = input.value,
-                    loading = !enabled,
-                    broadcastMode = scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
-                    onValueChange = { handleInboundKeyboardInput(input, it, it.hasScanTerminator(), vm::scan) },
-                    onSubmit = { handleInboundKeyboardInput(input, input.value, true, vm::scan) },
-                    onCamera = { openCamera("scan") },
-                )
                 if (moving) {
                     Button(
                         onClick = { vm.move(picked) },
@@ -303,8 +307,22 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                     ) { Text(stringResource(R.string.cw_move_confirm, picked.size)) }
                 } else if (scanning) {
                     OutlinedButton(onClick = { finishing = true }, enabled = enabled && run.draft == null, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cw_finish)) }
-                } else if (draft != null) {
-                    Button(onClick = vm::confirm, enabled = enabled && draft.complete && state.catalog?.plans?.get(draft.plan)?.exceptionEligible == true, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cw_confirm)) }
+                } else if (step == ExceptionStep.First || step == ExceptionStep.Current) {
+                    val first = step == ExceptionStep.First
+                    Button(
+                        onClick = { openCamera(if (first) "first" else "current") },
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                    ) {
+                        Icon(Icons.Rounded.CameraAlt, null)
+                        Text(stringResource(if (first) R.string.cw_first else R.string.cw_current), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
+                    }
+                } else if (draft != null && step == ExceptionStep.Confirm) {
+                    Button(
+                        onClick = vm::confirm,
+                        enabled = enabled && state.catalog?.plans?.get(draft.plan)?.exceptionEligible == true,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                    ) { Text(stringResource(R.string.cw_confirm), style = MaterialTheme.typography.titleMedium) }
                 }
             }
         }
@@ -527,21 +545,18 @@ private fun LazyListScope.records(state: ContainerWorkState, vm: ContainerWorkVi
         if (rows.isEmpty() && boxes.isNotEmpty()) item { Text(stringResource(R.string.cw_no_data)) }
         items(rows, key = { "box-${it.plan}" }) { row ->
             val editable = state.active && missing && row.inContainer && row.eligible && row.exceptionEligible && !row.received && state.run?.draft == null
-            val onClick: (() -> Unit)? = if (!editable) {
-                null
-            } else {
-                {
-                    val reason = when (reference?.status) {
-                        "duplicate" -> "duplicate"
-                        "review" -> "unrecognized"
-                        else -> ""
-                    }
-                    vm.draft(ContainerDraft(row.plan, reason, reference?.raw.orEmpty(), reference?.id.orEmpty()))
-                }
-            }
-            FscmCard(Modifier.fillMaxWidth(), padding = 12, onClick = onClick) {
+            FscmCard(Modifier.fillMaxWidth(), padding = 12) {
                 BoxLine(row)
-                if (editable) Text(stringResource(R.string.cw_exception), color = FscmBrandDeep)
+                if (editable) {
+                    val keyboard = LocalSoftwareKeyboardController.current
+                    Button(
+                        onClick = {
+                            keyboard?.hide()
+                            vm.draft(ContainerDraft(row.plan, "", reference?.raw.orEmpty(), reference?.id.orEmpty()))
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.cw_exception)) }
+                }
             }
         }
     }
@@ -619,58 +634,148 @@ private fun EventLine(event: ContainerEvent, vm: ContainerWorkViewModel) {
 private fun ExceptionEditor(state: ContainerWorkState, draft: ContainerDraft, vm: ContainerWorkViewModel, camera: (String) -> Unit) {
     val run = state.run ?: return
     val box = state.catalog?.plans?.get(draft.plan) ?: ContainerBox(draft.plan, label = "#${draft.plan}")
-    FscmCard(Modifier.fillMaxWidth(), padding = 12, spacing = 6) {
-        Text(stringResource(R.string.cw_exception), fontWeight = FontWeight.Bold)
+    val step = draft.step
+    val source = state.events.firstOrNull { it.id == draft.source }
+    val number = when (step) {
+        ExceptionStep.Reason, ExceptionStep.Link -> 1
+        ExceptionStep.First, ExceptionStep.Current -> 2
+        ExceptionStep.Location -> 3
+        ExceptionStep.Confirm -> 4
+    }
+    FscmCard(Modifier.fillMaxWidth(), padding = 16, spacing = 12) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.cw_exception) + "   $number / 4", Modifier.weight(1f), color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+            DraftActions(state, draft, vm, camera)
+        }
+        LinearProgressIndicator(progress = { number / 4f }, modifier = Modifier.fillMaxWidth())
         BoxLine(box)
-        Text(stringResource(R.string.cw_reason))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("duplicate" to R.string.cw_dup, "damaged" to R.string.cw_damaged, "unrecognized" to R.string.cw_unknown).forEach { (reason, label) ->
-                FilterChip(
-                    selected = draft.reason == reason,
-                    onClick = {
-                        if (reason != draft.reason) {
-                            val ref = state.reference?.takeIf { (reason == "duplicate" && it.status == "duplicate") || (reason == "unrecognized" && it.status == "review") }
+        HorizontalDivider()
+        when (step) {
+            ExceptionStep.Reason -> {
+                Text(stringResource(R.string.cw_reason), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                listOf("duplicate" to R.string.cw_dup, "damaged" to R.string.cw_damaged, "unrecognized" to R.string.cw_unknown).forEach { (reason, label) ->
+                    Button(
+                        onClick = {
+                            val ref = source?.takeIf { reason == "duplicate" && it.status == "duplicate" || reason == "unrecognized" && it.status == "review" }
                             vm.draft(ContainerDraft(box.plan, reason, ref?.raw.orEmpty(), ref?.id.orEmpty()))
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text(stringResource(label), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                }
+            }
+            ExceptionStep.Link -> {
+                Text(stringResource(R.string.cw_link), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                val recent = state.events.filter { it.status == "duplicate" && it.reason.isBlank() && it.id !in state.progress.linkedSources && it.plan != draft.plan }.take(5)
+                if (recent.isNotEmpty()) {
+                    var show by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { show = true }) { Text(stringResource(R.string.cw_link_recent)) }
+                        DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
+                            recent.forEach { event ->
+                                DropdownMenuItem(
+                                    text = { Text(event.raw + " · " + localScanTime(event.at)) },
+                                    onClick = {
+                                        show = false
+                                        vm.draft(draft.copy(source = event.id, raw = event.raw))
+                                    },
+                                )
+                            }
                         }
-                    },
-                    label = { Text(stringResource(label)) },
-                )
-            }
-        }
-        if (draft.reason == "duplicate") {
-            val linked = state.events.firstOrNull { it.id == draft.source }
-            if (linked != null) {
-                Text(state.catalog?.plans?.get(linked.plan)?.code ?: draft.raw, color = FscmDangerInk, fontWeight = FontWeight.Bold)
-                Text(firstReceiptInfo(linked), color = FscmDangerInk)
-            }
-            if (linked == null || state.linking) {
-                val used = state.progress.linkedSources
-                state.events.filter { it.status == "duplicate" && it.reason.isBlank() && it.id !in used && it.plan != draft.plan }.take(5).forEach { source ->
-                    FilterChip(
-                        selected = draft.source == source.id,
-                        onClick = { vm.draft(draft.copy(source = source.id, raw = source.raw)) },
-                        label = { Text(source.raw + " · " + localScanTime(source.at)) },
-                    )
-                }
-            }
-            OutlinedButton(onClick = { vm.edit(true, !state.linking) }) { Text(stringResource(if (state.linking) R.string.common_cancel else R.string.cw_link)) }
-        }
-        if (draft.reason.isNotEmpty()) {
-            val roles = if (draft.reason == "duplicate") listOf("first", "current") else listOf("current")
-            roles.forEach { role ->
-                val title = stringResource(if (role == "first") R.string.cw_first else R.string.cw_current)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    draft.photos.find { it.role == role }?.let {
-                        AsyncImage(model = vm.photo(run, it.id), contentDescription = title, modifier = Modifier.size(72.dp))
                     }
-                    OutlinedButton(onClick = { camera(role) }, enabled = !state.processingPhoto, modifier = Modifier.weight(1f)) { Text(title) }
                 }
             }
-            if (draft.photos.size > 1 && draft.photos.distinctBy { it.sha256 }.size < 2) Text(stringResource(R.string.cw_different), color = FscmDangerInk)
+            ExceptionStep.First, ExceptionStep.Current -> {
+                val first = step == ExceptionStep.First
+                if (draft.reason == "duplicate") {
+                    val code = source?.let { state.catalog?.plans?.get(it.plan)?.code } ?: draft.raw
+                    Text(stringResource(R.string.cw_dup) + " · " + code, color = FscmInkSoft)
+                    if (first) {
+                        Text(
+                            stringResource(R.string.cw_original, source?.firstLocation.orEmpty().ifBlank { "—" }),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = FscmBrandDeep,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                val hint = when {
+                    first -> R.string.cw_guide_first
+                    draft.reason == "duplicate" -> R.string.cw_guide_second
+                    draft.reason == "damaged" -> R.string.cw_guide_damage
+                    else -> R.string.cw_guide_unknown
+                }
+                Text(stringResource(hint), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                CartonPhotoGuide(draft.reason, first)
+                if (draft.photos.size > 1 && draft.photos.distinctBy { it.sha256 }.size < 2) Text(stringResource(R.string.cw_different), color = FscmDangerInk)
+            }
+            ExceptionStep.Location, ExceptionStep.Confirm -> {
+                if (step == ExceptionStep.Location) {
+                    Icon(Icons.Rounded.QrCodeScanner, null, tint = FscmBrandDeep, modifier = Modifier.size(48.dp))
+                    Text(stringResource(R.string.cw_side_location), style = MaterialTheme.typography.titleLarge, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+                } else {
+                    Text(stringResource(R.string.cw_target_location, draft.location), style = MaterialTheme.typography.headlineSmall, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+                }
+                ExceptionReason(draft.reason)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    draft.photos.sortedBy { it.role != "first" }.forEach {
+                        val title = stringResource(if (it.role == "first") R.string.cw_first else R.string.cw_current)
+                        AsyncImage(model = vm.photo(run, it.id), contentDescription = title, modifier = Modifier.size(80.dp))
+                    }
+                }
+            }
         }
-        FlowRow {
-            TextButton(onClick = { vm.edit(false) }) { Text(stringResource(R.string.cw_later)) }
-            TextButton(onClick = { vm.draft(null) }) { Text(stringResource(R.string.cw_discard), color = FscmDangerInk) }
+    }
+}
+
+@Composable
+private fun DraftActions(state: ContainerWorkState, draft: ContainerDraft, vm: ContainerWorkViewModel, camera: (String) -> Unit) {
+    var expanded by remember(draft) { mutableStateOf(false) }
+    var reset by remember(draft) { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }, enabled = !state.processingPhoto) { Text(stringResource(R.string.common_more)) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (draft.reason.isNotEmpty()) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.cw_reason)) }, onClick = {
+                    expanded = false
+                    reset = true
+                })
+            }
+            if (draft.complete) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.inbound_change_location)) }, onClick = {
+                    expanded = false
+                    vm.draft(draft.copy(location = ""))
+                })
+            }
+            draft.photos.forEach { photo ->
+                val label = if (photo.role == "first") R.string.cw_retake_first else R.string.cw_retake_current
+                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
+                    expanded = false
+                    camera(photo.role)
+                })
+            }
+            DropdownMenuItem(text = { Text(stringResource(R.string.cw_later)) }, onClick = {
+                expanded = false
+                vm.edit(false)
+                vm.tab(ContainerTab.Scan)
+            })
+            DropdownMenuItem(text = { Text(stringResource(R.string.cw_discard), color = FscmDangerInk) }, onClick = {
+                expanded = false
+                vm.draft(null)
+            })
         }
+    }
+    if (reset) {
+        ScanAwareAlertDialog(
+            onDismissRequest = { reset = false },
+            text = { Text(stringResource(R.string.cw_reset_reason)) },
+            confirmButton = {
+                Button(onClick = {
+                    reset = false
+                    vm.draft(ContainerDraft(draft.plan, ""))
+                }) { Text(stringResource(R.string.common_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { reset = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
     }
 }

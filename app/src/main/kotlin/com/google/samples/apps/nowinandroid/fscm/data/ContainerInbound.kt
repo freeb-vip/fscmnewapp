@@ -84,6 +84,8 @@ data class ContainerBox(
 @Serializable
 data class ContainerPhoto(val id: String, val role: String, val sha256: String, val size: Long)
 
+enum class ExceptionStep { Reason, Link, First, Current, Location, Confirm }
+
 @Serializable
 data class ContainerDraft(
     val plan: Long,
@@ -93,12 +95,22 @@ data class ContainerDraft(
     val location: String = "",
     val photos: List<ContainerPhoto> = emptyList(),
 ) {
-    val complete: Boolean get() = location.isNotBlank() && photos.any { it.role == "current" } &&
-        when (reason) {
-            "duplicate" -> source.isNotBlank() && photos.any { it.role == "first" } && photos.map { it.sha256 }.distinct().size == 2
-            "damaged", "unrecognized" -> true
-            else -> false
+    // Derive the next action from persisted evidence so a reopened draft cannot skip a step.
+    val step: ExceptionStep
+        get() {
+            val first = photos.find { it.role == "first" }
+            val current = photos.find { it.role == "current" }
+            return when {
+                reason != "duplicate" && reason != "damaged" && reason != "unrecognized" -> ExceptionStep.Reason
+                reason == "duplicate" && source.isBlank() -> ExceptionStep.Link
+                reason == "duplicate" && first == null -> ExceptionStep.First
+                current == null || reason == "duplicate" && first?.sha256 == current.sha256 -> ExceptionStep.Current
+                location.isBlank() -> ExceptionStep.Location
+                else -> ExceptionStep.Confirm
+            }
         }
+
+    val complete: Boolean get() = step == ExceptionStep.Confirm
 }
 
 @Entity(tableName = "container_runs", indices = [Index(value = ["userId", "namespaceId", "sessionId", "containerId", "cycle"], unique = true)])

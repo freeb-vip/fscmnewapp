@@ -56,4 +56,14 @@
     <string name="cw_move_conflict">%1$d ပုံး ရွှေ့မှု စစ်ဆေးရန်</string>
     <string name="cw_move_local">%1$d ပုံး ရွှေ့ပြီး တင်ရန်စောင့်နေသည်</string>
     <string name="cw_move_done">%1$d ပုံး ရွှေ့ပြီး</string>
+    <string name="cw_guide_first">ပထမပုံးနှင့် တံဆိပ်ကို ရှင်းလင်းစွာ ရိုက်ပါ</string>
+    <string name="cw_guide_second">နောက်တစ်ပုံးရှိ တူညီသောတံဆိပ်ကို ရိုက်ပါ</string>
+    <string name="cw_guide_damage">ပုံးနှင့် တံဆိပ်ပျက်စီးသည့်နေရာကို ရိုက်ပါ</string>
+    <string name="cw_guide_unknown">ပုံးတစ်ခုလုံးနှင့် ရှိနေသောတံဆိပ်ကို ရိုက်ပါ</string>
+    <string name="cw_side_location">ဘေးခလုတ်နှိပ်၍ နေရာကုဒ်ကို စကင်ပါ</string>
+    <string name="cw_link_recent">မကြာသေးမီက ထပ်နေသောစာရင်းမှ ရွေးပါ</string>
+    <string name="cw_retake_first">ပထမပုံးကို ပြန်ရိုက်ပါ</string>
+    <string name="cw_retake_current">ဤပုံးကို ပြန်ရိုက်ပါ</string>
+    <string name="cw_reset_reason">အကြောင်းရင်း ပြန်ရွေးလျှင် ဤမူကြမ်းရှိ ဓာတ်ပုံနှင့် နေရာကို ဖယ်ရှားမည်။ ဆက်လုပ်မလား။</string>
+    <string name="cw_scan_bin">နေရာစကင်ပါ</string>
 </resources>

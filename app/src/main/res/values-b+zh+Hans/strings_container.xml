@@ -56,4 +56,14 @@
     <string name="cw_move_conflict">换位待核实 · %1$d 箱</string>
     <string name="cw_move_local">已换位 %1$d 箱 · 待上传</string>
     <string name="cw_move_done">已换位 %1$d 箱</string>
+    <string name="cw_guide_first">拍清首箱和箱唛</string>
+    <string name="cw_guide_second">换另一箱，拍清相同的箱唛</string>
+    <string name="cw_guide_damage">拍清箱子和箱唛破损处</string>
+    <string name="cw_guide_unknown">拍清整箱和现有标签</string>
+    <string name="cw_side_location">按侧键扫描库位码</string>
+    <string name="cw_link_recent">从最近重复记录中选取</string>
+    <string name="cw_retake_first">重拍首箱</string>
+    <string name="cw_retake_current">重拍当前箱</string>
+    <string name="cw_reset_reason">重新选择原因会清除本次照片和库位，继续吗？</string>
+    <string name="cw_scan_bin">扫描库位</string>
 </resources>

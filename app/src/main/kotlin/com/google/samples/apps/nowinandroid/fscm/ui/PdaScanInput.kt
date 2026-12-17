@@ -16,7 +16,10 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import android.graphics.Rect
 import android.os.SystemClock
+import android.view.ViewTreeObserver
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,10 +41,12 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -60,6 +65,7 @@ import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -83,6 +89,7 @@ internal fun PdaScanInput(
     broadcastMode: Boolean,
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    cameraLabel: String? = null,
     onCamera: () -> Unit,
 ) {
     var manual by remember(title, broadcastMode) { mutableStateOf(false) }
@@ -141,6 +148,26 @@ internal fun PdaScanInput(
                     if (manual) keyboard?.show()
                 }
             }
+            if (!loading && !manual && cameraLabel != null) {
+                // API 25 keyboard wedges need an editable field. Dismiss the first IME
+                // layout without closing the input connection or suppressing hardware keys.
+                val view = LocalView.current
+                DisposableEffect(view, title) {
+                    val frame = Rect()
+                    val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
+                        override fun onGlobalLayout() {
+                            view.getWindowVisibleDisplayFrame(frame)
+                            val height = view.rootView.height
+                            if (height > 0 && frame.bottom < height * 0.8f) {
+                                view.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                                view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+                            }
+                        }
+                    }
+                    view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+                    onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+                }
+            }
             OutlinedTextField(
                 value = value,
                 onValueChange = { edited ->
@@ -174,15 +201,28 @@ internal fun PdaScanInput(
                 keyboardActions = KeyboardActions(onDone = { submit() }),
             )
         }
-        IconButton(
-            onClick = {
-                keyboard?.hide()
-                onCamera()
-            },
-            enabled = !loading,
-            modifier = Modifier.size(56.dp).background(FscmBrandSoft, RoundedCornerShape(12.dp)),
-        ) {
-            Icon(Icons.Rounded.CameraAlt, stringResource(R.string.inbound_camera_scan), tint = FscmBrandDeep)
+        val scanWithCamera = {
+            keyboard?.hide()
+            onCamera()
+        }
+        if (cameraLabel != null) {
+            OutlinedButton(
+                onClick = scanWithCamera,
+                enabled = !loading,
+                modifier = Modifier.weight(0.9f).heightIn(min = 56.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(Icons.Rounded.CameraAlt, stringResource(R.string.inbound_camera_scan))
+                Text(cameraLabel, Modifier.padding(start = 6.dp), fontWeight = FontWeight.Bold)
+            }
+        } else {
+            IconButton(
+                onClick = scanWithCamera,
+                enabled = !loading,
+                modifier = Modifier.size(56.dp).background(FscmBrandSoft, RoundedCornerShape(12.dp)),
+            ) {
+                Icon(Icons.Rounded.CameraAlt, stringResource(R.string.inbound_camera_scan), tint = FscmBrandDeep)
+            }
         }
     }
 }

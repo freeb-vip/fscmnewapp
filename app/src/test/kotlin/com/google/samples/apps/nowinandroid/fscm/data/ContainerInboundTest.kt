@@ -172,6 +172,29 @@ class ContainerInboundTest {
     }
 
     @Test
+    fun draftResumesAtFirstMissingAction() {
+        val blank = ContainerDraft(1, "", "X001", "source")
+        val first = ContainerPhoto("1", "first", "a", 100)
+        val current = ContainerPhoto("2", "current", "b", 100)
+        assertEquals(ExceptionStep.Reason, blank.step)
+        val duplicate = blank.copy(reason = "duplicate")
+        assertEquals(ExceptionStep.Link, duplicate.copy(source = "").step)
+        assertEquals(ExceptionStep.First, duplicate.step)
+        assertEquals(ExceptionStep.Current, duplicate.copy(photos = listOf(first)).step)
+        assertEquals(ExceptionStep.Current, duplicate.copy(photos = listOf(first, current.copy(sha256 = "a"))).step)
+        val ready = duplicate.copy(photos = listOf(first, current))
+        assertEquals(ExceptionStep.Location, Json.decodeFromString<ContainerDraft>(Json.encodeToString(ready)).step)
+        assertEquals(ExceptionStep.Confirm, ready.copy(location = "A01").step)
+        for (reason in listOf("damaged", "unrecognized")) {
+            val single = ContainerDraft(1, reason)
+            assertEquals(ExceptionStep.Current, single.step)
+            val taken = single.copy(photos = listOf(current))
+            assertEquals(ExceptionStep.Location, taken.step)
+            assertEquals(ExceptionStep.Confirm, taken.copy(location = "A01").step)
+        }
+    }
+
+    @Test
     fun evidenceAndLocationAreRequiredAndRetryUsesTheSamePayload() {
         val photo = ContainerPhoto("1", "current", "a", 100)
         val draft = ContainerDraft(2, "duplicate", "bad", "src", "A01", listOf(photo))

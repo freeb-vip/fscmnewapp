@@ -25,6 +25,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -69,6 +70,7 @@ class ContainerInboundDeviceTest {
     fun localBurstDuplicateAndEvidenceSurviveReopen() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         compose.activityRule.scenario.onActivity {
+            it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
         val name = "field-test-" + UUID.randomUUID()
@@ -169,7 +171,10 @@ class ContainerInboundDeviceTest {
                     fun snapshot(name: String) {
                         if (InstrumentationRegistry.getArguments().getString("screens") != "1") return
                         compose.waitForIdle()
-                        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                        // Compose idleness does not include the system IME animation or thumbnail decoding.
+                        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                        automation.waitForIdle(if (name == "locate") 1200L else 350L, 5000)
+                        val image = automation.takeScreenshot()
                         File(app.cacheDir, "pda-$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
                         image.recycle()
                     }
@@ -232,16 +237,63 @@ class ContainerInboundDeviceTest {
                     tap(R.string.cw_pick)
                     compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Missing }
                     tap(R.string.cw_exception)
-                    compose.waitUntil(10000) { vm.state.value.editing && vm.state.value.run?.draft != null }
-                    compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsNotEnabled()
+                    fun awaitStep(step: ExceptionStep) {
+                        compose.waitUntil(10000) { vm.state.value.editing && vm.state.value.run?.draft?.step == step }
+                        if (step != ExceptionStep.Confirm) compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertDoesNotExist()
+                        val scanBin = compose.onNodeWithText(app.getString(R.string.cw_scan_bin))
+                        if (step != ExceptionStep.Location) {
+                            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+                            scanBin.assertDoesNotExist()
+                        } else {
+                            scanBin.assertIsEnabled()
+                        }
+                    }
+                    awaitStep(ExceptionStep.Reason)
+                    compose.onNodeWithText(app.getString(R.string.cw_first)).assertDoesNotExist()
+                    compose.onNodeWithText(app.getString(R.string.cw_current)).assertDoesNotExist()
+                    snapshot("reason")
+                    tap(R.string.cw_dup)
+                    awaitStep(ExceptionStep.First)
                     val unlocated = ContainerDraft(101, "duplicate", repeat.raw, repeat.id)
                     assertEquals(unlocated, vm.state.value.run?.draft)
                     compose.onNodeWithText("A-03-02", substring = true).assertIsDisplayed()
+                    compose.onNodeWithText(app.getString(R.string.cw_first)).assertIsEnabled()
+                    compose.onNodeWithText(app.getString(R.string.cw_current)).assertDoesNotExist()
+                    snapshot("first")
+                    vm.scan("A-06-01")
+                    assertTrue(runCatching { repo.capture(run, catalog, "A-06-01", editing = true) }.isFailure)
+                    photo(repo, "first", Color.BLUE)
+                    awaitStep(ExceptionStep.Current)
+                    compose.onNodeWithText(app.getString(R.string.cw_first)).assertDoesNotExist()
+                    compose.onNodeWithText(app.getString(R.string.cw_current)).assertIsEnabled()
+                    snapshot("second")
+                    photo(repo, "current", Color.RED)
+                    awaitStep(ExceptionStep.Location)
+                    snapshot("locate")
                     scan("A-06-01", KeyEvent.KEYCODE_TAB)
-                    compose.waitUntil(10000) { vm.state.value.run?.draft?.location == "A-06-01" }
+                    awaitStep(ExceptionStep.Confirm)
                     compose.onNodeWithText(app.getString(R.string.cw_target_location, "A-06-01")).assertIsDisplayed()
                     assertEquals("A-05-03", vm.state.value.run?.location)
-                    compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsNotEnabled()
+                    compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsEnabled()
+                    snapshot("confirm")
+                    compose.onNodeWithText(app.getString(R.string.common_more)).performClick()
+                    compose.onNodeWithText(app.getString(R.string.inbound_change_location)).performClick()
+                    awaitStep(ExceptionStep.Location)
+                    assertEquals(2, vm.state.value.run?.draft?.photos?.size)
+                    for ((reason, screen) in listOf(R.string.cw_damaged to "damage", R.string.cw_unknown to "unknown")) {
+                        repo.saveDraft(run, ContainerDraft(101, "", repeat.raw, repeat.id))
+                        awaitStep(ExceptionStep.Reason)
+                        tap(reason)
+                        awaitStep(ExceptionStep.Current)
+                        assertEquals("", vm.state.value.run?.draft?.source)
+                        compose.onNodeWithText(app.getString(R.string.cw_first)).assertDoesNotExist()
+                        snapshot(screen)
+                        photo(repo, "current", Color.BLUE)
+                        awaitStep(ExceptionStep.Location)
+                        scan("A-06-01", KeyEvent.KEYCODE_ENTER)
+                        awaitStep(ExceptionStep.Confirm)
+                        assertEquals(1, vm.state.value.run?.draft?.photos?.size)
+                    }
                     repo.saveDraft(run, unlocated)
                 } finally {
                     vm.viewModelScope.cancel()
