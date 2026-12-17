@@ -43,4 +43,10 @@
     <string name="cw_exception_received">Exception receipts</string>
     <string name="cw_duplicate_attempts">Duplicate scans on this device · excluded from receipts</string>
     <string name="cw_target_location">This box · %1$s</string>
+    <string name="cw_details">Details</string>
+    <string name="cw_location">Current location</string>
+    <string name="cw_pieces">%1$d pcs</string>
+    <string name="cw_original">First box · %1$s</string>
+    <string name="cw_offline">Local mode</string>
+    <string name="cw_back_scan">Back to scanning</string>
 </resources>

@@ -43,4 +43,10 @@
     <string name="cw_exception_received">异常实收</string>
     <string name="cw_duplicate_attempts">本机重复扫码记录 · 不计入实收</string>
     <string name="cw_target_location">本箱入库库位 · %1$s</string>
+    <string name="cw_details">明细</string>
+    <string name="cw_location">当前库位</string>
+    <string name="cw_pieces">%1$d 件</string>
+    <string name="cw_original">首箱库位 %1$s</string>
+    <string name="cw_offline">本机采集</string>
+    <string name="cw_back_scan">返回扫码</string>
 </resources>

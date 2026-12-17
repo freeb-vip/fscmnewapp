@@ -43,4 +43,10 @@
     <string name="cw_exception_received">ခြွင်းချက်ဖြင့် လက်ခံပြီး</string>
     <string name="cw_duplicate_attempts">ဤစက်တွင် ထပ်ဖတ်ထားသော မှတ်တမ်းများ · လက်ခံစာရင်းတွင် မရေတွက်ပါ</string>
     <string name="cw_target_location">ဤပုံးထားမည့်နေရာ · %1$s</string>
+    <string name="cw_details">အသေးစိတ်</string>
+    <string name="cw_location">လက်ရှိနေရာ</string>
+    <string name="cw_pieces">%1$d ခု</string>
+    <string name="cw_original">ပထမပုံးနေရာ · %1$s</string>
+    <string name="cw_offline">စက်တွင်သိမ်း</string>
+    <string name="cw_back_scan">ပြန်စကင်ဖတ်ရန်</string>
 </resources>

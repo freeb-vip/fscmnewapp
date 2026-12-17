@@ -43,4 +43,10 @@
     <string name="cw_exception_received">รับเข้ากรณีพิเศษแล้ว</string>
     <string name="cw_duplicate_attempts">การสแกนซ้ำในเครื่องนี้ · ไม่นับรวมยอดรับเข้า</string>
     <string name="cw_target_location">ตำแหน่งรับกล่องนี้ · %1$s</string>
+    <string name="cw_details">รายละเอียด</string>
+    <string name="cw_location">ตำแหน่งปัจจุบัน</string>
+    <string name="cw_pieces">%1$d ชิ้น</string>
+    <string name="cw_original">กล่องแรก · %1$s</string>
+    <string name="cw_offline">เก็บในเครื่อง</string>
+    <string name="cw_back_scan">กลับไปสแกน</string>
 </resources>

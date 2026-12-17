@@ -126,7 +126,7 @@ class ContainerInboundDeviceTest {
         try {
             reopen { db, repo ->
                 db.warehouseLocationDao().upsertAll(
-                    listOf("A-03-02", "A-05-03").mapIndexed { i, code ->
+                    listOf("A-03-02", "A-05-03", "A-06-01").mapIndexed { i, code ->
                         LocalWarehouseLocationEntity(2, 3, i + 1L, 1, "WH", "WH", 1, "A", "A", code, code, "storage", true, "", 1)
                     },
                 )
@@ -161,15 +161,42 @@ class ContainerInboundDeviceTest {
                         instrument.sendStringSync(text)
                         instrument.sendKeyDownUpSync(suffix)
                     }
-                    scan(catalog.boxes.first().label, KeyEvent.KEYCODE_ENTER)
-                    compose.waitUntil(10000) { vm.state.value.latest?.status == "duplicate" }
-                    val repeat = requireNotNull(vm.state.value.latest)
-                    assertEquals("A-03-02", repeat.firstLocation)
                     fun tap(label: Int) {
                         val title = app.getString(label)
                         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
                         compose.onAllNodesWithText(title)[0].performClick()
                     }
+                    fun snapshot(name: String) {
+                        if (InstrumentationRegistry.getArguments().getString("screens") != "1") return
+                        compose.waitForIdle()
+                        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                        File(app.cacheDir, "pda-$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        image.recycle()
+                    }
+                    compose.onNodeWithText(app.getString(R.string.cw_recent)).assertDoesNotExist()
+                    tap(R.string.cw_details)
+                    compose.onNodeWithText(app.getString(R.string.cw_recent)).assertIsDisplayed()
+                    tap(R.string.cw_back_scan)
+                    scan(catalog.boxes[101].label, KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.latest?.plan == 102L && vm.state.value.progress.collected.size == 101 }
+                    val pieces = app.getString(R.string.cw_pieces, 200)
+                    compose.onNodeWithText("A-03-02").assertIsDisplayed()
+                    compose.onNodeWithText("TX204").assertIsDisplayed()
+                    compose.onNodeWithText(pieces).assertIsDisplayed()
+                    compose.onNodeWithText(app.getString(R.string.cw_upload)).assertDoesNotExist()
+                    snapshot("normal")
+                    scan("A-05-03", KeyEvent.KEYCODE_TAB)
+                    compose.waitUntil(10000) { vm.state.value.run?.location == "A-05-03" && vm.state.value.latest == null }
+                    compose.onNodeWithText("A-05-03").assertIsDisplayed()
+                    compose.onNodeWithText(pieces).assertDoesNotExist()
+                    snapshot("location")
+                    scan(catalog.boxes.first().label, KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.latest?.status == "duplicate" }
+                    val repeat = requireNotNull(vm.state.value.latest)
+                    assertEquals("A-03-02", repeat.firstLocation)
+                    compose.onNodeWithText(app.getString(R.string.cw_original, "A-03-02")).assertIsDisplayed()
+                    compose.onNodeWithText("A-05-03").assertIsDisplayed()
+                    snapshot("duplicate")
                     tap(R.string.cw_pick)
                     compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Missing }
                     tap(R.string.cw_exception)
@@ -178,10 +205,10 @@ class ContainerInboundDeviceTest {
                     val unlocated = ContainerDraft(101, "duplicate", repeat.raw, repeat.id)
                     assertEquals(unlocated, vm.state.value.run?.draft)
                     compose.onNodeWithText("A-03-02", substring = true).assertIsDisplayed()
-                    scan("A-05-03", KeyEvent.KEYCODE_TAB)
-                    compose.waitUntil(10000) { vm.state.value.run?.draft?.location == "A-05-03" }
-                    compose.onNodeWithText(app.getString(R.string.cw_target_location, "A-05-03")).assertIsDisplayed()
-                    assertEquals("A-03-02", vm.state.value.run?.location)
+                    scan("A-06-01", KeyEvent.KEYCODE_TAB)
+                    compose.waitUntil(10000) { vm.state.value.run?.draft?.location == "A-06-01" }
+                    compose.onNodeWithText(app.getString(R.string.cw_target_location, "A-06-01")).assertIsDisplayed()
+                    assertEquals("A-05-03", vm.state.value.run?.location)
                     compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsNotEnabled()
                     repo.saveDraft(run, unlocated)
                 } finally {
@@ -205,12 +232,12 @@ class ContainerInboundDeviceTest {
             reopen { db, repo ->
                 val rows = repo.events(run.id).first()
                 val progress = containerProgress(catalog, rows)
-                assertEquals((1L..102L).toList(), rows.map { it.seq }.sorted())
-                assertEquals(101, progress.collected.size)
+                assertEquals((1L..103L).toList(), rows.map { it.seq }.sorted())
+                assertEquals(102, progress.collected.size)
                 assertEquals(1, progress.extra.size)
                 assertEquals(1, progress.exceptions.size)
                 assertEquals(1, progress.duplicateAttempts.size)
-                assertEquals(9, progress.missing.size)
+                assertEquals(8, progress.missing.size)
                 assertTrue(rows.all { it.pending })
                 assertTrue(rows.first().photoPending)
                 assertEquals(2, rows.first().photos.count { repo.photoFile(run, it.id).length() == it.size })

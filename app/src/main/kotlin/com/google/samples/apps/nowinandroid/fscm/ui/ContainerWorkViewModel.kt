@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
-enum class ContainerTab { Recent, Collected, Missing, Exceptions, Extra, Upload, Review }
+enum class ContainerTab { Scan, Recent, Collected, Missing, Exceptions, Extra, Upload, Review }
 
 data class ContainerProgress(
     val collected: List<ContainerBox> = emptyList(),
@@ -88,7 +88,7 @@ data class ContainerWorkState(
     val events: List<ContainerEvent> = emptyList(),
     val progress: ContainerProgress = ContainerProgress(),
     val latest: ContainerEvent? = null,
-    val tab: ContainerTab = ContainerTab.Recent,
+    val tab: ContainerTab = ContainerTab.Scan,
     val reference: ContainerEvent? = null,
     val legacy: Boolean = false,
     val oldDraft: Boolean = false,
@@ -268,7 +268,7 @@ class ContainerWorkViewModel @Inject constructor(
             if (state.value.run?.id == run.id) {
                 mutable.update { current ->
                     val latest = row?.let { event -> current.events.firstOrNull { it.id == event.id } ?: event }
-                    current.copy(latest = latest, error = null, linking = false, tab = if (current.editing) current.tab else ContainerTab.Recent)
+                    current.copy(latest = latest, error = null, linking = false, tab = if (current.editing) current.tab else ContainerTab.Scan)
                 }
             }
         }
@@ -310,7 +310,7 @@ class ContainerWorkViewModel @Inject constructor(
         commands.trySend {
             val row = repository.capture(run, catalog, "", confirm = true)
             feedback.success()
-            mutable.update { it.copy(latest = row, editing = false, linking = false, tab = ContainerTab.Recent, reference = null, error = null) }
+            mutable.update { it.copy(latest = row, editing = false, linking = false, tab = ContainerTab.Scan, reference = null, error = null) }
         }
     }
 
