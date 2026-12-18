@@ -36,7 +36,7 @@ class SqlCipherDatabaseMigrationTest {
 
     @Before
     fun setUp() {
-        System.loadLibrary("sqlcipher")
+        loadFscmSqlCipher()
         databaseName = "fscm-migration-${System.nanoTime()}.db"
         deleteDatabaseFamily(databaseName)
     }

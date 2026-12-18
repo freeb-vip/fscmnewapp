@@ -38,6 +38,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -55,7 +56,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
@@ -101,7 +104,7 @@ class ContainerInboundDeviceTest {
         val api = FscmApiClient(CenterRouting(context, Json), transport, sessions, Json, identity, clock)
         val scheduler = ContainerSyncScheduler(context)
         val key = UUID.randomUUID().toString().encodeToByteArray()
-        System.loadLibrary("sqlcipher")
+        loadFscmSqlCipher()
         val run = ContainerRun(userId = 2, namespaceId = 3, sessionId = 4, containerId = 5, device = "test", warehouse = "WH")
         val catalog = ContainerCatalog(
             (1L..110L).map {
@@ -141,13 +144,25 @@ class ContainerInboundDeviceTest {
                 val dao = db.containerInbound()
                 dao.create(run)
                 repo.capture(run, catalog, "A-03-02")
+                // Exercise a live workbench reader and an upload queue while writing.
+                val pressure = InstrumentationRegistry.getArguments().getString("pressure") == "1"
+                val readers = if (pressure) {
+                    launch(Dispatchers.IO) {
+                        launch { dao.events(run.id).collect { containerProgress(catalog, it) } }
+                        dao.watch(run.id).collect { dao.pending(run.id) }
+                    }
+                } else {
+                    null
+                }
                 val times = catalog.boxes.take(100).map { box ->
                     val start = System.nanoTime()
                     val event = requireNotNull(repo.capture(run, catalog, box.label))
                     assertEquals("local", event.status)
                     (System.nanoTime() - start) / 1000000.0
                 }.sorted()
-                Log.i("InboundDeviceTest", "100 captures, p50=" + times[49] + " p95=" + times[94] + " max=" + times.last())
+                readers?.cancelAndJoin()
+                assertEquals((1L..100L).toList(), dao.pending(run.id).map { it.seq })
+                Log.i("InboundDeviceTest", "100 captures pressure=$pressure, p50=" + times[49] + " p95=" + times[94] + " max=" + times.last())
                 val info = InboundContainers(0, "WH", "CO-TEST", items = listOf(InboundContainer(5, "TEST-1", 109)))
                 fun cache(k: String, data: String) = OfflineCacheEntity(userId = 2, namespaceId = 3, cacheKey = k, payload = data, updatedAt = 1)
                 db.offlineCacheDao().upsertAll(
@@ -349,10 +364,25 @@ class ContainerInboundDeviceTest {
                     compose.waitUntil(5000) { compose.activity.currentFocus is EditText }
                     val scanner = compose.runOnIdle { compose.activity.currentFocus as EditText }
                     val burst = System.nanoTime()
+                    fun elapsedMs() = (System.nanoTime() - burst) / 1000000
+                    val watcher = compose.runOnIdle {
+                        scanner.doAfterTextChanged { if (it.isNullOrEmpty()) Log.i("InboundDeviceTest", "Scanner submitted atMs=" + elapsedMs()) }
+                    }
+                    val timing = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                        var last = requireNotNull(success.latest).seq
+                        vm.state.collect { state ->
+                            val seq = state.latest?.seq ?: return@collect
+                            if (seq > last) {
+                                last = seq
+                                Log.i("InboundDeviceTest", "Committed scan seq=$seq atMs=" + elapsedMs())
+                            }
+                        }
+                    }
                     for (plan in listOf(104L, 105L, 106L, 104L)) {
                         instrument.runOnMainSync {
                             assertTrue(scanner.hasFocus() && !scanner.showSoftInputOnFocus)
                             val connection = requireNotNull(scanner.onCreateInputConnection(EditorInfo()))
+                            Log.i("InboundDeviceTest", "Scanner input atMs=" + elapsedMs())
                             connection.commitText(catalog.plans.getValue(plan).label, 1)
                             if (!noSuffix) {
                                 scanner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
@@ -368,7 +398,13 @@ class ContainerInboundDeviceTest {
                     assertEquals(1, afterBurst.exceptions.size)
                     assertEquals(4, afterBurst.locationCounts["A-06-01"])
                     assertTrue((103L..106L).all { afterBurst.receipts[it]?.location == "A-06-01" })
-                    compose.runOnIdle { assertTrue(scanner.hasFocus()) }
+                    timing.cancel()
+                    compose.onNodeWithText(app.getString(R.string.collection_document_progress, 105, 109)).assertIsDisplayed()
+                    compose.onNodeWithText(here(4)).assertIsDisplayed()
+                    compose.runOnIdle {
+                        scanner.removeTextChangedListener(watcher)
+                        assertTrue(scanner.hasFocus())
+                    }
                     Log.i("InboundDeviceTest", "Burst 3 cartons + 1 duplicate, noSuffix=$noSuffix counts 105/1/4 ms=" + (System.nanoTime() - burst) / 1000000.0)
                     snapshot("burst")
                     repo.saveDraft(run, unlocated)

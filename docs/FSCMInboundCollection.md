@@ -50,6 +50,13 @@
 - 设备自动化回归使用 `ContainerInboundDeviceTest` 和 `InboundPdaDeviceTest`。前者通过独立数据库和测试 JPEG 验证连续写入、首箱防重、异常草稿、重开恢复和计数。后者覆盖键盘输入、回车、Tab 及焦点。自动化测得的 100 箱耗时范围仅含本地采集函数，未测从物理按键到显示、声振的全链路 P95。相机实拍、长时弱网和真实采购仍需仓库验收。
 - 精简版回归还要验证「明细」返回、换位后清除上一箱、当前库位与红色首箱库位分开展示、草稿库位独立。测试使用 HiltTestApplication，不运行正式的 WorkManager。专用测试机安装调试包和测试包后，先用 `adb shell am force-stop com.fscm.app.demo.debug` 停止调试包旧任务，再运行 `adb shell am instrument -w -e class com.google.samples.apps.nowinandroid.fscm.data.ContainerInboundDeviceTest com.fscm.app.demo.debug.test/com.google.samples.apps.nowinandroid.core.testing.NiaTestRunner`。仅在隔离设备加 `-e screens 1` 保存测试截图到调试包缓存。
 
+### i6310 连扫延迟排查
+
+i6310 上的 FSCM 加密数据库复用一条连接，保留 WAL。此设置作用于该型号的整个 APP 进程，明细、后台任务和采集共用连接。网络请求、上传和照片处理应放在数据库事务之外，避免长事务占住连接。其他机型沿用 SQLCipher 默认配置。
+
+- 在上面的真机测试命令中，将类名换为同包下的 `ContainerInboundPoolDeviceTest` 并加 `-e comparePool 1`。用两个独立加密测试库对比原连接上限与当前设置，写入期间并发查询明细和待上传记录，查看 `InboundPoolTest` 的连接数和耗时。测试保留 50 毫秒的事务重叠窗口，不计入正常采集性能指标。
+- 给 `ContainerInboundDeviceTest` 加 `-e pressure 1 -e noSuffix 1`。在 100 箱写入期间并发读取明细和待上传队列，确认序号连续。随后用键盘输入连接模拟无回车后缀扫码，查看 `InboundDeviceTest` 中每条输入、整码提交和保存后状态更新的相对时间。4 次输入包含 1 次重复，核对实收、本库位和异常数量，再重新打开测试库验证持久化。单独的键盘输入测试不包含红外读码耗时。
+
 ## 以下为旧批次兼容流程
 
 ## 统计与操作

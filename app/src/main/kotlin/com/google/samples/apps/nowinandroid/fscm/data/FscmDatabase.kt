@@ -17,6 +17,7 @@
 package com.google.samples.apps.nowinandroid.fscm.data
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.room.Dao
 import androidx.room.Database
@@ -37,6 +38,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.Flow
 import net.zetetic.database.sqlcipher.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteGlobal
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.io.File
 import java.io.FileInputStream
@@ -392,6 +394,15 @@ abstract class FscmDatabase : RoomDatabase() {
     abstract fun productCountingDao(): ProductCountingDao
 }
 
+// SQLCipher opens new WAL readers under the pool lock. On the i6310, opening
+// each reader can stall all writers for seconds. Keep WAL and the original
+// encryption settings, but let the short queries share the primary connection.
+// SQLiteGlobal is process-wide. Configure it before opening any FSCM database.
+internal fun loadFscmSqlCipher() {
+    System.loadLibrary("sqlcipher")
+    if (Build.MODEL.equals("i6310", ignoreCase = true)) SQLiteGlobal.setWALConnectionPoolSize(1)
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object FscmDatabaseModule {
@@ -402,7 +413,7 @@ object FscmDatabaseModule {
         sessionCipher: SessionCipher,
         databaseRecoveryNoticeStore: DatabaseRecoveryNoticeStore,
     ): FscmDatabase {
-        System.loadLibrary("sqlcipher")
+        loadFscmSqlCipher()
         val passphrase = sessionCipher.databasePassphrase()
         val passphraseBytes = passphrase.concatToString().encodeToByteArray()
         try {
