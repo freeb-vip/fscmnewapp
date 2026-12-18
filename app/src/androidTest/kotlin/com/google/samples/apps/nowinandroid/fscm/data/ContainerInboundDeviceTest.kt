@@ -38,7 +38,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -52,9 +51,13 @@ import com.google.samples.apps.nowinandroid.fscm.ui.ContainerTab
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerWorkViewModel
 import com.google.samples.apps.nowinandroid.fscm.ui.InboundSessionScreen
 import com.google.samples.apps.nowinandroid.fscm.ui.containerProgress
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -278,10 +281,6 @@ class ContainerInboundDeviceTest {
                     photo(repo, "current", Color.RED)
                     awaitStep(ExceptionStep.Location)
                     snapshot("locate")
-                    compose.runOnIdle {
-                        val field = compose.activity.currentFocus as EditText
-                        field.doAfterTextChanged { text -> Log.i("InboundDeviceTest", "Test scanner chars=" + text?.length) }
-                    }
                     scan("BAD-BIN", KeyEvent.KEYCODE_ENTER)
                     compose.waitUntil(5000) { vm.state.value.error != null }
                     awaitStep(ExceptionStep.Location)
@@ -322,11 +321,56 @@ class ContainerInboundDeviceTest {
                         awaitStep(ExceptionStep.Confirm)
                         assertEquals(1, vm.state.value.run?.draft?.photos?.size)
                     }
-                    compose.onNodeWithText(app.getString(R.string.cw_confirm)).performClick()
-                    compose.waitUntil(10000) { vm.state.value.progress.exceptions.size == 1 && !vm.state.value.editing }
+                    // Check the first success emission, not an eventual database refresh.
+                    val firstSuccess = async(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                        val saved = vm.state.first { !it.editing && it.latest?.plan == 103L }
+                        System.nanoTime() to saved
+                    }
+                    val confirmButton = compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsEnabled()
+                    val started = System.nanoTime()
+                    confirmButton.performClick()
+                    val (published, success) = withTimeout(10000) { firstSuccess.await() }
+                    assertEquals(102, success.progress.collected.size)
+                    assertEquals(1, success.progress.exceptions.size)
+                    assertEquals("A-06-01", success.progress.exceptions.single().location)
+                    assertEquals("A-06-01", success.run?.location)
+                    assertEquals(1, success.progress.locationCounts["A-06-01"])
+                    assertEquals(101, success.progress.locationCounts["A-03-02"])
+                    Log.i("InboundDeviceTest", "Confirm click to first success with counts 102/1/1 ms=" + (published - started) / 1000000.0)
                     compose.onNodeWithText(app.getString(R.string.cw_exception_success)).assertIsDisplayed()
-                    assertEquals("A-06-01", vm.state.value.progress.exceptions.single().location)
+                    compose.onNodeWithText(app.getString(R.string.collection_document_progress, 102, 109)).assertIsDisplayed()
+                    compose.onNodeWithText(app.getString(R.string.cw_exception_count, 1)).assertIsDisplayed()
+                    compose.onNodeWithText(here(1)).assertIsDisplayed()
                     snapshot("success")
+
+                    // The i6310 has no suffix. Also exercise scanners that flush immediately with Enter.
+                    val noSuffix = InstrumentationRegistry.getArguments().getString("noSuffix") == "1"
+                    val instrument = InstrumentationRegistry.getInstrumentation()
+                    compose.waitUntil(5000) { compose.activity.currentFocus is EditText }
+                    val scanner = compose.runOnIdle { compose.activity.currentFocus as EditText }
+                    val burst = System.nanoTime()
+                    for (plan in listOf(104L, 105L, 106L, 104L)) {
+                        instrument.runOnMainSync {
+                            assertTrue(scanner.hasFocus() && !scanner.showSoftInputOnFocus)
+                            val connection = requireNotNull(scanner.onCreateInputConnection(EditorInfo()))
+                            connection.commitText(catalog.plans.getValue(plan).label, 1)
+                            if (!noSuffix) {
+                                scanner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                                scanner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                            }
+                        }
+                        // Leave a gap between unframed codes without waiting for a database update.
+                        if (noSuffix) android.os.SystemClock.sleep(180)
+                    }
+                    compose.waitUntil(10000) { vm.state.value.latest?.plan == 104L && vm.state.value.latest?.status == "duplicate" }
+                    val afterBurst = vm.state.value.progress
+                    assertEquals(105, afterBurst.collected.size)
+                    assertEquals(1, afterBurst.exceptions.size)
+                    assertEquals(4, afterBurst.locationCounts["A-06-01"])
+                    assertTrue((103L..106L).all { afterBurst.receipts[it]?.location == "A-06-01" })
+                    compose.runOnIdle { assertTrue(scanner.hasFocus()) }
+                    Log.i("InboundDeviceTest", "Burst 3 cartons + 1 duplicate, noSuffix=$noSuffix counts 105/1/4 ms=" + (System.nanoTime() - burst) / 1000000.0)
+                    snapshot("burst")
                     repo.saveDraft(run, unlocated)
                 } finally {
                     vm.viewModelScope.cancel()
@@ -351,12 +395,13 @@ class ContainerInboundDeviceTest {
                 val progress = containerProgress(catalog, rows)
                 assertEquals(2, rows.count { it.move != null })
                 assertEquals(101, progress.locationCounts["A-03-02"])
-                assertEquals((1L..106L).toList(), rows.map { it.seq }.sorted())
-                assertEquals(103, progress.collected.size)
+                assertEquals((1L..110L).toList(), rows.map { it.seq }.sorted())
+                assertEquals(106, progress.collected.size)
                 assertEquals(1, progress.extra.size)
                 assertEquals(2, progress.exceptions.size)
-                assertEquals(1, progress.duplicateAttempts.size)
-                assertEquals(7, progress.missing.size)
+                assertEquals(2, progress.duplicateAttempts.size)
+                assertEquals(4, progress.missing.size)
+                assertEquals(4, progress.locationCounts["A-06-01"])
                 assertTrue(rows.all { it.pending })
                 assertTrue(rows.first().photoPending)
                 assertEquals(2, rows.first().photos.count { repo.photoFile(run, it.id).length() == it.size })

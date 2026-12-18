@@ -18,7 +18,10 @@ package com.google.samples.apps.nowinandroid.fscm.data
 
 import androidx.room.Room
 import androidx.room.withTransaction
+import com.google.samples.apps.nowinandroid.fscm.ui.ContainerWorkState
 import com.google.samples.apps.nowinandroid.fscm.ui.containerProgress
+import com.google.samples.apps.nowinandroid.fscm.ui.withReceipt
+import com.google.samples.apps.nowinandroid.fscm.ui.withSnapshot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -96,6 +99,57 @@ class ContainerInboundTest {
         assertEquals(1, conflict.review.size)
         val stale = listOf(firstMove, b.copy(status = "duplicate"), a).currentReceipts()
         assertEquals(listOf(a), stale)
+    }
+
+    @Test
+    fun confirmationAndNextScanAreImmediateAndIgnoreStaleOrPartialRoomSnapshots() {
+        val catalog = ContainerCatalog(listOf(first, first.copy(plan = 2), first.copy(plan = 3, planned = false)))
+        val old = listOf(row(2, 1, "review"), row(1, 1))
+        val run = ContainerRun("run", 7, 9, 4, 5, "test", "WH", lastSeq = 2, location = "A01")
+        val before = ContainerWorkState(run = run, catalog = catalog, events = old, progress = containerProgress(catalog, old))
+        val receipt = row(3, 2).copy(reason = "unrecognized", source = "e2", location = "B02", photoPending = true)
+        val saved = before.withReceipt(receipt)
+        val active = requireNotNull(saved.run)
+        assertEquals(2L, active.batchAfter)
+        assertEquals("B02", active.location)
+        assertEquals(containerProgress(catalog, listOf(receipt) + old), saved.progress)
+        assertEquals(2, saved.progress.collected.size)
+        assertEquals(1, saved.progress.exceptions.size)
+        assertTrue(saved.progress.review.isEmpty())
+        assertEquals(mapOf("A01" to 1, "B02" to 1), saved.progress.locationCounts)
+        assertEquals(saved, saved.withReceipt(receipt))
+        assertEquals(saved, saved.withSnapshot(run, old))
+        assertEquals(saved, saved.withSnapshot(active, old))
+        assertEquals(saved, saved.withSnapshot(run, saved.events))
+        assertEquals(saved, saved.withSnapshot(active, saved.events))
+        val next = row(4, 3).copy(location = "B02")
+        val continued = saved.withReceipt(next)
+        assertEquals(2L, continued.run?.batchAfter)
+        assertEquals(containerProgress(catalog, listOf(next, receipt) + old), continued.progress)
+        assertEquals(continued, continued.withSnapshot(active, saved.events))
+        assertEquals(continued, continued.withReceipt(receipt))
+        assertEquals(continued, continued.withReceipt(row(5, 3, "duplicate")))
+        assertEquals(continued, continued.withReceipt(row(5, 4).copy(runId = "other")))
+        val rejected = receipt.copy(status = "duplicate", pending = false)
+        val synced = continued.withSnapshot(requireNotNull(continued.run), listOf(next, rejected) + old)
+        assertEquals(2, synced.progress.collected.size)
+        assertTrue(synced.progress.exceptions.isEmpty())
+        assertEquals(1, synced.progress.locationCounts["B02"])
+        assertEquals(synced, synced.withReceipt(receipt))
+    }
+
+    @Test
+    fun aServerEchoOrAnEarlierRoomNotificationDoesNotAddAnotherCarton() {
+        val catalog = ContainerCatalog(listOf(first.copy(receivedHere = true, location = "B02", reason = "damaged")))
+        val run = ContainerRun("run", 7, 9, 4, 5, "test", "WH", location = "A01")
+        val initial = ContainerWorkState(run = run, catalog = catalog, progress = containerProgress(catalog, emptyList()))
+        val event = row(1, 1).copy(reason = "damaged", location = "B02")
+        val saved = initial.withReceipt(event)
+        val refreshed = initial.withSnapshot(requireNotNull(saved.run), listOf(event))
+        assertEquals(saved, refreshed.withReceipt(event))
+        assertEquals(1, saved.progress.exceptions.size)
+        assertEquals(mapOf("B02" to 1), saved.progress.locationCounts)
+        assertEquals(1, saved.progress.collected.size)
     }
 
     @Test

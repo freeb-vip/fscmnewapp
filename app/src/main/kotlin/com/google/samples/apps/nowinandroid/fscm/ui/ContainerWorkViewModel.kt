@@ -63,14 +63,16 @@ data class ContainerProgress(
     val review: List<ContainerEvent> = emptyList(),
 )
 
+private fun ContainerCatalog.receivedBox(event: ContainerEvent): ContainerBox {
+    val box = plans[event.plan] ?: ContainerBox(event.plan, label = event.raw, planned = !event.unplanned)
+    return box.copy(location = event.location, operator = event.operator, scannedAt = event.at, unplanned = event.unplanned, reason = event.reason)
+}
+
 internal fun containerProgress(catalog: ContainerCatalog, events: List<ContainerEvent>): ContainerProgress {
     val linked = events.filter { it.accepted && it.source.isNotBlank() }.mapTo(mutableSetOf()) { it.source }
     val received = catalog.boxes.filter { it.receivedHere }.associateBy { it.plan }.toMutableMap()
     val receipts = events.currentReceipts()
-    receipts.forEach { event ->
-        val box = catalog.plans[event.plan] ?: ContainerBox(event.plan, label = event.raw, planned = !event.unplanned)
-        received[event.plan] = box.copy(location = event.location, operator = event.operator, scannedAt = event.at, unplanned = event.unplanned, reason = event.reason)
-    }
+    receipts.forEach { event -> received[event.plan] = catalog.receivedBox(event) }
     return ContainerProgress(
         receipts = receipts.associateBy { it.plan },
         collected = received.values.toList(),
@@ -106,6 +108,54 @@ data class ContainerWorkState(
     val processingPhoto: Boolean = false,
 ) {
     val active: Boolean get() = run != null && !run.ending && !run.finished && !run.settled && selected?.settled != true && info?.status != "completed"
+}
+
+// Publish the committed row with the success state, without replaying earlier moves.
+// If Room won the race, keep its authoritative status (including a server rejection).
+internal fun ContainerWorkState.withReceipt(row: ContainerEvent): ContainerWorkState {
+    val current = run ?: return this
+    val snapshot = catalog ?: return this
+    if (row.runId != current.id || !row.accepted || row.seq <= (events.firstOrNull()?.seq ?: 0L)) return this
+    val rows = listOf(row) + events
+    val box = snapshot.receivedBox(row)
+    val bin = row.location.trim().uppercase()
+    val next = if (box.receivedHere || row.plan in progress.receipts) {
+        // A catalog refresh can already contain the same physical carton.
+        containerProgress(snapshot, rows)
+    } else {
+        progress.copy(
+            receipts = progress.receipts + (row.plan to row),
+            collected = listOf(box) + progress.collected,
+            missing = if (box.planned) progress.missing.filterNot { it.plan == row.plan } else progress.missing,
+            extra = if (row.unplanned) listOf(box) + progress.extra else progress.extra,
+            exceptions = if (row.reason.isNotBlank()) listOf(box) + progress.exceptions else progress.exceptions,
+            linkedSources = if (row.source.isNotBlank()) progress.linkedSources + row.source else progress.linkedSources,
+            locationCounts = progress.locationCounts + (bin to ((progress.locationCounts[bin] ?: 0) + 1)),
+            upload = if (row.pending || row.photoPending) listOf(row) + progress.upload else progress.upload,
+            review = if (row.source.isNotBlank()) progress.review.filterNot { it.id == row.source } else progress.review,
+        )
+    }
+    val updatedRun = current.copy(
+        lastSeq = row.seq,
+        location = row.location,
+        batchAfter = if (current.location == row.location) current.batchAfter else row.seq - 1,
+        draftJson = if (row.reason.isNotBlank()) "" else current.draftJson,
+    )
+    return copy(run = updatedRun, events = rows, progress = next)
+}
+
+// Room emits run and event queries independently. Do not mix different revisions
+// or replace a committed local receipt with a delayed pre-commit emission.
+internal fun ContainerWorkState.withSnapshot(active: ContainerRun, rows: List<ContainerEvent>): ContainerWorkState {
+    val current = run ?: return this
+    if (current.id != active.id || active.lastSeq < current.lastSeq || active.lastSeq != (rows.firstOrNull()?.seq ?: 0L)) return this
+    if (events == rows) return if (current == active) this else copy(run = active)
+    return copy(
+        run = active,
+        events = rows,
+        progress = catalog?.let { containerProgress(it, rows) } ?: progress,
+        latest = latest?.let { local -> rows.firstOrNull { it.id == local.id } ?: local },
+    )
 }
 
 @HiltViewModel
@@ -215,21 +265,19 @@ class ContainerWorkViewModel @Inject constructor(
                 combine(repository.watch(run.id), repository.events(run.id)) { active, events -> active to events }
                     .conflate().collect { (active, events) ->
                         if (generation != revision || active == null) return@collect
-                        val provisional = state.value.events.filter { it.pending && it.status != "duplicate" }.mapTo(mutableSetOf()) { it.id }
-                        val lost = events.firstOrNull { row -> !row.pending && row.status == "duplicate" && row.id in provisional }
-                        if (lost != null) feedback.failure()
-                        mutable.update { current ->
-                            if (current.run?.id != run.id) {
-                                current
-                            } else {
-                                current.copy(
-                                    run = active,
-                                    events = events,
-                                    progress = current.catalog?.let { containerProgress(it, events) } ?: current.progress,
-                                    latest = lost ?: current.latest?.let { local -> events.firstOrNull { it.id == local.id } ?: local },
-                                )
-                            }
+                        if (active.lastSeq != (events.firstOrNull()?.seq ?: 0L)) return@collect
+                        val before = state.value
+                        val lost = if (active.lastSeq >= (before.run?.lastSeq ?: 0L) && events != before.events) {
+                            val provisional = before.events.filter { it.pending && it.status != "duplicate" }.mapTo(mutableSetOf()) { it.id }
+                            events.firstOrNull { row -> !row.pending && row.status == "duplicate" && row.id in provisional }
+                        } else {
+                            null
                         }
+                        mutable.update { current ->
+                            val next = current.withSnapshot(active, events)
+                            if (lost != null && next !== current) next.copy(latest = lost) else next
+                        }
+                        if (lost != null) feedback.failure()
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -308,13 +356,13 @@ class ContainerWorkViewModel @Inject constructor(
         }
         commands.trySend {
             val row = repository.capture(run, catalog, code, snapshot.editing, step == ExceptionStep.Link)
-            if (row?.status == "duplicate") feedback.failure() else feedback.success()
-            if (state.value.run?.id == run.id) {
-                mutable.update { current ->
-                    val latest = row?.let { event -> current.events.firstOrNull { it.id == event.id } ?: event }
-                    current.copy(latest = latest, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
-                }
+            mutable.update { current ->
+                if (current.run?.id != run.id) return@update current
+                val latest = row?.let { event -> current.events.firstOrNull { it.id == event.id } ?: event }
+                val next = if (row?.accepted == true) current.withReceipt(row) else current
+                next.copy(latest = latest, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
             }
+            if (row?.status == "duplicate") feedback.failure() else feedback.success()
         }
     }
 
@@ -376,9 +424,8 @@ class ContainerWorkViewModel @Inject constructor(
                 if (current?.id != run.id) {
                     it
                 } else {
-                    it.copy(
-                        run = current.copy(location = row.location, draftJson = ""),
-                        latest = row,
+                    it.withReceipt(row).copy(
+                        latest = it.events.firstOrNull { event -> event.id == row.id } ?: row,
                         editing = false,
                         tab = ContainerTab.Scan,
                         reference = null,

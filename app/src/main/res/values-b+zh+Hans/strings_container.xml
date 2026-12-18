@@ -67,4 +67,5 @@
     <string name="cw_reset_reason">重新选择原因会清除本次照片和库位，继续吗？</string>
     <string name="cw_scan_bin">扫描库位</string>
     <string name="cw_exception_success">异常入库成功</string>
+    <string name="cw_exception_count">异常实收 %1$d 箱</string>
 </resources>

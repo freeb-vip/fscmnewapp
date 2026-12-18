@@ -67,4 +67,5 @@
     <string name="cw_reset_reason">เลือกสาเหตุใหม่จะลบรูปและตำแหน่งในแบบร่างนี้ ดำเนินการต่อหรือไม่</string>
     <string name="cw_scan_bin">สแกนที่เก็บ</string>
     <string name="cw_exception_success">รับเข้ากรณีพิเศษสำเร็จ</string>
+    <string name="cw_exception_count">รับเข้ากรณีพิเศษ %1$d กล่อง</string>
 </resources>

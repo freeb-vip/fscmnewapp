@@ -156,6 +156,8 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
     LaunchedEffect(state.tab, state.editing, step, state.latest?.id, run?.id) { list.scrollToItem(0) }
     val working = state.active && state.catalog != null && !state.editing
     val scanning = working && state.tab == ContainerTab.Scan
+    // Keep one focused scanner across the first and subsequent cartons after confirmation.
+    val resumeScanner = remember(run?.id, scanning) { scanning && state.latest?.isExceptionReceipt == true }
     val choosingBox = working && state.tab == ContainerTab.Missing
     ScanAwareBackHandler(working && !scanning) { vm.tab(ContainerTab.Scan) }
     ScanAwareBackHandler(state.editing) { vm.edit(false) }
@@ -300,7 +302,7 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                         broadcastMode = scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
                         onValueChange = { handleInboundKeyboardInput(input, it, it.hasScanTerminator(), vm::scan) },
                         onSubmit = { handleInboundKeyboardInput(input, input.value, true, vm::scan) },
-                        onHardwareScan = if (step == ExceptionStep.Location || scanning && state.latest?.isExceptionReceipt == true) vm::scan else null,
+                        onHardwareScan = if (step == ExceptionStep.Location || resumeScanner) vm::scan else null,
                         cameraLabel = if (step == ExceptionStep.Location) stringResource(R.string.cw_scan_bin) else null,
                         onCamera = { openCamera("scan") },
                     )
@@ -449,12 +451,21 @@ private fun ScanSummary(state: ContainerWorkState, vm: ContainerWorkViewModel) {
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.collection_document_progress, state.progress.collected.size, container.planned),
-            Modifier.weight(1f),
-            color = FscmInkSoft,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.collection_document_progress, state.progress.collected.size, container.planned),
+                color = FscmInkSoft,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (state.progress.exceptions.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.cw_exception_count, state.progress.exceptions.size),
+                    color = FscmBrandDeep,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
         if (run.draft == null) {
             TextButton(onClick = { vm.tab(ContainerTab.Missing, reference) }) { Text(stringResource(R.string.cw_pick)) }
         } else {
