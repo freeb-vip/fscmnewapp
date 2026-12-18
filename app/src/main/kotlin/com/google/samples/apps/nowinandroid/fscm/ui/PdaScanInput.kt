@@ -16,11 +16,15 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
-import android.graphics.Rect
 import android.os.SystemClock
-import android.view.ViewTreeObserver
-import android.view.inputmethod.InputMethodManager
+import android.text.InputType
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.widget.EditText
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,18 +50,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -65,16 +70,18 @@ import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.widget.doAfterTextChanged
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
 
 internal fun Modifier.blockScanSuffix() = onPreviewKeyEvent {
     it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Tab
@@ -90,6 +97,7 @@ internal fun PdaScanInput(
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
     cameraLabel: String? = null,
+    onHardwareScan: ((String) -> Unit)? = null,
     onCamera: () -> Unit,
 ) {
     var manual by remember(title, broadcastMode) { mutableStateOf(false) }
@@ -128,7 +136,15 @@ internal fun PdaScanInput(
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (broadcastMode && !manual) {
+        if (!broadcastMode && !manual && onHardwareScan != null) {
+            HardwareScanField(
+                title = title,
+                enabled = !loading,
+                modifier = Modifier.weight(1f),
+                onScan = onHardwareScan,
+                onManual = if (cameraLabel == null) ({ manual = true }) else null,
+            )
+        } else if (broadcastMode && !manual) {
             Row(
                 Modifier.weight(1f).background(FscmBrandSoft, RoundedCornerShape(12.dp)).clickable(enabled = !loading) { manual = true }.heightIn(min = 56.dp).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -146,26 +162,6 @@ internal fun PdaScanInput(
                 if (!loading) {
                     focus.requestFocus()
                     if (manual) keyboard?.show()
-                }
-            }
-            if (!loading && !manual && cameraLabel != null) {
-                // API 25 keyboard wedges need an editable field. Dismiss the first IME
-                // layout without closing the input connection or suppressing hardware keys.
-                val view = LocalView.current
-                DisposableEffect(view, title) {
-                    val frame = Rect()
-                    val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
-                        override fun onGlobalLayout() {
-                            view.getWindowVisibleDisplayFrame(frame)
-                            val height = view.rootView.height
-                            if (height > 0 && frame.bottom < height * 0.8f) {
-                                view.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                                view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
-                            }
-                        }
-                    }
-                    view.viewTreeObserver.addOnGlobalLayoutListener(listener)
-                    onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
                 }
             }
             OutlinedTextField(
@@ -225,6 +221,105 @@ internal fun PdaScanInput(
             }
         }
     }
+}
+
+// The i6310 writes decoded text through Android's input connection. A read-only
+// field drops those scans. Prevent the IME at the editor, before it can open.
+@Composable
+private fun HardwareScanField(
+    title: String,
+    enabled: Boolean,
+    modifier: Modifier,
+    onScan: (String) -> Unit,
+    onManual: (() -> Unit)?,
+) {
+    val submit by rememberUpdatedState(onScan)
+    val manual by rememberUpdatedState(onManual)
+    AndroidView(
+        modifier = modifier.heightIn(min = 56.dp).border(2.dp, FscmBrandDeep, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+        factory = { context ->
+            object : EditText(context) {
+                private val send = Runnable { submitCode() }
+
+                private fun submitCode() {
+                    removeCallbacks(send)
+                    val code = text.toString().cleanScanInput()
+                    text.clear()
+                    if (isEnabled && hasFocus() && code.isNotEmpty()) submit(code)
+                }
+
+                init {
+                    background = null
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, 0, 0, 0)
+                    setSingleLine()
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    showSoftInputOnFocus = false
+                    isCursorVisible = false
+                    isLongClickable = false
+                    isSaveEnabled = false
+                    setTextColor(FscmInkStrong.toArgb())
+                    setHintTextColor(FscmInkSoft.toArgb())
+                    textSize = 16f
+                    setOnClickListener { manual?.invoke() }
+                    setOnEditorActionListener { _, _, event ->
+                        if (event == null || event.action == KeyEvent.ACTION_DOWN) submitCode()
+                        true
+                    }
+                    doAfterTextChanged { edited ->
+                        removeCallbacks(send)
+                        if (!edited.isNullOrEmpty()) {
+                            // Also handle scanners without a terminator. A suffix flushes immediately.
+                            if (edited.toString().hasScanTerminator()) post(send) else postDelayed(send, 90L)
+                        }
+                    }
+                }
+
+                override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+                    val connection = super.onCreateInputConnection(outAttrs)
+                    // Accept direct scanner commits, but do not let a language IME compose barcode keys.
+                    outAttrs.inputType = InputType.TYPE_NULL
+                    return connection
+                }
+
+                private fun scannerKey(event: KeyEvent): Boolean {
+                    if (!isEnabled || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+                    val terminator = when (event.keyCode) {
+                        KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+                        else -> false
+                    }
+                    val char = event.unicodeChar
+                    if (!terminator && char !in 32..126) return false
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        if (terminator) submitCode() else text.append(char.toChar())
+                    }
+                    return true
+                }
+
+                override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean =
+                    scannerKey(event) || super.dispatchKeyEventPreIme(event)
+
+                override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+                    scannerKey(event) || super.dispatchKeyEvent(event)
+
+                override fun onDetachedFromWindow() {
+                    removeCallbacks(send)
+                    super.onDetachedFromWindow()
+                }
+            }
+        },
+        update = { field ->
+            field.hint = title
+            field.isEnabled = enabled
+            if (!enabled) {
+                field.text.clear()
+                field.clearFocus()
+            } else if (!field.hasFocus()) {
+                field.post { if (field.isAttachedToWindow && field.isEnabled) field.requestFocus() }
+            }
+        },
+    )
 }
 
 internal fun handleInboundKeyboardInput(buffer: MutableState<String>, value: String, submit: Boolean, scan: (String) -> Unit) {

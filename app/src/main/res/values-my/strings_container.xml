@@ -66,4 +66,5 @@
     <string name="cw_retake_current">ဤပုံးကို ပြန်ရိုက်ပါ</string>
     <string name="cw_reset_reason">အကြောင်းရင်း ပြန်ရွေးလျှင် ဤမူကြမ်းရှိ ဓာတ်ပုံနှင့် နေရာကို ဖယ်ရှားမည်။ ဆက်လုပ်မလား။</string>
     <string name="cw_scan_bin">နေရာစကင်ပါ</string>
+    <string name="cw_exception_success">ခြွင်းချက်ဖြင့် လက်ခံပြီးပါပြီ</string>
 </resources>

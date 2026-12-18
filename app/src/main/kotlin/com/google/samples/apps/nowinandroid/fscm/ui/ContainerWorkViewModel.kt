@@ -270,6 +270,25 @@ class ContainerWorkViewModel @Inject constructor(
         if (code.isBlank() || !snapshot.active || snapshot.savingMove) return
         val step = if (snapshot.editing) run.draft?.step else null
         if (snapshot.processingPhoto || snapshot.editing && step != ExceptionStep.Link && step != ExceptionStep.Location) return
+        if (step == ExceptionStep.Location) {
+            commands.trySend {
+                val active = state.value
+                if (!active.editing || active.run?.id != run.id || active.run.draftJson != run.draftJson) return@trySend
+                val saved = repository.scanDraftLocation(run, code)
+                // Publish immediately after commit. The Room observer also refreshes the full catalog.
+                mutable.update {
+                    val current = it.run
+                    when {
+                        current?.id != run.id -> it
+                        current.draftJson == run.draftJson -> it.copy(run = current.copy(draftJson = saved), error = null)
+                        current.draftJson == saved -> it.copy(error = null)
+                        else -> it
+                    }
+                }
+                feedback.success()
+            }
+            return
+        }
         if (snapshot.tab == ContainerTab.Move) {
             mutable.update { it.copy(moveTarget = "", error = null) }
             commands.trySend {
@@ -344,12 +363,30 @@ class ContainerWorkViewModel @Inject constructor(
     }
 
     fun confirm() {
-        val run = state.value.run ?: return
-        val catalog = state.value.catalog ?: return
+        val snapshot = state.value
+        val run = snapshot.run ?: return
+        val catalog = snapshot.catalog ?: return
+        if (!snapshot.editing || run.draft?.complete != true || snapshot.processingPhoto) return
         commands.trySend {
-            val row = repository.capture(run, catalog, "", confirm = true)
+            val active = state.value
+            if (!active.editing || active.run?.id != run.id || active.run.draftJson != run.draftJson) return@trySend
+            val row = requireNotNull(repository.capture(run, catalog, "", confirm = true))
+            mutable.update {
+                val current = it.run
+                if (current?.id != run.id) {
+                    it
+                } else {
+                    it.copy(
+                        run = current.copy(location = row.location, draftJson = ""),
+                        latest = row,
+                        editing = false,
+                        tab = ContainerTab.Scan,
+                        reference = null,
+                        error = null,
+                    )
+                }
+            }
             feedback.success()
-            mutable.update { it.copy(latest = row, editing = false, tab = ContainerTab.Scan, reference = null, error = null) }
         }
     }
 

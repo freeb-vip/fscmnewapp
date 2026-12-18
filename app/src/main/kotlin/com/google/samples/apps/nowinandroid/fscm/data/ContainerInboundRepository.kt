@@ -192,6 +192,22 @@ class ContainerInboundRepository @Inject constructor(
         return requireNotNull(dao.run(run.id)).also { check(!it.ending && !it.settled && !it.finished) }
     }
 
+    // A bin scan changes only this draft. No receipt or worker is needed until confirmation.
+    suspend fun scanDraftLocation(run: ContainerRun, input: String): String {
+        val code = input.trimScannerSuffix().uppercase()
+        checkRun(run)
+        return db.withTransaction {
+            val current = requireNotNull(dao.run(run.id))
+            check(!current.ending && !current.settled && !current.finished)
+            val draft = requireNotNull(current.draft)
+            check(draft.step == ExceptionStep.Location)
+            if (!validLocation(current, code)) throw InboundClientException(InboundClientError.LocationNotFound)
+            val saved = Json.encodeToString(draft.copy(location = code))
+            dao.draft(current.id, saved)
+            saved
+        }
+    }
+
     // All foreground commands share one FIFO. No remote requests or catalog downloads under this transaction.
     suspend fun capture(
         run: ContainerRun,
@@ -201,19 +217,17 @@ class ContainerInboundRepository @Inject constructor(
         reference: Boolean = false,
         confirm: Boolean = false,
     ): ContainerEvent? {
+        if (editing && !reference) {
+            scanDraftLocation(run, input)
+            return null
+        }
         val raw = input.trimScannerSuffix()
         val current = active(run)
         val draft = current.draft
-        if (editing) check(draft?.step == if (reference) ExceptionStep.Link else ExceptionStep.Location)
-        val isLocation = !confirm && validLocation(current, raw)
-        if (isLocation) {
-            val code = raw.uppercase()
-            if (draft != null && editing && !reference) {
-                saveDraft(current, draft.copy(location = code))
-            } else {
-                check(!reference)
-                dao.locate(run.id, code)
-            }
+        if (reference) check(draft?.step == ExceptionStep.Link)
+        if (!confirm && validLocation(current, raw)) {
+            check(!reference)
+            dao.locate(run.id, raw.uppercase())
             scheduler.kick()
             return null
         }
@@ -223,7 +237,6 @@ class ContainerInboundRepository @Inject constructor(
             check(exception.complete && validLocation(current, location))
             check(exception.photos.all { photoFile(run, it.id).length() == it.size })
         } else {
-            if (editing && !reference) throw InboundClientException(InboundClientError.LocationNotFound)
             if (location.isBlank() && !reference) throw InboundClientException(InboundClientError.LocationNotFound)
         }
         if (exception == null && (raw.isEmpty() || raw.encodeToByteArray().size > 4096 || raw.contains(0.toChar()))) {

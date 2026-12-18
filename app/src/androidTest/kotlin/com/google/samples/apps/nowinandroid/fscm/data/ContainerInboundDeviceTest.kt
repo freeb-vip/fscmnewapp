@@ -23,6 +23,8 @@ import android.graphics.Color
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -158,7 +161,12 @@ class ContainerInboundDeviceTest {
                     compose.waitUntil(15000) { vm.state.value.progress.collected.size == 100 }
                     compose.setContent { FscmTheme { InboundSessionScreen(4, vm) } }
                     fun scan(text: String, suffix: Int) {
-                        compose.onNode(hasSetTextAction()).assertIsFocused()
+                        if (vm.state.value.editing) {
+                            compose.waitUntil(5000) { compose.activity.currentFocus is EditText }
+                            compose.runOnIdle { assertTrue(!(compose.activity.currentFocus as EditText).showSoftInputOnFocus) }
+                        } else {
+                            compose.onNode(hasSetTextAction()).assertIsFocused()
+                        }
                         val instrument = InstrumentationRegistry.getInstrumentation()
                         instrument.sendStringSync(text)
                         instrument.sendKeyDownUpSync(suffix)
@@ -270,6 +278,13 @@ class ContainerInboundDeviceTest {
                     photo(repo, "current", Color.RED)
                     awaitStep(ExceptionStep.Location)
                     snapshot("locate")
+                    compose.runOnIdle {
+                        val field = compose.activity.currentFocus as EditText
+                        field.doAfterTextChanged { text -> Log.i("InboundDeviceTest", "Test scanner chars=" + text?.length) }
+                    }
+                    scan("BAD-BIN", KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(5000) { vm.state.value.error != null }
+                    awaitStep(ExceptionStep.Location)
                     scan("A-06-01", KeyEvent.KEYCODE_TAB)
                     awaitStep(ExceptionStep.Confirm)
                     compose.onNodeWithText(app.getString(R.string.cw_target_location, "A-06-01")).assertIsDisplayed()
@@ -281,7 +296,7 @@ class ContainerInboundDeviceTest {
                     awaitStep(ExceptionStep.Location)
                     assertEquals(2, vm.state.value.run?.draft?.photos?.size)
                     for ((reason, screen) in listOf(R.string.cw_damaged to "damage", R.string.cw_unknown to "unknown")) {
-                        repo.saveDraft(run, ContainerDraft(101, "", repeat.raw, repeat.id))
+                        repo.saveDraft(run, ContainerDraft(103, "", repeat.raw, repeat.id))
                         awaitStep(ExceptionStep.Reason)
                         tap(reason)
                         awaitStep(ExceptionStep.Current)
@@ -290,10 +305,28 @@ class ContainerInboundDeviceTest {
                         snapshot(screen)
                         photo(repo, "current", Color.BLUE)
                         awaitStep(ExceptionStep.Location)
-                        scan("A-06-01", KeyEvent.KEYCODE_ENTER)
+                        if (reason == R.string.cw_damaged) {
+                            scan("A-06-01", KeyEvent.KEYCODE_ENTER)
+                        } else {
+                            compose.waitUntil(5000) { compose.activity.currentFocus is EditText }
+                            val start = System.nanoTime()
+                            compose.runOnIdle {
+                                val field = compose.activity.currentFocus as EditText
+                                assertTrue(!field.showSoftInputOnFocus)
+                                val connection = requireNotNull(field.onCreateInputConnection(EditorInfo()))
+                                connection.commitText("A-06-01", 1)
+                            }
+                            compose.waitUntil(5000) { vm.state.value.run?.draft?.complete == true }
+                            Log.i("InboundDeviceTest", "IME commit to saved location ms=" + (System.nanoTime() - start) / 1000000.0)
+                        }
                         awaitStep(ExceptionStep.Confirm)
                         assertEquals(1, vm.state.value.run?.draft?.photos?.size)
                     }
+                    compose.onNodeWithText(app.getString(R.string.cw_confirm)).performClick()
+                    compose.waitUntil(10000) { vm.state.value.progress.exceptions.size == 1 && !vm.state.value.editing }
+                    compose.onNodeWithText(app.getString(R.string.cw_exception_success)).assertIsDisplayed()
+                    assertEquals("A-06-01", vm.state.value.progress.exceptions.single().location)
+                    snapshot("success")
                     repo.saveDraft(run, unlocated)
                 } finally {
                     vm.viewModelScope.cancel()
@@ -318,12 +351,12 @@ class ContainerInboundDeviceTest {
                 val progress = containerProgress(catalog, rows)
                 assertEquals(2, rows.count { it.move != null })
                 assertEquals(101, progress.locationCounts["A-03-02"])
-                assertEquals((1L..105L).toList(), rows.map { it.seq }.sorted())
-                assertEquals(102, progress.collected.size)
+                assertEquals((1L..106L).toList(), rows.map { it.seq }.sorted())
+                assertEquals(103, progress.collected.size)
                 assertEquals(1, progress.extra.size)
-                assertEquals(1, progress.exceptions.size)
+                assertEquals(2, progress.exceptions.size)
                 assertEquals(1, progress.duplicateAttempts.size)
-                assertEquals(8, progress.missing.size)
+                assertEquals(7, progress.missing.size)
                 assertTrue(rows.all { it.pending })
                 assertTrue(rows.first().photoPending)
                 assertEquals(2, rows.first().photos.count { repo.photoFile(run, it.id).length() == it.size })

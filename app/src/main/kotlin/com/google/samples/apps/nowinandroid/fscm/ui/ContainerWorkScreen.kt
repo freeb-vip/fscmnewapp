@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -67,6 +68,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -81,6 +85,7 @@ import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerIn
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmPageTop
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSuccessInk
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmSurfaceRaised
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmWarningInk
 import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerBox
@@ -149,7 +154,7 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(state.tab, state.savingMove, state.editing, step) { keyboard?.hide() }
     LaunchedEffect(state.tab, state.editing, step, state.latest?.id, run?.id) { list.scrollToItem(0) }
-    val working = state.active && state.catalog != null && draft == null
+    val working = state.active && state.catalog != null && !state.editing
     val scanning = working && state.tab == ContainerTab.Scan
     val choosingBox = working && state.tab == ContainerTab.Missing
     ScanAwareBackHandler(working && !scanning) { vm.tab(ContainerTab.Scan) }
@@ -193,8 +198,8 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                     }
                 }
             } else if (run != null && state.catalog != null) {
-                if (draft != null) {
-                    item { ExceptionEditor(state, draft, vm, openCamera) }
+                if (state.editing) {
+                    if (draft != null) item { ExceptionEditor(state, draft, vm, openCamera) }
                 } else if (scanning) {
                     item { ScanSummary(state, vm) }
                 } else if (locationPage) {
@@ -295,6 +300,7 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                         broadcastMode = scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
                         onValueChange = { handleInboundKeyboardInput(input, it, it.hasScanTerminator(), vm::scan) },
                         onSubmit = { handleInboundKeyboardInput(input, input.value, true, vm::scan) },
+                        onHardwareScan = if (step == ExceptionStep.Location || scanning && state.latest?.isExceptionReceipt == true) vm::scan else null,
                         cameraLabel = if (step == ExceptionStep.Location) stringResource(R.string.cw_scan_bin) else null,
                         onCamera = { openCamera("scan") },
                     )
@@ -373,6 +379,8 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
     }
 }
 
+private val ContainerEvent.isExceptionReceipt: Boolean get() = accepted && reason.isNotBlank()
+
 @Composable
 private fun ScanSummary(state: ContainerWorkState, vm: ContainerWorkViewModel) {
     val run = state.run ?: return
@@ -395,6 +403,23 @@ private fun ScanSummary(state: ContainerWorkState, vm: ContainerWorkViewModel) {
             Text(stringResource(R.string.cw_offline), color = FscmWarningInk, style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = { vm.tab(ContainerTab.Recent) }) { Text(stringResource(R.string.cw_details)) }
+    }
+    if (event?.isExceptionReceipt == true) {
+        FscmCard(
+            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            padding = 12,
+            containerColor = FscmSuccessInk,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.CheckCircle, null, tint = FscmSurfaceRaised, modifier = Modifier.size(36.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.cw_exception_success), color = FscmSurfaceRaised, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    val code = state.catalog?.plans?.get(event.plan)?.code ?: "#${event.plan}"
+                    Text("$code  ·  ${event.location}", color = FscmSurfaceRaised, fontWeight = FontWeight.Bold)
+                    if (event.pending) Text(stringResource(R.string.cw_local), color = FscmSurfaceRaised, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
     FscmCard(Modifier.fillMaxWidth(), spacing = 8) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -468,10 +493,10 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
         event.accepted -> R.string.collection_collected
         else -> R.string.cw_review
     }
-    Text(stringResource(status), color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+    if (!event.isExceptionReceipt) Text(stringResource(status), color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
     if (duplicate) {
         Text(stringResource(R.string.cw_original, event.firstLocation.ifBlank { "—" }), color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-    } else if (event.reason.isNotBlank()) {
+    } else if (!event.accepted && event.reason.isNotBlank()) {
         Text(stringResource(R.string.cw_target_location, event.location), color = color)
     }
     if (box != null) {
@@ -485,7 +510,7 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
         }
     }
     val label = box?.code?.takeIf { it.isNotBlank() } ?: event.raw
-    if (label.isNotBlank()) Text(label, color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
+    if (!event.isExceptionReceipt && label.isNotBlank()) Text(label, color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

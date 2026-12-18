@@ -66,4 +66,5 @@
     <string name="cw_retake_current">Retake this carton photo</string>
     <string name="cw_reset_reason">Choose a new reason? Photos and bin for this draft will be cleared.</string>
     <string name="cw_scan_bin">Scan bin</string>
+    <string name="cw_exception_success">Exception receipt saved</string>
 </resources>
