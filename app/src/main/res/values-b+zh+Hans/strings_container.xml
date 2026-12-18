@@ -68,4 +68,20 @@
     <string name="cw_scan_bin">扫描库位</string>
     <string name="cw_exception_success">异常入库成功</string>
     <string name="cw_exception_count">异常实收 %1$d 箱</string>
+    <string name="cw_stat_planned">计划箱数</string>
+    <string name="cw_stat_collected">已采集</string>
+    <string name="cw_stat_missing">未采集</string>
+    <string name="cw_stat_extra">计划外</string>
+    <string name="cw_scan_success">采集成功</string>
+    <string name="cw_missing_title">未采集 %1$d 箱</string>
+    <string name="cw_group_count">%1$d 箱</string>
+    <string name="cw_search_hint">搜索 SKU、品名或箱唛</string>
+    <string name="cw_search_active">扫码仅搜索</string>
+    <string name="cw_end_search">结束搜索</string>
+    <string name="cw_other_container">已调出本柜</string>
+    <string name="cw_already_received">已收货</string>
+    <string name="cw_not_eligible">不可入库</string>
+    <string name="cw_not_exception">不支持异常入库</string>
+    <string name="cw_draft_exists">请先处理异常草稿</string>
+    <string name="cw_all_collected">本柜计划箱唛已全部采集</string>
 </resources>

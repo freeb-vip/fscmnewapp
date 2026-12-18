@@ -68,4 +68,20 @@
     <string name="cw_scan_bin">နေရာစကင်ပါ</string>
     <string name="cw_exception_success">ခြွင်းချက်ဖြင့် လက်ခံပြီးပါပြီ</string>
     <string name="cw_exception_count">ခြွင်းချက်ဖြင့် လက်ခံပြီး %1$d ပုံး</string>
+    <string name="cw_stat_planned">စီစဉ်ထား</string>
+    <string name="cw_stat_collected">ကောက်ယူပြီး</string>
+    <string name="cw_stat_missing">မကောက်ရသေး</string>
+    <string name="cw_stat_extra">အစီအစဉ်ပြင်ပ</string>
+    <string name="cw_scan_success">ပုံးကို မှတ်တမ်းတင်ပြီးပါပြီ</string>
+    <string name="cw_missing_title">မကောက်ရသေး %1$d ပုံး</string>
+    <string name="cw_group_count">%1$d ပုံး</string>
+    <string name="cw_search_hint">SKU၊ ကုန်အမည် သို့မဟုတ် ပုံးအမှတ် ရှာရန်</string>
+    <string name="cw_search_active">ရှာဖွေရန်အတွက်သာ စကင်ဖတ်မည်</string>
+    <string name="cw_end_search">ရှာဖွေမှု ပိတ်ရန်</string>
+    <string name="cw_other_container">ဤကုန်သေတ္တာကြီးမှ ရွှေ့ထုတ်ပြီးပါပြီ</string>
+    <string name="cw_already_received">လက်ခံပြီးသား</string>
+    <string name="cw_not_eligible">ဤပုံးကို လက်ခံ၍မရပါ</string>
+    <string name="cw_not_exception">ခြွင်းချက်အဖြစ် လက်ခံ၍မရပါ</string>
+    <string name="cw_draft_exists">ခြွင်းချက်မူကြမ်းကို အရင် အပြီးသတ်ပါ သို့မဟုတ် ပယ်ပါ</string>
+    <string name="cw_all_collected">ဤကုန်သေတ္တာကြီးအတွက် စီစဉ်ထားသည့် ပုံးအားလုံးကို ကောက်ယူပြီးပါပြီ</string>
 </resources>

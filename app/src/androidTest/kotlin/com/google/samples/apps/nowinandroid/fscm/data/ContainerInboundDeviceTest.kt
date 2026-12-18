@@ -18,6 +18,8 @@ package com.google.samples.apps.nowinandroid.fscm.data
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Log
@@ -26,18 +28,25 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
@@ -47,7 +56,9 @@ import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmTheme
 import com.google.samples.apps.nowinandroid.core.testing.repository.TestUserDataRepository
 import com.google.samples.apps.nowinandroid.fscm.device.ReceivingScanFeedback
+import com.google.samples.apps.nowinandroid.fscm.device.ScannerInputMode
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerManager
+import com.google.samples.apps.nowinandroid.fscm.ui.ContainerProgressPanel
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerTab
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerWorkViewModel
 import com.google.samples.apps.nowinandroid.fscm.ui.InboundSessionScreen
@@ -68,12 +79,43 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.lang.reflect.Proxy
+import java.util.Locale
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ContainerInboundDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun largeTypeUsesTwoRowsAndRetainsPlannedShortage() {
+        val manifest = ContainerCatalog(
+            (1L..1003L).map {
+                ContainerBox(it, planned = it <= 1000, receivedHere = it <= 995 || it > 1000, unplanned = it > 1000)
+            },
+        )
+        val progress = containerProgress(manifest, emptyList())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val resources = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) },
+        ).resources
+        var opened = false
+        compose.setContent {
+            CompositionLocalProvider(LocalResources provides resources, LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                FscmTheme { ContainerProgressPanel(1000, progress, onMissing = { opened = true }, onExceptions = {}) }
+            }
+        }
+        fun cell(key: String, count: Int) = compose.onNode(hasTestTag("cw_stat_$key") and hasText(count.toString())).assertIsDisplayed()
+        val top = cell("planned", 1000).fetchSemanticsNode().boundsInRoot
+        val missing = cell("missing", 5)
+        val second = missing.fetchSemanticsNode().boundsInRoot
+        assertTrue(second.top >= top.bottom)
+        assertEquals(top.left, second.left)
+        cell("collected", 998)
+        cell("extra", 3)
+        missing.performClick()
+        compose.runOnIdle { assertTrue(opened) }
+    }
 
     @Test
     fun localBurstDuplicateAndEvidenceSurviveReopen() = runBlocking {
@@ -108,7 +150,15 @@ class ContainerInboundDeviceTest {
         val run = ContainerRun(userId = 2, namespaceId = 3, sessionId = 4, containerId = 5, device = "test", warehouse = "WH")
         val catalog = ContainerCatalog(
             (1L..110L).map {
-                ContainerBox(it, label = "BOX" + it.toString().padStart(8, '0'), sku = "TX204", planned = it != 100L, eligible = true, inContainer = it != 100L, quantity = 200)
+                val (sku, name) = when (it) {
+                    in 105L..107L -> "TX108-Black" to "黑色收纳盒"
+                    in 108L..110L -> "TX203-White" to "白色收纳盒"
+                    else -> "TX204-Pink" to "粉色收纳盒"
+                }
+                ContainerBox(
+                    it, label = "BOX" + it.toString().padStart(8, '0'), sku = sku, name = name, supplier = "M431",
+                    planned = it != 100L, eligible = true, inContainer = it != 100L, exceptionEligible = it != 107L, quantity = 200,
+                )
             },
         )
         suspend fun reopen(block: suspend (FscmDatabase, ContainerInboundRepository) -> Unit) {
@@ -173,21 +223,31 @@ class ContainerInboundDeviceTest {
                     ),
                 )
                 val feedback = ReceivingScanFeedback(app)
-                val vm = ContainerWorkViewModel(repo, feedback, ScannerManager(app, TestUserDataRepository(), feedback))
+                val manager = ScannerManager(app, TestUserDataRepository(), feedback)
+                val vm = ContainerWorkViewModel(repo, feedback, manager)
                 try {
                     vm.load(4)
                     compose.waitUntil(15000) { vm.state.value.progress.collected.size == 100 }
-                    compose.setContent { FscmTheme { InboundSessionScreen(4, vm) } }
-                    fun scan(text: String, suffix: Int) {
-                        if (vm.state.value.editing) {
-                            compose.waitUntil(5000) { compose.activity.currentFocus is EditText }
-                            compose.runOnIdle { assertTrue(!(compose.activity.currentFocus as EditText).showSoftInputOnFocus) }
-                        } else {
-                            compose.onNode(hasSetTextAction()).assertIsFocused()
+                    val labels = mutableStateOf(app.resources)
+                    compose.setContent {
+                        CompositionLocalProvider(LocalResources provides labels.value) { FscmTheme { InboundSessionScreen(4, vm) } }
+                    }
+                    fun progress(collected: Int, missing: Int) {
+                        for ((tag, expected) in listOf("planned" to 109, "collected" to collected, "missing" to missing, "extra" to 1)) {
+                            compose.onNode(hasTestTag("cw_stat_$tag") and hasText(expected.toString())).assertIsDisplayed()
                         }
-                        val instrument = InstrumentationRegistry.getInstrumentation()
-                        instrument.sendStringSync(text)
-                        instrument.sendKeyDownUpSync(suffix)
+                    }
+                    fun scan(text: String, suffix: Int) {
+                        compose.waitUntil(5000) { compose.activity.currentFocus is EditText }
+                        compose.runOnIdle {
+                            val field = compose.activity.currentFocus as EditText
+                            assertTrue(!field.showSoftInputOnFocus)
+                            requireNotNull(field.onCreateInputConnection(EditorInfo())).commitText(text, 1)
+                            if (suffix != KeyEvent.KEYCODE_UNKNOWN) {
+                                field.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, suffix))
+                                field.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, suffix))
+                            }
+                        }
                     }
                     fun tap(label: Int) {
                         val title = app.getString(label)
@@ -205,17 +265,69 @@ class ContainerInboundDeviceTest {
                         image.recycle()
                     }
                     compose.onNodeWithText(app.getString(R.string.cw_recent)).assertDoesNotExist()
-                    tap(R.string.cw_details)
+                    progress(100, 10)
+                    compose.onNodeWithText(app.getString(R.string.cw_details)).performClick()
                     compose.onNodeWithText(app.getString(R.string.cw_recent)).assertIsDisplayed()
                     tap(R.string.cw_back_scan)
-                    scan(catalog.boxes[101].label, KeyEvent.KEYCODE_ENTER)
-                    compose.waitUntil(10000) { vm.state.value.latest?.plan == 102L && vm.state.value.progress.collected.size == 101 }
+                    compose.onNodeWithText(app.getString(R.string.cw_stat_missing)).performClick()
+                    compose.onNodeWithText(app.getString(R.string.cw_missing_title, 10)).assertIsDisplayed()
+                    compose.onNodeWithText(catalog.boxes[100].label).assertDoesNotExist()
+                    compose.onNodeWithText("TX108-Black").performClick()
+                    assertEquals(false, vm.state.value.catalog?.plans?.get(107L)?.exceptionEligible)
+                    val disabledReason = app.getString(R.string.cw_not_exception)
+                    snapshot("unavailable")
+                    compose.onNodeWithText(disabledReason).assertIsDisplayed()
+                    compose.onNodeWithText("TX204-Pink").performClick()
+                    compose.onNodeWithText(catalog.boxes[104].label).assertDoesNotExist()
+                    compose.onNodeWithText(catalog.boxes[100].label).assertIsDisplayed()
+                    compose.onNodeWithText("TX204-Pink").performClick()
+                    compose.onNodeWithText(app.getString(R.string.cw_search_hint)).performClick()
+                    compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput(catalog.boxes[101].label)
+                    compose.onNodeWithText("TX108-Black").assertDoesNotExist()
+                    compose.onNodeWithText(app.getString(R.string.cw_group_count, 1)).assertIsDisplayed()
+                    compose.runOnIdle {
+                        manager.applyInputMode(ScannerInputMode.IntentBroadcast)
+                        manager.onScannerBroadcast(Intent(ScannerManager.FSCM_SCAN_ACTION).putExtra("barcode", catalog.boxes[109].label))
+                    }
+                    compose.onNodeWithText("TX203-White").assertIsDisplayed()
+                    compose.onNodeWithText("TX204-Pink").assertDoesNotExist()
+                    compose.runOnIdle { manager.applyInputMode(ScannerInputMode.Keyboard) }
+                    compose.onNodeWithText(app.getString(R.string.cw_end_search)).performClick()
+                    assertEquals(100L, vm.state.value.run?.lastSeq)
+                    assertEquals(ContainerTab.Missing, vm.state.value.tab)
+                    scan(catalog.boxes[101].label, KeyEvent.KEYCODE_UNKNOWN)
+                    compose.waitUntil(10000) {
+                        vm.state.value.tab == ContainerTab.Scan && vm.state.value.latest?.plan == 102L && vm.state.value.progress.collected.size == 101
+                    }
+                    progress(101, 9)
                     val pieces = app.getString(R.string.cw_pieces, 200)
                     compose.onNodeWithText("A-03-02").assertIsDisplayed()
-                    compose.onNodeWithText("TX204").assertIsDisplayed()
+                    compose.onNodeWithText("TX204-Pink").assertIsDisplayed()
                     compose.onNodeWithText(pieces).assertIsDisplayed()
                     compose.onNodeWithText(app.getString(R.string.cw_upload)).assertDoesNotExist()
                     snapshot("normal")
+                    for (tag in listOf("zh-Hans", "en", "th", "my")) {
+                        val config = Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+                        val localized = app.createConfigurationContext(config).resources
+                        compose.runOnIdle { labels.value = localized }
+                        progress(101, 9)
+                        compose.onNodeWithText(localized.getString(R.string.cw_pieces, 200)).assertIsDisplayed()
+                        snapshot("stats-$tag")
+                        compose.onNodeWithText(localized.getString(R.string.cw_stat_missing)).performClick()
+                        compose.onNodeWithText(localized.getString(R.string.cw_missing_title, 9)).assertIsDisplayed()
+                        compose.onNodeWithText("TX108-Black").assertIsDisplayed()
+                        if (tag == "zh-Hans") snapshot("groups")
+                        compose.onNodeWithText("TX204-Pink").performClick()
+                        compose.onNodeWithText(catalog.boxes[100].label).assertIsDisplayed()
+                        compose.onAllNodesWithText(localized.getString(R.string.cw_exception))[0].assertIsDisplayed()
+                        if (tag == "zh-Hans") {
+                            compose.mainClock.advanceTimeBy(500)
+                            snapshot("expanded")
+                        }
+                        compose.onNodeWithText(localized.getString(R.string.cw_back_scan)).performClick()
+                    }
+                    compose.runOnIdle { labels.value = app.resources }
+                    progress(101, 9)
                     fun here(count: Int) = app.getString(R.string.cw_here, count)
                     fun change(count: Int) = app.getString(R.string.cw_move_confirm, count)
                     compose.onNodeWithText(here(101)).performClick()
@@ -260,8 +372,10 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(app.getString(R.string.cw_original, "A-03-02")).assertIsDisplayed()
                     compose.onNodeWithText("A-05-03").assertIsDisplayed()
                     snapshot("duplicate")
-                    tap(R.string.cw_pick)
+                    progress(101, 9)
+                    compose.onNodeWithText(app.getString(R.string.cw_stat_missing)).performClick()
                     compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Missing }
+                    compose.onNodeWithText(catalog.boxes[100].label).assertIsDisplayed()
                     tap(R.string.cw_exception)
                     fun awaitStep(step: ExceptionStep) {
                         compose.waitUntil(10000) { vm.state.value.editing && vm.state.value.run?.draft?.step == step }
@@ -353,7 +467,7 @@ class ContainerInboundDeviceTest {
                     assertEquals(101, success.progress.locationCounts["A-03-02"])
                     Log.i("InboundDeviceTest", "Confirm click to first success with counts 102/1/1 ms=" + (published - started) / 1000000.0)
                     compose.onNodeWithText(app.getString(R.string.cw_exception_success)).assertIsDisplayed()
-                    compose.onNodeWithText(app.getString(R.string.collection_document_progress, 102, 109)).assertIsDisplayed()
+                    progress(102, 8)
                     compose.onNodeWithText(app.getString(R.string.cw_exception_count, 1)).assertIsDisplayed()
                     compose.onNodeWithText(here(1)).assertIsDisplayed()
                     snapshot("success")
@@ -399,7 +513,7 @@ class ContainerInboundDeviceTest {
                     assertEquals(4, afterBurst.locationCounts["A-06-01"])
                     assertTrue((103L..106L).all { afterBurst.receipts[it]?.location == "A-06-01" })
                     timing.cancel()
-                    compose.onNodeWithText(app.getString(R.string.collection_document_progress, 105, 109)).assertIsDisplayed()
+                    progress(105, 5)
                     compose.onNodeWithText(here(4)).assertIsDisplayed()
                     compose.runOnIdle {
                         scanner.removeTextChangedListener(watcher)
@@ -407,6 +521,9 @@ class ContainerInboundDeviceTest {
                     }
                     Log.i("InboundDeviceTest", "Burst 3 cartons + 1 duplicate, noSuffix=$noSuffix counts 105/1/4 ms=" + (System.nanoTime() - burst) / 1000000.0)
                     snapshot("burst")
+                    compose.onNodeWithText(app.getString(R.string.cw_exception_count, 1)).performClick()
+                    compose.waitUntil(5000) { vm.state.value.tab == ContainerTab.Exceptions }
+                    tap(R.string.cw_back_scan)
                     repo.saveDraft(run, unlocated)
                 } finally {
                     vm.viewModelScope.cancel()

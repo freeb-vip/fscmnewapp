@@ -304,8 +304,8 @@ class ContainerWorkViewModel @Inject constructor(
         }
     }
 
-    fun register(owner: LifecycleOwner, enabled: () -> Boolean) {
-        scanner.pushOnScanListener { code -> if (enabled()) scan(code) }
+    fun register(owner: LifecycleOwner, onScan: (String) -> Unit) {
+        scanner.pushOnScanListener(onScan)
         scanner.register(owner)
     }
 

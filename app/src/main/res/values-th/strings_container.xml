@@ -68,4 +68,20 @@
     <string name="cw_scan_bin">สแกนที่เก็บ</string>
     <string name="cw_exception_success">รับเข้ากรณีพิเศษสำเร็จ</string>
     <string name="cw_exception_count">รับเข้ากรณีพิเศษ %1$d กล่อง</string>
+    <string name="cw_stat_planned">ตามแผน</string>
+    <string name="cw_stat_collected">รับแล้ว</string>
+    <string name="cw_stat_missing">ยังไม่รับ</string>
+    <string name="cw_stat_extra">นอกแผน</string>
+    <string name="cw_scan_success">บันทึกกล่องแล้ว</string>
+    <string name="cw_missing_title">ยังไม่รับ %1$d กล่อง</string>
+    <string name="cw_group_count">%1$d กล่อง</string>
+    <string name="cw_search_hint">ค้นหา SKU ชื่อสินค้า หรือป้ายกล่อง</string>
+    <string name="cw_search_active">สแกนเพื่อค้นหาเท่านั้น</string>
+    <string name="cw_end_search">จบการค้นหา</string>
+    <string name="cw_other_container">ย้ายออกจากตู้นี้แล้ว</string>
+    <string name="cw_already_received">รับสินค้าแล้ว</string>
+    <string name="cw_not_eligible">รับกล่องนี้เข้าคลังไม่ได้</string>
+    <string name="cw_not_exception">รับเข้ากรณีพิเศษไม่ได้</string>
+    <string name="cw_draft_exists">ทำรายการกรณีพิเศษให้เสร็จหรือทิ้งแบบร่างก่อน</string>
+    <string name="cw_all_collected">รับกล่องตามแผนของตู้นี้ครบแล้ว</string>
 </resources>

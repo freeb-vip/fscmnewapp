@@ -68,4 +68,20 @@
     <string name="cw_scan_bin">Scan bin</string>
     <string name="cw_exception_success">Exception receipt saved</string>
     <string name="cw_exception_count">Exceptions · %1$d cartons</string>
+    <string name="cw_stat_planned">Planned</string>
+    <string name="cw_stat_collected">Collected</string>
+    <string name="cw_stat_missing">Remaining</string>
+    <string name="cw_stat_extra">Unplanned</string>
+    <string name="cw_scan_success">Carton collected</string>
+    <string name="cw_missing_title">Cartons left · %1$d</string>
+    <string name="cw_group_count">Cartons · %1$d</string>
+    <string name="cw_search_hint">Search by SKU, product or label</string>
+    <string name="cw_search_active">Scan to search only</string>
+    <string name="cw_end_search">End search</string>
+    <string name="cw_other_container">Moved out of this container</string>
+    <string name="cw_already_received">Already received</string>
+    <string name="cw_not_eligible">Cannot receive this carton</string>
+    <string name="cw_not_exception">Exception receipt unavailable</string>
+    <string name="cw_draft_exists">Finish or discard the exception draft first</string>
+    <string name="cw_all_collected">All planned cartons collected for this container</string>
 </resources>
