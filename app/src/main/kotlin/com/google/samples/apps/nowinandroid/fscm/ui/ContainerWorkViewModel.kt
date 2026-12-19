@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -168,6 +169,14 @@ class ContainerWorkViewModel @Inject constructor(
     val state = mutable.asStateFlow()
     val scannerState = scanner.scannerState
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val queued = MutableStateFlow(0)
+
+    // Count buffered and executing commands. Only background conversion waits.
+    private fun enqueue(action: suspend () -> Unit) {
+        queued.update { it + 1 }
+        if (commands.trySend(action).isFailure) queued.update { it - 1 }
+    }
+
     private var watching: Job? = null
     private var opening: Job? = null
     private var sessionId = 0L
@@ -187,6 +196,8 @@ class ContainerWorkViewModel @Inject constructor(
                     mutable.update {
                         it.copy(savingMove = false, error = if (error is InboundClientException) error.inboundUiText() else UiText.Resource(R.string.cw_failed))
                     }
+                } finally {
+                    queued.update { it - 1 }
                 }
             }
         }
@@ -294,7 +305,9 @@ class ContainerWorkViewModel @Inject constructor(
 
     private suspend fun refreshCatalog(scope: ContainerScope, container: InboundContainer, cycle: Long, revision: Long) {
         try {
-            val catalog = repository.catalog(scope, container.id, cycle, true)
+            val catalog = repository.catalog(scope, container.id, cycle, true) {
+                if (queued.value != 0) queued.first { it == 0 }
+            }
             if (catalog != null && generation == revision) {
                 mutable.update {
                     it.copy(catalog = catalog, progress = containerProgress(catalog, it.events))
@@ -324,9 +337,9 @@ class ContainerWorkViewModel @Inject constructor(
         val step = if (snapshot.editing) run.draft?.step else null
         if (snapshot.processingPhoto || snapshot.editing && step != ExceptionStep.Link && step != ExceptionStep.Location) return
         if (step == ExceptionStep.Location) {
-            commands.trySend {
+            enqueue {
                 val active = state.value
-                if (!active.editing || active.run?.id != run.id || active.run.draftJson != run.draftJson) return@trySend
+                if (!active.editing || active.run?.id != run.id || active.run.draftJson != run.draftJson) return@enqueue
                 val saved = repository.scanDraftLocation(run, code)
                 // Publish immediately after commit. The Room observer also refreshes the full catalog.
                 mutable.update {
@@ -344,12 +357,12 @@ class ContainerWorkViewModel @Inject constructor(
         }
         if (snapshot.tab == ContainerTab.Move) {
             mutable.update { it.copy(moveTarget = "", error = null) }
-            commands.trySend {
-                if (state.value.tab != ContainerTab.Move || state.value.run?.id != run.id) return@trySend
+            enqueue {
+                if (state.value.tab != ContainerTab.Move || state.value.run?.id != run.id) return@enqueue
                 if (code.trim().equals(run.location, true)) {
                     mutable.update { it.copy(moveTarget = "", error = UiText.Resource(R.string.inbound_same_location)) }
                     feedback.failure()
-                    return@trySend
+                    return@enqueue
                 }
                 val target = repository.moveTarget(run, code)
                 mutable.update {
@@ -359,7 +372,7 @@ class ContainerWorkViewModel @Inject constructor(
             }
             return
         }
-        commands.trySend {
+        enqueue {
             val row = repository.capture(run, catalog, code, snapshot.editing, step == ExceptionStep.Link)
             mutable.update { current ->
                 if (current.run?.id != run.id) return@update current
@@ -380,7 +393,7 @@ class ContainerWorkViewModel @Inject constructor(
         val run = snapshot.run ?: return
         if (!snapshot.active || snapshot.tab != ContainerTab.Move || snapshot.moveTarget.isBlank() || ids.isEmpty() || snapshot.savingMove) return
         mutable.update { it.copy(savingMove = true) }
-        commands.trySend {
+        enqueue {
             val row = repository.move(run, ids, snapshot.moveTarget)
             mutable.update {
                 if (it.run?.id == run.id) it.copy(tab = ContainerTab.Scan, latest = row, moveTarget = "", savingMove = false, error = null) else it
@@ -391,7 +404,7 @@ class ContainerWorkViewModel @Inject constructor(
 
     fun draft(draft: ContainerDraft?) {
         val run = state.value.run ?: return
-        commands.trySend {
+        enqueue {
             repository.saveDraft(run, draft)
             if (state.value.run?.id == run.id) mutable.update { it.copy(editing = draft != null, error = null) }
         }
@@ -406,7 +419,7 @@ class ContainerWorkViewModel @Inject constructor(
 
     fun attach(run: ContainerRun, role: String, file: File) {
         mutable.update { it.copy(processingPhoto = true) }
-        commands.trySend {
+        enqueue {
             try {
                 repository.attach(run, role, file)
             } finally {
@@ -420,9 +433,9 @@ class ContainerWorkViewModel @Inject constructor(
         val run = snapshot.run ?: return
         val catalog = snapshot.catalog ?: return
         if (!snapshot.editing || run.draft?.complete != true || snapshot.processingPhoto) return
-        commands.trySend {
+        enqueue {
             val active = state.value
-            if (!active.editing || active.run?.id != run.id || active.run.draftJson != run.draftJson) return@trySend
+            if (!active.editing || active.run?.id != run.id || active.run.draftJson != run.draftJson) return@enqueue
             val row = requireNotNull(repository.capture(run, catalog, "", confirm = true))
             mutable.update {
                 val current = it.run
@@ -444,7 +457,7 @@ class ContainerWorkViewModel @Inject constructor(
 
     fun finish() {
         val run = state.value.run ?: return
-        commands.trySend { repository.finish(run) }
+        enqueue { repository.finish(run) }
     }
 
     fun refresh() {

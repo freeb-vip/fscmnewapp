@@ -60,7 +60,9 @@ internal data class CatalogBlock(val first: Long, val last: Long, val hash: Stri
 }
 
 @Serializable
-private data class CatalogIndex(val warehouse: String, val count: Int, val blocks: List<CatalogBlock>)
+private data class CatalogIndex(val warehouse: String, val count: Int, val blocks: List<CatalogBlock>, val protocol: Int? = null)
+
+private data class Snapshot(val target: CatalogTarget, val catalog: ContainerCatalog, val index: CatalogIndex?)
 
 private const val MAX_PAGES = 96
 private const val HEX = "0123456789abcdef"
@@ -96,6 +98,7 @@ internal fun legacyBlocks(rows: List<ContainerBox>, json: Json): List<CatalogBlo
 // The small per-cycle index is the commit point. Network calls never hold the disk mutex.
 internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private val json: Json) {
     private val disk = Mutex()
+    private val publishing = Mutex()
     private val warming = Mutex()
     private val flights = InboundRefreshCoordinator<CatalogTarget, ContainerCatalog>()
     private val pages = LinkedHashMap<Triple<Long, Long, String>, List<ContainerBox>>(MAX_PAGES, .75f, true)
@@ -104,7 +107,10 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
     // comes from the current cabinet's boxes, even when the code index is reused.
     private data class Lookup(val keys: List<Triple<Long, Long, String>>, val codes: Map<String, Long>)
     private var lookup: Lookup? = null
-    private var recent: Pair<CatalogTarget, ContainerCatalog>? = null
+    private var recent: Snapshot? = null
+
+    // Prefer the last verified warehouse generation when old indexes still pin v0 pages.
+    private var shared: Pair<CatalogTarget, List<String>>? = null
     private val invalid = Collections.synchronizedSet(mutableSetOf<Triple<Long, Long, String>>())
 
     private fun decode(content: String, hash: String): List<ContainerBox> {
@@ -190,7 +196,12 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
         }
     }
 
-    private suspend fun read(target: CatalogTarget, blocks: List<CatalogBlock>, coldRead: Boolean = false): List<ContainerBox> {
+    private suspend fun read(
+        target: CatalogTarget,
+        blocks: List<CatalogBlock>,
+        coldRead: Boolean = false,
+        verified: Map<String, List<ContainerBox>> = emptyMap(),
+    ): List<ContainerBox> {
         val (user, ns) = target.scope
         val keys = blocks.map { it.key(target.prefix) }
         // Snapshot the access-ordered map on its owner before decoding on worker threads.
@@ -200,7 +211,7 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
         val payloads = missing.chunked(200).flatMap { dao.findKeys(user, ns, it) }.associate { it.cacheKey to it.payload }
         fun decodeAt(i: Int): List<ContainerBox> {
             val block = blocks[i]
-            if (block.content != null) return decode(block.content, block.hash)
+            if (block.content != null) return verified[block.hash] ?: decode(block.content, block.hash)
             return cached[i] ?: try {
                 decode(payloads.getValue(keys[i]), block.hash)
             } catch (failure: RuntimeException) {
@@ -238,7 +249,7 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
 
     suspend fun cached(target: CatalogTarget): ContainerCatalog? = disk.withLock {
         val (user, ns) = target.scope
-        recent?.takeIf { it.first == target }?.let { return@withLock it.second }
+        recent?.takeIf { it.target == target }?.let { return@withLock it.catalog }
         val index = dao.find(user, ns, target.index)
         val manifest = index?.let { json.decodeFromString<CatalogIndex>(it.payload) }
         val rows = if (manifest != null) {
@@ -254,20 +265,75 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
         }
         val started = System.nanoTime()
         assemble(target, manifest?.blocks.orEmpty(), rows).also {
-            recent = target to it
+            recent = Snapshot(target, it, manifest)
             Log.i("FscmInboundSync", "lookup rows=${rows.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
         }
+    }
+
+    // Reuse only the complete snapshot opened for this exact account, warehouse and cycle.
+    // No extra offline reads, and never own the cache mutex while awaiting a scan.
+    private suspend fun upgrade(
+        target: CatalogTarget,
+        keys: List<String>,
+        awaitIdle: suspend () -> Unit,
+    ): Map<String, String> {
+        val source = disk.withLock { recent?.takeIf { it.target == target } } ?: return emptyMap()
+        val index = source.index
+        if (index?.protocol == 1) return emptyMap()
+        val boxes = source.catalog.boxes
+        if (boxes.isEmpty()) return emptyMap()
+        val first = index?.blocks?.firstOrNull()
+        // Unmarked indexes shipped before this upgrade. Only convert a known v0 encoding.
+        if (first != null && index.protocol == null) {
+            val sample = boxes.take(first.flags.size)
+            if (legacyBlocks(sample, json).singleOrNull()?.hash != first.hash) return emptyMap()
+        }
+        val existing = keys.toHashSet()
+        val bodies = mutableMapOf<String, String>()
+        var start = 0
+        while (start < boxes.size) {
+            currentCoroutineContext().ensureActive()
+            awaitIdle()
+            val id = boxes[start].plan
+            val bucket = (id - 1) / 100
+            var end = start + 1
+            while (end < boxes.size && (boxes[end].plan - 1) / 100 == bucket) {
+                if (boxes[end].plan <= boxes[end - 1].plan) return emptyMap()
+                end++
+            }
+            if (start > 0 && id <= boxes[start - 1].plan) return emptyMap()
+            val content = sharedBoxContent(boxes.subList(start, end))
+            val key = CatalogBlock(id, boxes[end - 1].plan, digest(content), emptyList()).key(target.prefix)
+            if (key !in existing) bodies[key] = content
+            start = end
+        }
+        return bodies
     }
 
     suspend fun refresh(
         target: CatalogTarget,
         valid: suspend () -> Boolean,
+        awaitIdle: suspend () -> Unit = {},
         fetch: suspend (Map<String, String>) -> CatalogPage,
     ): ContainerCatalog = flights.run(target) {
         val (user, ns, session) = target.scope
-        val known = disk.withLock {
-            dao.catalogKeys(user, ns, target.prefix + "*").filterNot { Triple(user, ns, it) in invalid }
+        check(valid())
+        val keys = dao.catalogKeys(user, ns, target.prefix + "*").filterNot { Triple(user, ns, it) in invalid }
+        val available = keys.toHashSet()
+        val preferred = disk.withLock {
+            shared?.takeIf { (previous, _) ->
+                previous.scope.user == user && previous.scope.ns == ns && previous.prefix == target.prefix
+            }?.second
+        }?.filter { it in available }.orEmpty()
+        val candidates = if (preferred.isEmpty()) upgrade(target, keys, awaitIdle) else emptyMap()
+        val known = if (candidates.isEmpty() && preferred.isEmpty()) {
+            keys
+        } else {
+            // Reserve the 50 hash slots for candidates ahead of obsolete page versions.
+            (preferred + candidates.keys + keys).distinctBy { it.substringBeforeLast(':') }.sorted()
         }
+        var converted = 0
+        var downloaded = 0
         val blocks = mutableListOf<CatalogBlock>()
         val legacy = mutableListOf<ContainerBox>()
         var after = 0L
@@ -308,7 +374,12 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
                         check(block.content != null || block.hash in hashes)
                     }
                     count += page.count
-                    blocks += batch
+                    for (block in batch) {
+                        val local = if (block.content == null) candidates[block.key(target.prefix)] else null
+                        if (local != null) converted++
+                        if (block.content != null) downloaded++
+                        blocks += if (local == null) block else block.copy(content = local)
+                    }
                     batch.lastOrNull()?.last
                 }
                 else -> error("Unsupported catalog protocol")
@@ -322,10 +393,22 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
             blocks += legacyBlocks(legacy, json)
         }
         check(valid())
-        disk.withLock {
-            val rows = if (protocol == 0) legacy else read(target, blocks)
-            check(rows.size == count)
-            val result = assemble(target, blocks, rows)
+        // Decode converted pages outside the read lock. Apply only the server's
+        // current cabinet flags, including when the shared body was a local hit.
+        val verified = if (candidates.isEmpty()) {
+            emptyMap()
+        } else {
+            blocks.filter { it.content != null }.associate { block ->
+                awaitIdle()
+                block.hash to decode(requireNotNull(block.content), block.hash)
+            }
+        }
+        publishing.withLock {
+            val result = disk.withLock {
+                val rows = if (protocol == 0) legacy else read(target, blocks, verified = verified)
+                check(rows.size == count)
+                assemble(target, blocks, rows)
+            }
             val now = System.currentTimeMillis()
             fun entry(key: String, payload: String) = OfflineCacheEntity(userId = user, namespaceId = ns, cacheKey = key, payload = payload, updatedAt = now)
             val existing = dao.catalogKeys(user, ns, target.prefix + "*").toSet()
@@ -335,27 +418,32 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
             }
             // Small independent writes allow the scanner to commit between blocks.
             additions.chunked(4).forEach { batch ->
+                if (candidates.isNotEmpty()) awaitIdle()
                 check(valid())
                 dao.upsertAll(batch.map { entry(it.key(target.prefix), requireNotNull(it.content)) })
                 batch.forEach { invalid.remove(Triple(user, ns, it.key(target.prefix))) }
             }
-            val manifest = CatalogIndex(target.warehouse, count, blocks.map { it.copy(content = null) })
+            val manifest = CatalogIndex(target.warehouse, count, blocks.map { it.copy(content = null) }, protocol)
             val payload = json.encodeToString(manifest)
             val previous = dao.find(user, ns, target.index)
-            check(valid())
-            if (previous?.payload != payload) dao.upsert(entry(target.index, payload))
-            if (protocol == 0) {
-                // Legacy responses already decoded the boxes. Prime the same neutral cache for the next cabinet.
-                var offset = 0
-                for (block in blocks) {
-                    val key = Triple(user, ns, block.key(target.prefix))
-                    val end = offset + block.flags.size
-                    if (!pages.containsKey(key)) remember(key, rows.subList(offset, end).map { it.project(0) })
-                    offset = end
+            if (candidates.isNotEmpty()) awaitIdle()
+            disk.withLock {
+                check(valid())
+                if (previous?.payload != payload) dao.upsert(entry(target.index, payload))
+                if (protocol == 0) {
+                    // Legacy responses already decoded the boxes. Prime the same neutral cache for the next cabinet.
+                    var offset = 0
+                    for (block in blocks) {
+                        val key = Triple(user, ns, block.key(target.prefix))
+                        val end = offset + block.flags.size
+                        if (!pages.containsKey(key)) remember(key, legacy.subList(offset, end).map { it.project(0) })
+                        offset = end
+                    }
                 }
+                if (protocol == 1) shared = target to blocks.map { it.key(target.prefix) }
+                recent = Snapshot(target, result, manifest)
             }
-            recent = target to result
-            Log.i("FscmInboundSync", "directory session=$session protocol=$protocol requests=$requests rows=$count blocks=${blocks.size} written=${additions.size} reused=${blocks.size - additions.size}")
+            Log.i("FscmInboundSync", "directory session=$session protocol=$protocol requests=$requests rows=$count blocks=${blocks.size} written=${additions.size} reused=${blocks.size - additions.size} converted=$converted downloaded=$downloaded")
             if (existing.isNotEmpty() && previous?.payload != payload) prune(target, existing)
             result
         }

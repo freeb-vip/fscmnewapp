@@ -21,6 +21,7 @@ import android.util.Log
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -83,5 +84,49 @@ class WarehouseCatalogDeviceTest {
         } finally {
             db.close()
         }
+    }
+}
+
+// Paged cache with gaps in the ID space. A conversion should need two metadata
+// requests, no shared bodies, and a fresh cabinet projection for all 4,425 rows.
+internal suspend fun prepareLegacyUpgrade(dao: OfflineCacheDao): suspend () -> Unit {
+    val target = CatalogTarget(ContainerScope(2, 3, 44), "WH", 55, 0)
+    val rows = (0L until 4425L).map { n ->
+        val id = n / 69 * 100 + n % 69 + 1
+        ContainerBox(id, label = "TEST-$id", sku = "SKU-$id", quantity = 200, planned = true)
+    }
+    val store = WarehouseCatalogStore(dao, Json)
+    val pages = rows.chunked(100)
+    fun entry(suffix: String, body: String) =
+        OfflineCacheEntity(userId = 2, namespaceId = 3, cacheKey = target.legacy + suffix, payload = body, updatedAt = 1)
+    dao.upsertAll(pages.mapIndexed { i, page -> entry(i.toString(), Json.encodeToString(page)) } + entry("", pages.size.toString()))
+    assertTrue(store.cached(target)?.boxes == rows)
+    val groups = rows.chunked(69)
+    return {
+        var calls = 0
+        val result = store.refresh(target, { true }) { params ->
+            calls++
+            val after = params.getValue("after_id").toLong()
+            val pending = groups.filter { it.first().plan > after }
+            val batch = pending.take(50)
+            val hashes = params.getValue("known").split(",")
+            assertEquals(batch.size, hashes.size)
+            val blocks = batch.zip(hashes) { boxes, hash ->
+                CatalogBlock(boxes.first().plan, boxes.last().plan, hash, List(boxes.size) { 64 })
+            }
+            CatalogPage(
+                next = if (batch.size < pending.size) batch.last().last().plan else 0,
+                protocol = 1,
+                warehouse = target.warehouse,
+                session = target.scope.session,
+                container = target.container,
+                cycle = target.cycle,
+                blocks = blocks,
+                count = batch.sumOf { it.size },
+            )
+        }
+        assertEquals(2, calls)
+        assertTrue(result.boxes == rows.map { it.copy(planned = false, unplanned = true) })
+        assertTrue(WarehouseCatalogStore(dao, Json).cached(target)?.boxes == result.boxes)
     }
 }

@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertNotEquals
@@ -230,5 +231,109 @@ class WarehouseCatalogStoreTest {
             page(a, stock, query["known"]).also { response -> assertEquals(1, response.blocks!!.count { it.content != null }) }
         }
         assertEquals(stock, store().cached(a)?.boxes)
+    }
+
+    @Test
+    fun conversionMatchesGoFieldBoxIncludingTimestampEscapingAndNeutralFlags() {
+        // Golden bytes produced by fieldBlock (one unscanned and one scanned box).
+        val expected = """[{"box_plan_id":1,"box_uid":"UID-00000001","box_no":"1","label_code":"TEST-1","sku_code":"TX204-Pink","product_code":"TX","product_name":"测试\u003c粉色\u003e \u0026 ขาว \u2028盒","quantity":200,"is_mixed":false,"supplier_order_id":431,"supplier_code":"M431","location_code":"","operator":"","planned":false,"in_container":false,"eligible":false,"exception_eligible":false,"received":false,"received_here":false,"unplanned":false,"reason":""},{"box_plan_id":7,"box_uid":"UID-00000007","box_no":"7","label_code":"TEST-7","sku_code":"TX204-Pink","product_code":"TX","product_name":"测试\u003c粉色\u003e \u0026 ขาว \u2028盒","quantity":200,"is_mixed":false,"supplier_order_id":431,"supplier_code":"M431","location_code":"A03","operator":"Test","scanned_at":"2026-12-19T10:15:30.112Z","planned":false,"in_container":false,"eligible":false,"exception_eligible":false,"received":false,"received_here":false,"unplanned":false,"reason":""}]"""
+        val source = Json.decodeFromString<List<ContainerBox>>(expected).map {
+            it.copy(planned = true, receivedHere = true, eligible = true, exceptionEligible = true)
+        }
+        assertEquals(expected, sharedBoxContent(source))
+    }
+
+    private suspend fun seed(target: CatalogTarget, boxes: List<ContainerBox>) {
+        fun entry(suffix: String, payload: String) =
+            OfflineCacheEntity(userId = 7, namespaceId = 9, cacheKey = target.legacy + suffix, payload = payload, updatedAt = 1)
+        dao.upsertAll(listOf(entry("", "1"), entry("0", Json.encodeToString(boxes))))
+    }
+
+    private fun server(target: CatalogTarget, rows: List<ContainerBox>, params: Map<String, String>): CatalogPage {
+        val known = params["known"].orEmpty().split(",")
+        val blocks = legacyBlocks(rows, Json).map { block ->
+            val content = sharedBoxContent(rows.filter { it.plan in block.first..block.last })
+            val hash = MessageDigest.getInstance("SHA-256").digest(content.toByteArray()).joinToString("") { "%02x".format(it) }
+            block.copy(hash = hash, content = content.takeUnless { hash in known })
+        }
+        return page(target, rows).copy(blocks = blocks)
+    }
+
+    @Test
+    fun upgradeRespectsIdleGateDoesNotBlockOpenAndUsesOnlyServerMembershipAndFlags() = runBlocking {
+        seed(a, stock)
+        seed(b, stock)
+        val reader = store()
+        assertEquals(stock, reader.cached(a)?.boxes)
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val changed = listOf(stock.first().copy(planned = false, eligible = false, unplanned = true), stock.last().copy(sku = "new"))
+        val sync = async {
+            reader.refresh(a, { true }, awaitIdle = {
+                entered.complete(Unit)
+                resume.await()
+            }) { params ->
+                server(a, changed, params).also { assertEquals(1, it.blocks!!.count { block -> block.content != null }) }
+            }
+        }
+        withTimeout(5_000) {
+            entered.await()
+            assertEquals(stock, reader.cached(b)?.boxes)
+            resume.complete(Unit)
+            assertEquals(changed, sync.await().boxes)
+        }
+        assertEquals(changed, store().cached(a)?.boxes)
+        val other = changed.take(1).map { it.copy(received = true, receivedHere = true) }
+        assertEquals(stock, reader.cached(b)?.boxes)
+        reader.refresh(b, { true }, awaitIdle = { error("already upgraded") }) { params ->
+            server(b, other, params).also { assertNull(it.blocks!!.single().content) }
+        }
+        assertEquals(other, store().cached(b)?.boxes)
+        assertEquals(changed, store().cached(a)?.boxes)
+    }
+
+    @Test
+    fun unmarkedSharedIndexUpgradesOnceAndSurvivesRestart() = runBlocking {
+        store().refresh(a, { true }) { CatalogPage(stock, 0) }
+        val index = requireNotNull(dao.find(7, 9, a.index))
+        dao.upsert(index.copy(payload = index.payload.replace(",\"protocol\":0", "")))
+        val reader = store()
+        assertEquals(stock, reader.cached(a)?.boxes)
+        reader.refresh(a, { true }) { params ->
+            server(a, stock, params).also { assertTrue(it.blocks!!.all { block -> block.content == null }) }
+        }
+        val reopened = store()
+        assertEquals(stock, reopened.cached(a)?.boxes)
+        reopened.refresh(a, { true }, awaitIdle = { error("must skip") }) { server(a, stock, it) }
+        Unit
+    }
+
+    @Test
+    fun interruptedUpgradeRetainsPagedOfflineDataAndCannotSeedAnotherScope() = runBlocking {
+        val old = (0L..6L).map { ContainerBox(it * 100 + 1, planned = true) }
+        seed(a, old)
+        val fresh = old.map { it.copy(planned = false) }
+        val reader = store()
+        assertEquals(old, reader.cached(a)?.boxes)
+        val foreign = a.copy(scope = a.scope.copy(ns = 11))
+        assertFails {
+            reader.refresh(foreign, { true }) { params ->
+                assertNull(params["known"])
+                error("offline")
+            }
+        }
+        assertFails {
+            reader.refresh(a, { true }, awaitIdle = {
+                if (dao.catalogKeys(7, 9, a.prefix + "*").size == 4) error("interrupted")
+            }) { server(a, fresh, it) }
+        }
+        assertEquals(4, dao.catalogKeys(7, 9, a.prefix + "*").size)
+        assertNull(dao.find(7, 9, a.index))
+        val retry = store()
+        assertEquals(old, retry.cached(a)?.boxes)
+        retry.refresh(a, { true }) { params ->
+            server(a, fresh, params).also { assertTrue(it.blocks!!.all { block -> block.content == null }) }
+        }
+        assertEquals(fresh, store().cached(a)?.boxes)
     }
 }

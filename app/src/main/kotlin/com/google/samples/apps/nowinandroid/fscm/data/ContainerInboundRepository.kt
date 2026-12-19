@@ -130,7 +130,13 @@ class ContainerInboundRepository @Inject constructor(
         }
     }
 
-    suspend fun catalog(key: ContainerScope, container: Long, cycle: Long, refresh: Boolean): ContainerCatalog? = withContext(Dispatchers.IO) {
+    suspend fun catalog(
+        key: ContainerScope,
+        container: Long,
+        cycle: Long,
+        refresh: Boolean,
+        awaitIdle: suspend () -> Unit = {},
+    ): ContainerCatalog? = withContext(Dispatchers.IO) {
         val start = System.nanoTime()
         check(key == scope(key.session))
         val info = containers(key, false) ?: return@withContext null
@@ -150,6 +156,7 @@ class ContainerInboundRepository @Inject constructor(
         } else {
             directory.refresh(
                 target,
+                awaitIdle = awaitIdle,
                 valid = { key == scope(key.session) && !sessions.current().isOffline },
             ) { params ->
                 api.get<CatalogPage>("${key.path}/catalog", params, headers = key.headers)

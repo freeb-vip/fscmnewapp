@@ -205,7 +205,12 @@ class ContainerInboundDeviceTest {
                     null
                 }
                 // Refresh another cabinet on the same encrypted database during the burst.
-                val background = if (pressure) {
+                val upgrade = InstrumentationRegistry.getArguments().getString("upgrade") == "1"
+                val background = if (pressure && upgrade) {
+                    val refresh = prepareLegacyUpgrade(db.offlineCacheDao())
+                    // Deliberately stress the writer without the workbench idle gate.
+                    async(Dispatchers.IO) { refresh() }
+                } else if (pressure) {
                     async(Dispatchers.IO) {
                         val target = CatalogTarget(ContainerScope(2, 3, 44), "WH", 55, 0)
                         val store = WarehouseCatalogStore(db.offlineCacheDao(), Json)
