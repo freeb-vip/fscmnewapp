@@ -22,8 +22,6 @@ import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -32,12 +30,6 @@ import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-
-@Serializable
-private data class ContainerPage(
-    val items: List<ContainerBox> = emptyList(),
-    @SerialName("next_after_id") val next: Long = 0,
-)
 
 // A repeat must retain the first receipt even if the new QR carries different contents.
 internal fun ContainerBox.checkedLabel(parsed: BoxLabelQrPayload?, skuMatches: Boolean, receivedLocally: Boolean): ContainerBox? =
@@ -108,35 +100,37 @@ class ContainerInboundRepository @Inject constructor(
         return result
     }
 
+    private val directory by lazy { WarehouseCatalogStore(cache, json) }
+
     suspend fun catalog(key: ContainerScope, container: Long, cycle: Long, refresh: Boolean): ContainerCatalog? = withContext(Dispatchers.IO) {
-        val started = System.nanoTime()
-        val prefix = "container-box:${key.session}:$container:$cycle:"
+        val start = System.nanoTime()
         check(key == scope(key.session))
-        if (!refresh || sessions.current().isOffline) {
-            val count = cache.find(key.user, key.ns, prefix)?.payload?.toIntOrNull() ?: return@withContext null
-            val rows = (0 until count).map { "$prefix$it" }.chunked(300).flatMap { cache.findKeys(key.user, key.ns, it) }
-            if (rows.size != count) return@withContext null
-            val catalog = ContainerCatalog(rows.flatMap { json.decodeFromString<List<ContainerBox>>(it.payload) })
-            Log.i("FscmInboundSync", "catalog cached session=${key.session} rows=${catalog.boxes.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
-            return@withContext catalog
+        val info = containers(key, false) ?: return@withContext null
+        check(info.cycle == cycle && info.items.any { it.id == container })
+        val target = CatalogTarget(key, info.warehouse, container, cycle)
+        val remote = refresh && !sessions.current().isOffline
+        val result = if (!remote) {
+            try {
+                directory.cached(target)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                // A damaged cache must not prevent the online rebuild or enable scanning partial data.
+                Log.w("FscmInboundSync", "catalog unreadable session=${key.session}")
+                null
+            }
+        } else {
+            directory.refresh(
+                target,
+                valid = { key == scope(key.session) && !sessions.current().isOffline },
+            ) { params ->
+                api.get<CatalogPage>("${key.path}/catalog", params, headers = key.headers)
+            }
         }
-        val boxes = mutableListOf<ContainerBox>()
-        var cursor = 0L
-        do {
-            val page = api.get<ContainerPage>("${key.path}/catalog", mapOf("container_id" to container.toString(), "after_id" to cursor.toString()), headers = key.headers)
-            check(key == scope(key.session))
-            check(page.next == 0L || page.next > cursor && page.items.isNotEmpty())
-            boxes += page.items
-            cursor = page.next
-        } while (cursor != 0L)
-        val index = ContainerCatalog(boxes)
-        val now = System.currentTimeMillis()
-        fun row(name: String, payload: String) = OfflineCacheEntity(userId = key.user, namespaceId = key.ns, cacheKey = name, payload = payload, updatedAt = now)
-        val pages = boxes.chunked(100).mapIndexed { i, batch -> row("$prefix$i", json.encodeToString(batch)) }
         check(key == scope(key.session))
-        cache.upsertAll(pages + row(prefix, pages.size.toString()))
-        Log.i("FscmInboundSync", "catalog remote session=${key.session} rows=${boxes.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
-        index
+        val source = if (remote) "remote" else "cached"
+        Log.i("FscmInboundSync", "catalog $source session=${key.session} rows=${result?.boxes?.size} elapsedMs=${(System.nanoTime() - start) / 1_000_000}")
+        result
     }
 
     suspend fun isOffline() = sessions.current().isOffline

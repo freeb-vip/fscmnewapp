@@ -284,11 +284,13 @@ interface LocalInboundDao {
           SUM(CASE WHEN e.status='review' AND NOT EXISTS (
               SELECT 1 FROM container_events a WHERE a.runId=r.id AND a.source=e.id AND a.status IN ('local','received')
           ) THEN 1 ELSE 0 END) AS review,
-          MIN(CASE WHEN c.cacheKey IS NOT NULL THEN 1 ELSE 0 END) AS ready
+          MIN(CASE WHEN c.cacheKey IS NOT NULL OR v.cacheKey IS NOT NULL THEN 1 ELSE 0 END) AS ready
         FROM container_runs r
         LEFT JOIN container_events e ON e.runId=r.id
         LEFT JOIN offline_cache c ON c.userId=r.userId AND c.namespaceId=r.namespaceId
           AND c.cacheKey='container-box:' || r.sessionId || ':' || r.containerId || ':' || r.cycle || ':'
+        LEFT JOIN offline_cache v ON v.userId=r.userId AND v.namespaceId=r.namespaceId
+          AND v.cacheKey='field-index:1:' || r.sessionId || ':' || r.containerId || ':' || r.cycle
         WHERE r.userId=:user AND r.namespaceId=:ns
           AND r.cycle=(SELECT MAX(cycle) FROM container_runs h WHERE h.userId=:user AND h.namespaceId=:ns AND h.sessionId=r.sessionId)
         GROUP BY r.sessionId

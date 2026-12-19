@@ -168,6 +168,15 @@ interface OfflineCacheDao {
     @Query("SELECT * FROM offline_cache WHERE userId=:user AND namespaceId=:namespace AND cacheKey IN (:keys)")
     suspend fun findKeys(user: Long, namespace: Long, keys: List<String>): List<OfflineCacheEntity>
 
+    @Query("SELECT cacheKey FROM offline_cache WHERE userId=:user AND namespaceId=:ns AND cacheKey GLOB :pattern ORDER BY cacheKey")
+    suspend fun catalogKeys(user: Long, ns: Long, pattern: String): List<String>
+
+    @Query("SELECT payload FROM offline_cache WHERE userId=:user AND namespaceId=:ns AND cacheKey GLOB 'field-index:1:*'")
+    suspend fun catalogIndexes(user: Long, ns: Long): List<String>
+
+    @Query("DELETE FROM offline_cache WHERE userId=:user AND namespaceId=:ns AND cacheKey IN (:keys)")
+    suspend fun deleteCatalogPages(user: Long, ns: Long, keys: List<String>)
+
     @Query("DELETE FROM offline_cache WHERE userId=:user AND namespaceId=:namespace AND cacheKey GLOB 'adjustment-alias:*'")
     suspend fun clearAdjustmentAliases(user: Long, namespace: Long)
 

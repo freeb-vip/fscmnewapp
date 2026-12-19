@@ -204,12 +204,29 @@ class ContainerInboundDeviceTest {
                 } else {
                     null
                 }
+                // Refresh another cabinet on the same encrypted database during the burst.
+                val background = if (pressure) {
+                    async(Dispatchers.IO) {
+                        val target = CatalogTarget(ContainerScope(2, 3, 44), "WH", 55, 0)
+                        val store = WarehouseCatalogStore(db.offlineCacheDao(), Json)
+                        val rows = (1L..4425L).map { ContainerBox(it, label = "TEST-$it", planned = true) }
+                        val refreshed = store.refresh(target, { true }) { params ->
+                            val start = params.getValue("after_id").toInt()
+                            val end = minOf(start + 500, rows.size)
+                            CatalogPage(rows.subList(start, end), if (end == rows.size) 0L else end.toLong())
+                        }
+                        assertEquals(rows.size, refreshed.boxes.size)
+                    }
+                } else {
+                    null
+                }
                 val times = catalog.boxes.take(100).map { box ->
                     val start = System.nanoTime()
                     val event = requireNotNull(repo.capture(run, catalog, box.label))
                     assertEquals("local", event.status)
                     (System.nanoTime() - start) / 1000000.0
                 }.sorted()
+                background?.await()
                 readers?.cancelAndJoin()
                 assertEquals((1L..100L).toList(), dao.pending(run.id).map { it.seq })
                 Log.i("InboundDeviceTest", "100 captures pressure=$pressure, p50=" + times[49] + " p95=" + times[94] + " max=" + times.last())
