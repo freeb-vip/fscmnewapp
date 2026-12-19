@@ -178,11 +178,14 @@ internal fun ExceptionOrderAmount(order: WarehouseExceptionOrder) {
 }
 
 @Composable
-internal fun OrderProductImage(url: String, title: String) {
-    var loaded by remember(url) { mutableStateOf(false) }
+internal fun OrderProductImage(url: String, title: String) = OrderProductThumbnail(url.takeIf(String::isNotBlank), title)
+
+@Composable
+internal fun OrderProductThumbnail(model: Any?, title: String) {
+    var loaded by remember(model) { mutableStateOf(false) }
     Box(Modifier.size(80.dp).clip(RoundedCornerShape(10.dp)).background(FscmBrandSoft), contentAlignment = Alignment.Center) {
         if (!loaded) Icon(Icons.Outlined.Inventory2, contentDescription = stringResource(R.string.order_card_image_missing), tint = FscmBrandDeep, modifier = Modifier.size(30.dp))
-        if (url.isNotBlank()) AsyncImage(model = url, contentDescription = title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { loaded = true }, onError = { loaded = false })
+        if (model != null) AsyncImage(model = model, contentDescription = title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { loaded = true }, onError = { loaded = false })
     }
 }
 

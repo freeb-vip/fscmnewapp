@@ -64,9 +64,22 @@ internal fun inboundCollectionBoxes(
 internal val InboundWorkspace.collectionBoxes: List<InboundCollectionBox>
     get() = inboundCollectionBoxes(snapshotItems, collectionItems)
 
-internal fun collectionProducts(documentId: Long, boxes: List<InboundCollectionBox>): List<ReceivingProductProgress> =
-    boxes.groupBy { it.productKey }.map { (key, group) ->
+internal fun collectionProducts(
+    documentId: Long,
+    boxes: List<InboundCollectionBox>,
+    summaries: List<LocalInboundProductSummaryEntity> = emptyList(),
+): List<ReceivingProductProgress> {
+    // Summary counts use different rules. Only take the picture, never its quantities or carton membership.
+    val byId = summaries.associateBy { it.productId }
+    val byCode = summaries.groupBy { it.productCode.trim().uppercase(java.util.Locale.ROOT) }
+    return boxes.groupBy { it.productKey }.map { (key, group) ->
         val first = group.first().snapshot
+        val summary = when {
+            first.firstProductId > 0 -> byId[first.firstProductId]
+            first.firstProductCode.isNotBlank() -> byCode[key]?.singleOrNull()
+            else -> null
+        }
+        val picture = summary?.takeIf { it.userId == first.userId && it.namespaceId == first.namespaceId && it.sessionId == documentId }
         val total = group.count { it.eligible }
         val collected = group.count { it.collected }
         val exceptions = group.count { it.exception }
@@ -74,7 +87,9 @@ internal fun collectionProducts(documentId: Long, boxes: List<InboundCollectionB
             business = ReceivingProductBusiness.Inbound, documentId = documentId,
             productKey = key, productId = first.firstProductId,
             productCode = first.firstProductCode, productName = first.firstProductName,
-            productImage = "", skuCount = group.map { it.snapshot.firstSkuCode }.filter(String::isNotBlank).distinct().size,
+            productImage = picture?.productImage.orEmpty(),
+            imageScope = first.userId to first.namespaceId,
+            skuCount = group.map { it.snapshot.firstSkuCode }.filter(String::isNotBlank).distinct().size,
             skuCodes = group.map { it.snapshot.firstSkuCode }.filter(String::isNotBlank).distinct(),
             sourceItemIds = emptyList(), boxPlanIds = group.map { it.snapshot.boxPlanId },
             totalBoxCount = total, completedBoxCount = collected, pendingBoxCount = total - collected,
@@ -84,6 +99,7 @@ internal fun collectionProducts(documentId: Long, boxes: List<InboundCollectionB
             draftBoxCount = group.count { it.draft }, pendingSyncBoxCount = group.count { it.pendingSync },
         )
     }.sortedWith(compareByDescending<ReceivingProductProgress> { it.pendingBoxCount }.thenBy { it.productCode })
+}
 
 internal fun InboundCollectionBox.toProductBox(): ReceivingProductBoxDetail = ReceivingProductBoxDetail(
     id = "inbound-${snapshot.boxPlanId}", labelCode = snapshot.labelCode.ifBlank { snapshot.boxNo },

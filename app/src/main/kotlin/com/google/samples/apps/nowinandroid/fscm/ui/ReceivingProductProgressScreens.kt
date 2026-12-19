@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,14 +54,16 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +72,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import coil.compose.AsyncImage
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
@@ -89,12 +92,17 @@ import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductDocumentHe
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductProgress
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductProgressRepository
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingProductWorkStatus
+import com.google.samples.apps.nowinandroid.fscm.data.resolveReceivingImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -123,6 +131,7 @@ data class ReceivingProductProgressUiState(
     val boxDetails: List<ReceivingProductBoxDetail> = emptyList(),
     val boxDetailsLoading: Boolean = false,
     val inboundBoxes: List<ReceivingProductBoxDetail> = emptyList(),
+    val imageRetry: Int = 0,
     val refreshFailed: Boolean = false,
     val refreshError: UiText? = null,
 ) {
@@ -186,12 +195,26 @@ class ReceivingProductProgressViewModel @Inject constructor(
         }
     }
 
+    internal suspend fun signImage(key: String, scope: Pair<Long, Long>): String? = repository.signProductImage(key, scope)
+
     fun refresh(onlyIfStale: Boolean = false) {
         val current = _state.value
         if (current.refreshing) return
         _state.update { it.copy(refreshing = true, refreshFailed = false, refreshError = null, error = "") }
         viewModelScope.launch {
             val actor = repository.currentScopeKey()
+            if (current.business == ReceivingProductBusiness.Inbound) {
+                // Fetch display metadata independently. A slow image endpoint must not hold the refresh spinner.
+                launch(Dispatchers.IO) {
+                    try {
+                        repository.refreshInboundImages(current.documentId, actor, onlyIfStale)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep the previous product cache and retry on the next refresh.
+                    }
+                }
+            }
             val result = runCatching { repository.refresh(current.business, current.documentId, onlyIfStale) }
             if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
             if (repository.currentScopeKey() != actor) return@launch
@@ -203,6 +226,7 @@ class ReceivingProductProgressViewModel @Inject constructor(
                 } else {
                     it.copy(
                         refreshing = false,
+                        imageRetry = if (onlyIfStale) it.imageRetry else it.imageRetry + 1,
                         loading = false,
                         refreshFailed = !result.getOrDefault(false),
                         refreshError = result.exceptionOrNull()?.inboundUiText(),
@@ -370,6 +394,8 @@ fun ReceivingProductProgressScreen(
                 items(state.visibleItems, key = { it.productKey }) { product ->
                     ReceivingProductProgressRow(
                         product = product,
+                        signImage = viewModel::signImage,
+                        imageRetry = state.imageRetry,
                         completedLabel = stringResource(
                             if (business == ReceivingProductBusiness.Inbound) {
                                 R.string.collection_collected
@@ -448,8 +474,40 @@ private fun ReceivingProductDocumentSummary(state: ReceivingProductProgressUiSta
     }
 }
 
+@OptIn(ExperimentalCoilApi::class)
 @Composable
-private fun ReceivingProductProgressRow(
+private fun ReceivingProductThumbnail(product: ReceivingProductProgress, signImage: suspend (String, Pair<Long, Long>) -> String?) {
+    val context = LocalContext.current
+    val source = product.productImage.trim()
+    val scope = product.imageScope
+    val model by produceState<ImageRequest?>(null, source, scope) {
+        if (source.isBlank()) return@produceState
+        val key = scope?.let { "receiving-product:${it.first}:${it.second}:$source" }
+        try {
+            // Keep the snapshot open while Coil decodes the file. Cached pictures need no new signed URL.
+            if (key != null && source.startsWith("products/")) {
+                withContext(Dispatchers.IO) {
+                    context.imageLoader.diskCache?.openSnapshot(key)?.use { cached ->
+                        value = ImageRequest.Builder(context).data(cached.data.toFile()).memoryCacheKey(key).build()
+                        awaitCancellation()
+                    }
+                }
+            }
+            val url = resolveReceivingImage(source) { path -> scope?.let { signImage(path, it) } } ?: return@produceState
+            value = ImageRequest.Builder(context).data(url).memoryCacheKey(key).diskCacheKey(key).build()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The shared thumbnail keeps its placeholder when offline or signing fails.
+        }
+    }
+    OrderProductThumbnail(model, product.productName)
+}
+
+@Composable
+internal fun ReceivingProductProgressRow(
+    signImage: suspend (String, Pair<Long, Long>) -> String?,
+    imageRetry: Int,
     product: ReceivingProductProgress,
     completedLabel: String,
     onClick: () -> Unit,
@@ -461,20 +519,8 @@ private fun ReceivingProductProgressRow(
         border = BorderStroke(1.dp, FscmStrokeSoft),
     ) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                modifier = Modifier.size(80.dp).clip(RoundedCornerShape(10.dp)).background(FscmPageTop),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (product.productImage.isNotBlank()) {
-                    AsyncImage(
-                        model = product.productImage,
-                        contentDescription = product.productName,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = FscmInkSoft)
-                }
+            key(product.imageScope, product.productImage, imageRetry) {
+                ReceivingProductThumbnail(product, signImage)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

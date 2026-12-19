@@ -18,9 +18,13 @@ package com.google.samples.apps.nowinandroid.fscm.data
 
 import com.google.samples.apps.nowinandroid.fscm.ui.ReceivingProductFilter
 import com.google.samples.apps.nowinandroid.fscm.ui.filterReceivingProducts
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class InboundCollectionTest {
@@ -33,6 +37,68 @@ class InboundCollectionTest {
         requestId = "scan-$id", batchId = "batch", userId = 7, namespaceId = 9, sessionId = 11, boxPlanId = id,
         labelCode = "BOX-$id", rawCode = "BOX-$id", localLocationCode = "A-01", status = status, scannedAt = 200,
     )
+
+    @Test
+    fun attachesFirstProductImageFromAllPagesWithoutChangingCartonProgress() = runTest {
+        val pages = listOf(
+            """{"total":2,"items":[{"product_id":42,"product_code":"B","product_image":"https://example.org/b.jpg"}]}""",
+            """{"total":2,"items":[{"product_id":41,"product_code":"A","product_image":" products/a.thumb.jpg ","total_box_count":88}]}""",
+        )
+        val rows = loadInboundProductSummaries(7, 9, 11, 250) { Json.decodeFromString<InboundProductPage>(pages[it - 1]) }
+        val boxes = inboundCollectionBoxes(
+            listOf(box(1).copy(firstProductId = 41, isMixed = true), box(2, " b "), box(3, "")),
+            listOf(scan(1)),
+        )
+        val products = collectionProducts(11, boxes, rows)
+        val first = products.single { it.productId == 41L }
+        assertEquals("products/a.thumb.jpg", first.productImage)
+        assertEquals(1, first.totalBoxCount)
+        assertEquals(1, first.completedBoxCount)
+        assertEquals("https://example.org/b.jpg", products.single { it.productKey == "B" }.productImage)
+        assertEquals("", products.single { it.productCode.isEmpty() }.productImage)
+        assertEquals(collectionProducts(11, boxes), products.map { it.copy(productImage = "") })
+    }
+
+    @Test
+    fun avoidsConflictingPicturesAndOutOfScopeCacheEntries() = runTest {
+        val image = loadInboundProductSummaries(7, 9, 11, 250) {
+            InboundProductPage(listOf(ReceivingInboundProductSummary(41, "A", productImage = "products/a.png")), 1)
+        }.single()
+        fun picture(id: Long, vararg summaries: LocalInboundProductSummaryEntity) =
+            collectionProducts(11, listOf(InboundCollectionBox(box(1).copy(firstProductId = id), null)), summaries.toList()).single().productImage
+        assertEquals("", picture(0, image, image.copy(productId = 42)))
+        assertEquals("", picture(42, image))
+        assertEquals("", picture(41, image.copy(namespaceId = 10)))
+        assertEquals("", picture(41, image.copy(userId = 8)))
+        assertEquals("", picture(41, image.copy(sessionId = 12)))
+    }
+
+    @Test
+    fun incompleteOrRepeatedPageCannotReplaceCachedImages() = runTest {
+        val first = InboundProductPage(listOf(ReceivingInboundProductSummary(41)), 2)
+        assertFailsWith<IllegalStateException> {
+            loadInboundProductSummaries(7, 9, 11, 100) { if (it == 1) first else InboundProductPage(emptyList(), 2) }
+        }
+        assertFailsWith<IllegalStateException> { loadInboundProductSummaries(7, 9, 11, 100) { first } }
+    }
+
+    @Test
+    fun signsOnlyManagedProductKeysAndKeepsDirectImages() = runTest {
+        val signed = "https://example.org/p.jpg?signature=abc"
+        val requests = mutableListOf<String>()
+        suspend fun resolve(source: String) = resolveReceivingImage(source) {
+            requests += it
+            signed
+        }
+        assertEquals(signed, resolve(" products/p.thumb.jpg "))
+        assertEquals(signed, resolve(signed))
+        assertNull(resolve(""))
+        assertNull(resolve("file:///private"))
+        assertNull(resolve("products/../documents/a"))
+        assertNull(resolve("documents/a"))
+        assertNull(resolveReceivingImage("products/p.jpg") { null })
+        assertEquals(listOf("products/p.thumb.jpg"), requests)
+    }
 
     @Test
     fun completedProductsRemainInAllAndCompletedAndCountsAgreeWithDetails() {

@@ -669,7 +669,7 @@ data class ReceivingInboundSummary(
 )
 
 @Serializable
-private data class ReceivingInboundProductSummary(
+internal data class ReceivingInboundProductSummary(
     @SerialName("product_id") val productId: Long = 0,
     @SerialName("product_code") val productCode: String = "",
     @SerialName("product_name") val productName: String = "",
@@ -682,6 +682,40 @@ private data class ReceivingInboundProductSummary(
     @SerialName("pending_box_count") val pendingBoxCount: Int = 0,
     @SerialName("exception_box_count") val exceptionBoxCount: Int = 0,
 )
+
+@Serializable
+internal data class InboundProductPage(val items: List<ReceivingInboundProductSummary>, val total: Int)
+
+// Never replace an offline cache with the first few pages of an interrupted download.
+internal suspend fun loadInboundProductSummaries(
+    userId: Long,
+    namespaceId: Long,
+    sessionId: Long,
+    now: Long,
+    fetch: suspend (Int) -> InboundProductPage,
+): List<LocalInboundProductSummaryEntity> {
+    val products = mutableMapOf<Long, LocalInboundProductSummaryEntity>()
+    var page = 1
+    var total: Int? = null
+    do {
+        val result = fetch(page++)
+        if (total == null) total = result.total
+        check(result.total == total && (result.items.isNotEmpty() || total == 0))
+        for (item in result.items) {
+            check(item.productId > 0 && item.productId !in products)
+            products[item.productId] = LocalInboundProductSummaryEntity(
+                userId = userId, namespaceId = namespaceId, sessionId = sessionId,
+                productId = item.productId, productCode = item.productCode, productName = item.productName,
+                productImage = item.productImage.trim(), skuCount = item.skuCount,
+                skuCodesJson = Json.encodeToString(item.skuCodes), boxPlanIdsJson = Json.encodeToString(item.boxPlanIds),
+                totalBoxCount = item.totalBoxCount, inboundedBoxCount = item.inboundedBoxCount,
+                pendingBoxCount = item.pendingBoxCount, exceptionBoxCount = item.exceptionBoxCount, snapshotAt = now,
+            )
+        }
+        check(products.size <= result.total)
+    } while (products.size < result.total)
+    return products.values.toList()
+}
 
 @Serializable
 private data class ReceivingInboundPage(
@@ -1176,6 +1210,7 @@ constructor(
     val downloadProgress = kotlinx.coroutines.flow.MutableStateFlow<InboundDownloadProgress?>(null)
     private val manualSyncs = InboundRefreshCoordinator<Triple<Long, Long, Long>, InboundWorkspace>()
     private val detailRefreshes = InboundRefreshCoordinator<Triple<Long, Long, Long>, Pair<ReceivingSession, List<Long>>>()
+    private val productRefreshes = InboundRefreshCoordinator<Triple<Long, Long, Long>, Unit>()
     private val snapshotRefreshes = InboundRefreshCoordinator<Triple<Long, Long, Long>, InboundWorkspace>()
     private val syncActivity = kotlinx.coroutines.flow.MutableStateFlow<Triple<Long, Long, Long>?>(null)
     suspend fun observeSyncActivity(sessionId: Long): Flow<Boolean> {
@@ -2251,6 +2286,29 @@ constructor(
         } finally {
             val report = referenceSyncReport.value
             if (report.userId == actor.first && report.namespaceId == actor.second) referenceSyncReport.value = report.copy(running = false)
+        }
+    }
+
+    internal suspend fun refreshProductImages(sessionId: Long, actor: Pair<Long, Long>, onlyIfStale: Boolean) {
+        val (user, namespace) = actor
+        if (sessionStore.current().isOffline || user <= 0 || namespace <= 0) return
+        productRefreshes.run(Triple(user, namespace, sessionId)) {
+            val session = dao.session(user, namespace, sessionId)
+            val now = System.currentTimeMillis()
+            if (onlyIfStale && session?.productCacheComplete == true &&
+                now - session.productCacheAt in 0 until INBOUND_SNAPSHOT_MAX_AGE_MILLIS
+            ) {
+                return@run
+            }
+            val rows = loadInboundProductSummaries(user, namespace, sessionId, now) { page ->
+                check(matchesScope(user, namespace) && !sessionStore.current().isOffline)
+                api.get<InboundProductPage>(
+                    "receiving-sessions/$sessionId/inbound-products",
+                    mapOf("page" to page.toString(), "page_size" to "200"),
+                    headers = inboundScopeHeaders(user, namespace),
+                )
+            }
+            if (matchesScope(user, namespace)) dao.replaceProductSummaries(user, namespace, sessionId, rows, now)
         }
     }
 

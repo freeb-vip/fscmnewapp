@@ -37,6 +37,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -73,6 +77,7 @@ data class ReceivingProductProgress(
     val lastOperatedAt: Long,
     val draftBoxCount: Int = 0,
     val pendingSyncBoxCount: Int = 0,
+    val imageScope: Pair<Long, Long>? = null,
 )
 
 data class ReceivingProductProgressSnapshot(
@@ -250,7 +255,7 @@ class ReceivingProductProgressRepository @Inject constructor(
                     localInboundRepository.observeProductCache(documentId).map { cache ->
                         val boxes = inboundCollectionBoxes(cache.snapshotItems, cache.collectionItems)
                         ReceivingProductProgressSnapshot(
-                            items = collectionProducts(documentId, boxes),
+                            items = collectionProducts(documentId, boxes, cache.items),
                             inboundBoxes = boxes.map { it.toProductBox() },
                             complete = cache.complete,
                             updatedAt = cache.updatedAt,
@@ -273,6 +278,19 @@ class ReceivingProductProgressRepository @Inject constructor(
     }
 
     suspend fun currentScopeKey(): Pair<Long, Long> = localInboundRepository.currentScopeKey()
+
+    internal suspend fun refreshInboundImages(documentId: Long, actor: Pair<Long, Long>, onlyIfStale: Boolean) =
+        localInboundRepository.refreshProductImages(documentId, actor, onlyIfStale)
+
+    internal suspend fun signProductImage(key: String, actor: Pair<Long, Long>): String? {
+        if (sessionStore.current().isOffline || currentScopeKey() != actor) return null
+        val result = api.get<JsonObject>(
+            "upload/presign",
+            mapOf("key" to key),
+            headers = inboundScopeHeaders(actor.first, actor.second),
+        )
+        return if (currentScopeKey() == actor) result["url"]?.jsonPrimitive?.contentOrNull else null
+    }
 
     suspend fun refresh(business: ReceivingProductBusiness, documentId: Long, onlyIfStale: Boolean = false): Boolean {
         if (business == ReceivingProductBusiness.Inbound) {
@@ -449,6 +467,7 @@ private fun ReceivingProductProgressEntity.toDomain(json: Json) = ReceivingProdu
     productCode = productCode,
     productName = productName,
     productImage = productImage,
+    imageScope = userId to namespaceId,
     skuCount = skuCount,
     skuCodes = runCatching { json.decodeFromString<List<String>>(skuCodesJson) }.getOrDefault(emptyList()),
     sourceItemIds = runCatching { json.decodeFromString<List<Long>>(sourceItemIdsJson) }.getOrDefault(emptyList()),
@@ -538,6 +557,17 @@ private fun centralFallback(
         workStatus = if (completed >= total) ReceivingProductWorkStatus.Completed.value else ReceivingProductWorkStatus.Pending.value,
         lastOperatedAt = 0,
     )
+}
+
+internal suspend fun resolveReceivingImage(source: String, sign: suspend (String) -> String?): String? {
+    val value = source.trim()
+    val url = if (value.startsWith("products/")) {
+        if (value.contains('\\') || value.split('/').any { it.isBlank() || it == "." || it == ".." }) return null
+        sign(value)
+    } else {
+        value
+    }
+    return url?.takeIf { it.toHttpUrlOrNull() != null }
 }
 
 private fun String.toEpochMillis(): Long = runCatching { Instant.parse(this).toEpochMilli() }.getOrDefault(0)
