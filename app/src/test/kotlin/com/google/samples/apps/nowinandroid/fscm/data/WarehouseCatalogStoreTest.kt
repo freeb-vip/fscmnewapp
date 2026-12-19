@@ -17,7 +17,10 @@
 package com.google.samples.apps.nowinandroid.fscm.data
 
 import androidx.room.Room
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -61,6 +64,101 @@ class WarehouseCatalogStoreTest {
 
     @After
     fun close() = db.close()
+
+    @Test
+    fun preloadSharesOnlyVerifiedContentAndReadsLatestProjectionAtOpen() = runBlocking {
+        val writer = store()
+        writer.refresh(a, { true }) { page(a, stock) }
+        val other = stock.map { it.copy(planned = false, unplanned = true, receivedHere = false) }
+        writer.refresh(b, { true }) { page(b, other, it["known"]) }
+        val reader = WarehouseCatalogStore(
+            object : OfflineCacheDao by dao {
+                var reads = 0
+                override suspend fun findKeys(user: Long, namespace: Long, keys: List<String>): List<OfflineCacheEntity> {
+                    check(++reads == 1)
+                    return dao.findKeys(user, namespace, keys)
+                }
+            },
+            Json,
+        )
+        assertEquals(0, reader.warm(a.copy(warehouse = "OTHER")))
+        assertEquals(0, reader.warm(a.copy(scope = a.scope.copy(user = 8))))
+        assertEquals(0, reader.warm(a.copy(cycle = 2)))
+        assertEquals(2, reader.warm(a))
+        val latest = stock.map { it.copy(received = true, receivedHere = true, eligible = false) }
+        writer.refresh(a, { true }) { page(a, latest, it["known"]) }
+        assertEquals(other, reader.cached(b)?.boxes)
+        assertEquals(other.first(), reader.cached(b)?.lookup(listOf("a"), emptyList()))
+        assertEquals(latest, reader.cached(a)?.boxes)
+        assertEquals(latest.first(), reader.cached(a)?.lookup(listOf("a"), emptyList()))
+        assertEquals(0, reader.warm(b))
+    }
+
+    @Test
+    fun changedAndRemovedLabelsInvalidateTheWholeLookup() = runBlocking {
+        val writer = store()
+        writer.refresh(a, { true }) { page(a, stock) }
+        val reader = store()
+        assertEquals(2, reader.warm(a))
+        val updated = listOf(stock.first().copy(label = "NEW"), stock.last())
+        writer.refresh(a, { true }) { page(a, updated, it["known"]) }
+        val reopened = requireNotNull(reader.cached(a))
+        assertNull(reopened.lookup(listOf("a"), emptyList()))
+        assertEquals(updated.first(), reopened.lookup(listOf("new"), emptyList()))
+        val only = reader.refresh(b, { true }) { page(b, updated.take(1), it["known"]) }
+        assertNull(only.lookup(listOf("B"), emptyList()))
+        assertEquals(updated.first(), only.lookup(listOf("NEW"), emptyList()))
+        assertEquals(updated.last(), reopened.lookup(listOf("B"), emptyList()))
+    }
+
+    @Test
+    fun openingDoesNotWaitForSpeculativeDiskRead() = runBlocking {
+        store().refresh(a, { true }) { page(a, stock) }
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val reader = WarehouseCatalogStore(
+            object : OfflineCacheDao by dao {
+                override suspend fun findKeys(user: Long, namespace: Long, keys: List<String>): List<OfflineCacheEntity> {
+                    if (started.complete(Unit)) release.await()
+                    return dao.findKeys(user, namespace, keys)
+                }
+            },
+            Json,
+        )
+        withTimeout(5_000) {
+            val warming = async { reader.warm(a) }
+            started.await()
+            assertEquals(0, reader.warm(a))
+            assertEquals(stock, reader.cached(a)?.boxes)
+            release.complete(Unit)
+            assertEquals(0, warming.await())
+        }
+    }
+
+    @Test
+    fun damagedPreloadCannotPopulateOfflineCatalog() = runBlocking {
+        store().refresh(a, { true }) { page(a, stock) }
+        val key = dao.catalogKeys(7, 9, a.prefix + "*").first()
+        val entry = requireNotNull(dao.find(7, 9, key))
+        dao.upsert(entry.copy(payload = "[]"))
+        val reader = store()
+        assertFails { reader.warm(a) }
+        assertFails { reader.cached(a) }
+        dao.upsert(entry)
+        assertEquals(stock, reader.cached(a)?.boxes)
+    }
+
+    @Test
+    fun lookupRetainsBlankRepeatedAndAmbiguousCodeRules() {
+        val first = ContainerBox(1, uid = " a ", number = "A", label = "a")
+        val second = ContainerBox(2, uid = "b", number = " c ", label = "C")
+        val catalog = ContainerCatalog(listOf(first, second, ContainerBox(3, label = "B")))
+        assertEquals(first, catalog.lookup(listOf("a"), emptyList()))
+        assertEquals(second, catalog.lookup(listOf("c"), listOf(2L)))
+        assertNull(catalog.lookup(listOf(""), emptyList()))
+        assertNull(catalog.lookup(listOf("b"), emptyList()))
+        assertNull(catalog.lookup(listOf("A"), listOf(3L)))
+    }
 
     @Test
     fun sharedContentNeverSharesPlannedReceivedOrExceptionEligibility() = runBlocking {
@@ -110,6 +208,7 @@ class WarehouseCatalogStoreTest {
         fun row(name: String, payload: String) = OfflineCacheEntity(userId = 7, namespaceId = 9, cacheKey = name, payload = payload, updatedAt = 10)
         dao.upsertAll(listOf(row(a.legacy, "1"), row(a.legacy + "0", Json.encodeToString(stock))))
         val repo = store()
+        assertEquals(0, repo.warm(a))
         assertEquals(stock, repo.cached(a)?.boxes)
         repo.refresh(a, { true }) { query ->
             if (query["after_id"] == "0") CatalogPage(stock.take(1), 2) else CatalogPage(stock.drop(1), 0)

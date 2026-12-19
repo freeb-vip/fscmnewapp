@@ -20,6 +20,7 @@ import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -35,16 +36,28 @@ import javax.inject.Singleton
 internal fun ContainerBox.checkedLabel(parsed: BoxLabelQrPayload?, skuMatches: Boolean, receivedLocally: Boolean): ContainerBox? =
     takeIf { receivedLocally || received || parsed == null || parsed.items.isEmpty() || (skuMatches && quantity > 0 && parsed.totalQuantity == quantity) }
 
-class ContainerCatalog(val boxes: List<ContainerBox>) {
-    val plans = boxes.associateBy { it.plan }
-    private val codes = buildMap<String, Long> {
-        boxes.forEach { box ->
-            for (code in listOf(box.uid, box.number, box.label).filter(String::isNotBlank)) {
-                val key = code.trim().uppercase()
-                put(key, if (get(key)?.let { it != box.plan } == true) 0 else box.plan)
-            }
+internal fun containerCodeIndex(boxes: List<ContainerBox>): Map<String, Long> = buildMap(boxes.size * 2) {
+    fun index(code: String, plan: Long) {
+        val key = code.trim().uppercase()
+        if (key.isEmpty()) return
+        val previous = get(key)
+        if (previous == null) {
+            put(key, plan)
+        } else if (previous != plan) {
+            put(key, 0L)
         }
     }
+    for (box in boxes) {
+        index(box.uid, box.plan)
+        if (box.number != box.uid) index(box.number, box.plan)
+        if (box.label != box.uid && box.label != box.number) index(box.label, box.plan)
+    }
+}
+
+class ContainerCatalog internal constructor(val boxes: List<ContainerBox>, private val codes: Map<String, Long>) {
+    constructor(boxes: List<ContainerBox>) : this(boxes, containerCodeIndex(boxes))
+
+    val plans = boxes.associateBy { it.plan }
 
     init {
         require(plans.size == boxes.size && boxes.all { it.plan > 0 })
@@ -102,6 +115,21 @@ class ContainerInboundRepository @Inject constructor(
 
     private val directory by lazy { WarehouseCatalogStore(cache, json) }
 
+    suspend fun warmCatalog(actor: Pair<Long, Long>, sessionId: Long) = withContext<Unit>(Dispatchers.IO) {
+        try {
+            val key = ContainerScope(actor.first, actor.second, sessionId)
+            val info = containers(key, false) ?: return@withContext
+            val container = info.items.firstOrNull() ?: return@withContext
+            if (scope(sessionId) != key) return@withContext
+            directory.warm(CatalogTarget(key, info.warehouse, container.id, info.cycle))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The normal open path will validate the cache and repair it online if needed.
+            Log.w("FscmInboundSync", "preload skipped")
+        }
+    }
+
     suspend fun catalog(key: ContainerScope, container: Long, cycle: Long, refresh: Boolean): ContainerCatalog? = withContext(Dispatchers.IO) {
         val start = System.nanoTime()
         check(key == scope(key.session))
@@ -112,7 +140,7 @@ class ContainerInboundRepository @Inject constructor(
         val result = if (!remote) {
             try {
                 directory.cached(target)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: RuntimeException) {
                 // A damaged cache must not prevent the online rebuild or enable scanning partial data.

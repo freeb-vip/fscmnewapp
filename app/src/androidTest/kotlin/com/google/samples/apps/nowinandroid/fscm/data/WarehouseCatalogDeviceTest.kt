@@ -77,6 +77,7 @@ class WarehouseCatalogDeviceTest {
             updated[800] = updated[800].copy(sku = "test-changed")
             sync(b, updated, 1)
             val restarted = WarehouseCatalogStore(db.offlineCacheDao(), Json)
+            assertEquals(45, restarted.warm(a))
             assertTrue(rows == restarted.cached(a)?.boxes)
             assertTrue(updated == restarted.cached(b)?.boxes)
         } finally {

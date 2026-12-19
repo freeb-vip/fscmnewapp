@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.fscm.data.BoxLabelMappingRepository
+import com.google.samples.apps.nowinandroid.fscm.data.ContainerInboundRepository
 import com.google.samples.apps.nowinandroid.fscm.data.CrossOrderReceivingRepository
 import com.google.samples.apps.nowinandroid.fscm.data.FscmApiException
 import com.google.samples.apps.nowinandroid.fscm.data.InboundClientError
@@ -103,6 +104,7 @@ internal fun InboundSessionSummary.isEffectivelyComplete(): Boolean =
 
 @HiltViewModel
 class InboundSessionListViewModel @Inject constructor(
+    private val containers: ContainerInboundRepository,
     private val repository: LocalInboundRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(InboundSessionListUiState())
@@ -120,6 +122,9 @@ class InboundSessionListViewModel @Inject constructor(
             if (repository.currentScopeKey() != actor) return@launch
             if (!cached.isNullOrEmpty()) {
                 _state.update { it.copy(sessions = cached, loading = false, preparingOffline = true) }
+                cached.firstOrNull { !it.isEffectivelyComplete() && it.containerSummary?.ready == true }?.let { candidate ->
+                    viewModelScope.launch { containers.warmCatalog(actor, candidate.sessionId) }
+                }
             }
             if (cached != null && repository.isOffline()) {
                 _state.update { it.copy(sessions = cached) }

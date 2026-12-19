@@ -20,6 +20,8 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -60,6 +62,7 @@ internal data class CatalogBlock(val first: Long, val last: Long, val hash: Stri
 @Serializable
 private data class CatalogIndex(val warehouse: String, val count: Int, val blocks: List<CatalogBlock>)
 
+private const val MAX_PAGES = 96
 private const val HEX = "0123456789abcdef"
 private fun digest(text: String): String = buildString(64) {
     for (byte in MessageDigest.getInstance("SHA-256").digest(text.toByteArray())) {
@@ -93,8 +96,14 @@ internal fun legacyBlocks(rows: List<ContainerBox>, json: Json): List<CatalogBlo
 // The small per-cycle index is the commit point. Network calls never hold the disk mutex.
 internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private val json: Json) {
     private val disk = Mutex()
+    private val warming = Mutex()
     private val flights = InboundRefreshCoordinator<CatalogTarget, ContainerCatalog>()
-    private val pages = LinkedHashMap<Triple<Long, Long, String>, List<ContainerBox>>(96, .75f, true)
+    private val pages = LinkedHashMap<Triple<Long, Long, String>, List<ContainerBox>>(MAX_PAGES, .75f, true)
+
+    // Only code -> plan IDs can be shared. A receipt, location or eligibility always
+    // comes from the current cabinet's boxes, even when the code index is reused.
+    private data class Lookup(val keys: List<Triple<Long, Long, String>>, val codes: Map<String, Long>)
+    private var lookup: Lookup? = null
     private var recent: Pair<CatalogTarget, ContainerCatalog>? = null
     private val invalid = Collections.synchronizedSet(mutableSetOf<Triple<Long, Long, String>>())
 
@@ -107,7 +116,78 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
 
     private fun remember(key: Triple<Long, Long, String>, rows: List<ContainerBox>) {
         pages[key] = rows
-        if (pages.size > 96) pages.remove(pages.keys.first())
+        if (pages.size > MAX_PAGES) pages.remove(pages.keys.first())
+    }
+
+    private fun CatalogTarget.pageKeys(blocks: List<CatalogBlock>) =
+        blocks.map { Triple(scope.user, scope.ns, it.key(prefix)) }
+
+    private fun assemble(target: CatalogTarget, blocks: List<CatalogBlock>, rows: List<ContainerBox>): ContainerCatalog {
+        if (blocks.size !in 1..MAX_PAGES) {
+            lookup = null
+            return ContainerCatalog(rows)
+        }
+        val keys = target.pageKeys(blocks)
+        val index = lookup?.takeIf { it.keys == keys } ?: Lookup(keys, containerCodeIndex(rows))
+        return ContainerCatalog(rows, index.codes).also { lookup = index }
+    }
+
+    // Speculative work is limited to immutable warehouse data. Never cache a cabinet
+    // projection here: its flags and membership must come from the index at open time.
+    suspend fun warm(target: CatalogTarget): Int {
+        if (!warming.tryLock()) return 0
+        try {
+            if (disk.isLocked || disk.withLock { recent != null || pages.isNotEmpty() }) return 0
+            val started = System.nanoTime()
+            val (user, ns) = target.scope
+            val index = dao.find(user, ns, target.index) ?: return 0
+            val manifest = json.decodeFromString<CatalogIndex>(index.payload)
+            if (manifest.warehouse != target.warehouse) return 0
+            var count = 0
+            var readNanos = 0L
+            var decodeNanos = 0L
+            for (batch in manifest.blocks.take(MAX_PAGES).chunked(12)) {
+                if (disk.isLocked) return count
+                val keys = batch.associateBy { it.key(target.prefix) }
+                val start = System.nanoTime()
+                val entries = dao.findKeys(user, ns, keys.keys.toList())
+                val loaded = System.nanoTime()
+                readNanos += loaded - start
+                // Only hold the shared mutex to publish verified pages. An immediate tap
+                // can always load the remainder without waiting for speculative I/O.
+                val decoded = entries.map { row ->
+                    currentCoroutineContext().ensureActive()
+                    if (disk.isLocked) return count
+                    row.cacheKey to decode(row.payload, keys.getValue(row.cacheKey).hash)
+                }
+                decodeNanos += System.nanoTime() - loaded
+                if (!disk.tryLock()) return count
+                try {
+                    if (recent != null) return count
+                    for ((key, rows) in decoded) remember(Triple(user, ns, key), rows)
+                    count += decoded.size
+                } finally {
+                    disk.unlock()
+                }
+            }
+            // The entire ordered set must match, including account, workspace,
+            // warehouse, and every content digest. Partial preloads only prime pages.
+            val indexStart = System.nanoTime()
+            if (count > 0 && count == manifest.blocks.size) {
+                val keys = target.pageKeys(manifest.blocks)
+                val chunks = disk.withLock {
+                    if (recent != null) return count
+                    keys.map { pages[it] ?: return count }
+                }
+                val codes = containerCodeIndex(chunks.flatten())
+                disk.withLock { if (recent == null) lookup = Lookup(keys, codes) }
+            }
+            val indexMs = (System.nanoTime() - indexStart) / 1_000_000
+            Log.i("FscmInboundSync", "preload blocks=$count indexMs=$indexMs readMs=${readNanos / 1_000_000} decodeMs=${decodeNanos / 1_000_000} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
+            return count
+        } finally {
+            warming.unlock()
+        }
     }
 
     private suspend fun read(target: CatalogTarget, blocks: List<CatalogBlock>, coldRead: Boolean = false): List<ContainerBox> {
@@ -116,6 +196,7 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
         // Snapshot the access-ordered map on its owner before decoding on worker threads.
         val cached = keys.map { pages[Triple(user, ns, it)] }
         val missing = keys.filterIndexed { i, _ -> blocks[i].content == null && cached[i] == null }
+        val started = System.nanoTime()
         val payloads = missing.chunked(200).flatMap { dao.findKeys(user, ns, it) }.associate { it.cacheKey to it.payload }
         fun decodeAt(i: Int): List<ContainerBox> {
             val block = blocks[i]
@@ -137,7 +218,8 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
         } else {
             keys.indices.map(::decodeAt)
         }
-        val boxes = ArrayList<ContainerBox>()
+        val decodedAt = System.nanoTime()
+        val boxes = ArrayList<ContainerBox>(blocks.sumOf { it.flags.size })
         blocks.forEachIndexed { i, block ->
             val rows = decoded[i]
             check(rows.first().plan == block.first && rows.last().plan == block.last && rows.size == block.flags.size)
@@ -148,6 +230,9 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
             }
             remember(Triple(user, ns, keys[i]), rows)
         }
+        if (coldRead) {
+            Log.i("FscmInboundSync", "pages cached=${keys.size - missing.size} disk=${missing.size} loadMs=${(decodedAt - started) / 1_000_000} projectMs=${(System.nanoTime() - decodedAt) / 1_000_000}")
+        }
         return boxes
     }
 
@@ -155,8 +240,8 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
         val (user, ns) = target.scope
         recent?.takeIf { it.first == target }?.let { return@withLock it.second }
         val index = dao.find(user, ns, target.index)
-        val rows = if (index != null) {
-            val manifest = json.decodeFromString<CatalogIndex>(index.payload)
+        val manifest = index?.let { json.decodeFromString<CatalogIndex>(it.payload) }
+        val rows = if (manifest != null) {
             check(manifest.warehouse == target.warehouse)
             read(target, manifest.blocks, coldRead = true).also { check(it.size == manifest.count) }
         } else {
@@ -167,7 +252,11 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
             if (entries.size != count) return@withLock null
             keys.flatMap { json.decodeFromString<List<ContainerBox>>(entries.getValue(it).payload) }
         }
-        ContainerCatalog(rows).also { recent = target to it }
+        val started = System.nanoTime()
+        assemble(target, manifest?.blocks.orEmpty(), rows).also {
+            recent = target to it
+            Log.i("FscmInboundSync", "lookup rows=${rows.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
+        }
     }
 
     suspend fun refresh(
@@ -236,7 +325,7 @@ internal class WarehouseCatalogStore(private val dao: OfflineCacheDao, private v
         disk.withLock {
             val rows = if (protocol == 0) legacy else read(target, blocks)
             check(rows.size == count)
-            val result = ContainerCatalog(rows)
+            val result = assemble(target, blocks, rows)
             val now = System.currentTimeMillis()
             fun entry(key: String, payload: String) = OfflineCacheEntity(userId = user, namespaceId = ns, cacheKey = key, payload = payload, updatedAt = now)
             val existing = dao.catalogKeys(user, ns, target.prefix + "*").toSet()
