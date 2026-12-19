@@ -102,6 +102,46 @@ class InboundChangeLocationRoomTest {
         assertEquals(pending, dao.itemsForBatch("batch"))
     }
 
+    @Test
+    fun listTotalsMatchPhysicalAndOfflineReceiptsWithoutLoadingWholeOrders() = runBlocking {
+        seed()
+        val first = LocalInboundSnapshotEntity(
+            userId = 7, namespaceId = 9, sessionId = 11, boxPlanId = 1, labelCode = "BOX-0",
+            boxNo = "1", boxUid = "", status = "", inboundStatus = "", locationCode = "B-01",
+            eligible = true, snapshotAt = 1,
+        )
+        dao.insertSnapshots(
+            listOf(
+                first,
+                first.copy(boxPlanId = 2, labelCode = "BOX-1", locationCode = " fscm-virtual-inbound "),
+                first.copy(boxPlanId = 3, labelCode = "BOX-2", locationCode = "", status = "local_void"),
+                first.copy(boxPlanId = 4, labelCode = "BOX-3", eligible = false),
+                first.copy(sessionId = 12),
+                first.copy(userId = 8),
+                first.copy(namespaceId = 10),
+            ),
+        )
+        val item = dao.itemsForBatch("batch").first()
+        dao.insertItem(item.copy(requestId = "rejected", labelCode = "BOX-2", status = "rejected"))
+        dao.insertItem(item.copy(requestId = "conflict", sessionId = 13, labelCode = "OTHER", status = "conflict_pending"))
+        val counts = dao.listTotals(7, 9).associateBy { it.sessionId }
+        assertEquals(setOf(11L, 12L, 13L), counts.keys)
+        assertEquals(
+            InboundListTotals(
+                sessionId = 11, total = 4, completed = 1, centerPending = 2, remaining = 1,
+                virtual = true, rebindable = 2, exceptions = 1, local = 1, pending = 2, rejected = 1,
+            ),
+            counts[11],
+        )
+        assertEquals(InboundListTotals(12, total = 1, completed = 1), counts[12])
+        assertEquals(InboundListTotals(13, local = 1, conflicts = 1), counts[13])
+        counts.forEach { (id, row) ->
+            val progress = calculateInboundProgress(dao.snapshots(7, 9, id), dao.itemsForSession(7, 9, id))
+            assertEquals(progress, InboundProgress(row.local, row.remaining, row.pending, row.conflicts, row.rejected))
+        }
+        assertEquals(listOf(1L, 2L, 3L, 4L), dao.snapshotPlanIds(7, 9, 11).sorted())
+    }
+
     private suspend fun seed() {
         dao.insertBatch(LocalInboundBatchEntity("batch", 7, 9, 11, "A-01", 101))
         repeat(2) { index ->

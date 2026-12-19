@@ -17,6 +17,7 @@
 package com.google.samples.apps.nowinandroid.fscm.data
 
 import android.content.Context
+import android.util.Log
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -108,13 +109,16 @@ class ContainerInboundRepository @Inject constructor(
     }
 
     suspend fun catalog(key: ContainerScope, container: Long, cycle: Long, refresh: Boolean): ContainerCatalog? = withContext(Dispatchers.IO) {
+        val started = System.nanoTime()
         val prefix = "container-box:${key.session}:$container:$cycle:"
         check(key == scope(key.session))
         if (!refresh || sessions.current().isOffline) {
             val count = cache.find(key.user, key.ns, prefix)?.payload?.toIntOrNull() ?: return@withContext null
             val rows = (0 until count).map { "$prefix$it" }.chunked(300).flatMap { cache.findKeys(key.user, key.ns, it) }
             if (rows.size != count) return@withContext null
-            return@withContext ContainerCatalog(rows.flatMap { json.decodeFromString<List<ContainerBox>>(it.payload) })
+            val catalog = ContainerCatalog(rows.flatMap { json.decodeFromString<List<ContainerBox>>(it.payload) })
+            Log.i("FscmInboundSync", "catalog cached session=${key.session} rows=${catalog.boxes.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
+            return@withContext catalog
         }
         val boxes = mutableListOf<ContainerBox>()
         var cursor = 0L
@@ -131,8 +135,11 @@ class ContainerInboundRepository @Inject constructor(
         val pages = boxes.chunked(100).mapIndexed { i, batch -> row("$prefix$i", json.encodeToString(batch)) }
         check(key == scope(key.session))
         cache.upsertAll(pages + row(prefix, pages.size.toString()))
+        Log.i("FscmInboundSync", "catalog remote session=${key.session} rows=${boxes.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
         index
     }
+
+    suspend fun isOffline() = sessions.current().isOffline
 
     suspend fun references(force: Boolean) {
         if (sessions.current().isOffline) return

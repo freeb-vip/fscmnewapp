@@ -261,7 +261,12 @@ class ContainerWorkViewModel @Inject constructor(
                 val catalog = repository.catalog(scope, container.id, info.cycle, false)
                 if (generation != revision) return@launch
                 mutable.update { it.copy(run = run, catalog = catalog, progress = catalog?.let { snapshot -> containerProgress(snapshot, emptyList()) } ?: it.progress) }
-                launch { refreshCatalog(scope, container, info.cycle, revision) }
+                // Offline catalog() would decode the same complete cache twice.
+                if (repository.isOffline()) {
+                    if (generation == revision) mutable.update { it.copy(refreshing = false) }
+                } else {
+                    launch { refreshCatalog(scope, container, info.cycle, revision) }
+                }
                 combine(repository.watch(run.id), repository.events(run.id)) { active, events -> active to events }
                     .conflate().collect { (active, events) ->
                         if (generation != revision || active == null) return@collect

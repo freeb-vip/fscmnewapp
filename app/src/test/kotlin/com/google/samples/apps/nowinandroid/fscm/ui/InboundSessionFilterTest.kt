@@ -16,10 +16,12 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import com.google.samples.apps.nowinandroid.fscm.data.ContainerSummary
 import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionStatus
 import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionSummary
 import com.google.samples.apps.nowinandroid.fscm.data.InboundWorkspace
 import com.google.samples.apps.nowinandroid.fscm.data.LocalInboundBatchEntity
+import com.google.samples.apps.nowinandroid.fscm.data.withContainerCounts
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -97,6 +99,19 @@ class InboundSessionFilterTest {
             ready.copy(completedBoxesOpen = true), ready.copy(pendingBoxesOpen = true),
             ready.copy(workspace = null), ready.copy(workspace = workspace.copy(draftBatch = null, summary = summary.copy(remainingCount = 0))),
         ).forEach { assertFalse(it.acceptsInboundScan()) }
+    }
+
+    @Test
+    fun otherDeviceReceiptsRemainVisibleWhenThereAreNoLocalScans() {
+        val order = session(1, InboundSessionStatus.Active).copy(totalCount = 541, inboundedCount = 518, remainingCount = 23)
+        val run = ContainerSummary(1, 0, 0, 0, 0, 0, true)
+        assertEquals(23, order.withContainerCounts(run).remainingCount)
+        val extra = run.copy(collected = 520, received = 518, extra = 2, pending = 2)
+        val pending = order.withContainerCounts(extra)
+        assertEquals(23, pending.remainingCount)
+        assertEquals(2, pending.localAssignedCount)
+        assertEquals(2, pending.pendingCount)
+        assertEquals(22, order.withContainerCounts(extra.copy(collected = 521)).remainingCount)
     }
 
     private fun session(id: Long, status: InboundSessionStatus) = InboundSessionSummary(

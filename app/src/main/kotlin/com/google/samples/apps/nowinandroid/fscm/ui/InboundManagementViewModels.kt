@@ -43,6 +43,7 @@ import com.google.samples.apps.nowinandroid.fscm.device.ReceivingScanFeedback
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerManager
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerRuntimeState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -112,34 +113,29 @@ class InboundSessionListViewModel @Inject constructor(
     fun load() = viewModelScope.launch {
         if (_state.value.loading || _state.value.preparingOffline) return@launch
         _state.update { it.copy(loading = true, error = null) }
-        runCatching { repository.sessionSummaries(refreshRemote = false) }.onSuccess { cached ->
-            if (cached.isNotEmpty()) _state.update { it.copy(sessions = cached, loading = false, preparingOffline = true) }
-        }
-        runCatching { repository.sessionSummaries(refreshRemote = true) }
-            .onSuccess { sessions ->
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        preparingOffline = true,
-                        sessions = sessions,
-                    )
-                }
-                runCatching { repository.prepareOfflineData() }
-                    .onSuccess { prepared ->
-                        _state.update {
-                            it.copy(
-                                loading = false,
-                                preparingOffline = false,
-                                sessions = prepared,
-                                error = null,
-                            )
-                        }
-                    }
-                    .onFailure { error ->
-                        _state.update { it.copy(preparingOffline = false, error = error.inboundUiText()) }
-                    }
+        try {
+            val actor = repository.currentScopeKey()
+            val cached = runCatching { repository.sessionSummaries(refreshRemote = false) }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()
+            if (repository.currentScopeKey() != actor) return@launch
+            if (!cached.isNullOrEmpty()) {
+                _state.update { it.copy(sessions = cached, loading = false, preparingOffline = true) }
             }
-            .onFailure { error -> _state.update { it.copy(loading = false, preparingOffline = false, error = error.inboundUiText()) } }
+            if (cached != null && repository.isOffline()) {
+                _state.update { it.copy(sessions = cached) }
+                return@launch
+            }
+            val sessions = repository.sessionSummaries(refreshRemote = true)
+            if (repository.currentScopeKey() != actor) return@launch
+            _state.update { it.copy(sessions = sessions, loading = false, preparingOffline = true) }
+            repository.prepareOfflineData()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _state.update { it.copy(error = error.inboundUiText()) }
+        } finally {
+            _state.update { it.copy(loading = false, preparingOffline = false) }
+        }
     }
 
     fun setFilter(filter: InboundSessionFilter) = _state.update { it.copy(filter = filter) }

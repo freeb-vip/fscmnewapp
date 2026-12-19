@@ -163,7 +163,10 @@ class ReceivingProductProgressViewModel @Inject constructor(
                             )
                         }
                     }
-                    .onFailure { error -> _state.update { it.copy(error = error.message.orEmpty()) } }
+                    .onFailure { error ->
+                        if (error is CancellationException) throw error
+                        _state.update { it.copy(error = error.message.orEmpty()) }
+                    }
             }
             launch {
                 repository.observe(business, documentId).collect { snapshot ->
@@ -304,6 +307,11 @@ fun ReceivingProductProgressScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(business, documentId, initialFilter) { viewModel.load(business, documentId, initialFilter) }
+    // A shared ViewModel can still hold the previous order until the load effect runs.
+    if (state.documentId != documentId || state.business != business) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
 
     PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { viewModel.refresh() }) {
         LazyColumn(

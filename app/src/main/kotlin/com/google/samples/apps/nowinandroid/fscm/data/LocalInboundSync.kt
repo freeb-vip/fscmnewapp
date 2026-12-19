@@ -93,15 +93,28 @@ constructor(
         )
     }
 
-    fun enqueueCacheRefresh(preferredSessionId: Long? = null, force: Boolean = false, userId: Long = 0, namespaceId: Long = 0) {
+    fun enqueueCacheRefresh(
+        preferredSessionId: Long? = null,
+        force: Boolean = false,
+        userId: Long = 0,
+        namespaceId: Long = 0,
+        detailReferences: Boolean = false,
+    ) {
+        val mode = if (detailReferences) {
+            "detail"
+        } else if (force) {
+            "force"
+        } else {
+            "normal"
+        }
         val request =
             OneTimeWorkRequestBuilder<LocalInboundCacheRefreshWorker>()
                 .setConstraints(networkConstraints())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .setInputData(workDataOf(CACHE_SESSION_ID_KEY to (preferredSessionId ?: 0L), "force" to force, "user" to userId, "namespace" to namespaceId))
+                .setInputData(workDataOf(CACHE_SESSION_ID_KEY to (preferredSessionId ?: 0L), "force" to force, "user" to userId, "namespace" to namespaceId, "detailReferences" to detailReferences))
                 .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "$CACHE_WORK_NAME-$userId-$namespaceId-${preferredSessionId ?: 0}-${if (force) "force" else "normal"}",
+            "$CACHE_WORK_NAME-$userId-$namespaceId-${preferredSessionId ?: 0}-$mode",
             ExistingWorkPolicy.KEEP,
             request,
         )
@@ -157,6 +170,10 @@ constructor(
         val user = inputData.getLong("user", 0)
         val namespace = inputData.getLong("namespace", 0)
         if (user > 0 && !repository.matchesScope(user, namespace)) return Result.success()
+        if (preferredSessionId != null && inputData.getBoolean("detailReferences", false)) {
+            val result = cacheSyncResult { repository.refreshDetailReferences(preferredSessionId, user to namespace) }
+            return if (result.isSuccess) Result.success() else Result.retry()
+        }
         return if (repository.refreshCachesInBackground(preferredSessionId, inputData.getBoolean("force", false))) Result.success() else Result.retry()
     }
 }

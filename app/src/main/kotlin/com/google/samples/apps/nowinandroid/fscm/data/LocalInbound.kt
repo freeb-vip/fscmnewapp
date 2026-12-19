@@ -217,8 +217,63 @@ enum class InboundItemStatus(val value: String) {
     Rejected("rejected"),
 }
 
+data class InboundListTotals(
+    val sessionId: Long,
+    val total: Int = 0,
+    val completed: Int = 0,
+    val centerPending: Int = 0,
+    val remaining: Int = 0,
+    val exceptions: Int = 0,
+    val virtual: Boolean = false,
+    val rebindable: Int = 0,
+    val local: Int = 0,
+    val pending: Int = 0,
+    val conflicts: Int = 0,
+    val rejected: Int = 0,
+)
+
 @Dao
 interface LocalInboundDao {
+    // Keep both sides of the reconciliation, including local scans without a snapshot.
+    // Join by the same exact label as calculateInboundProgress. Items are unique per scope and label.
+    @Query(
+        """
+        WITH facts AS (
+            SELECT s.sessionId, 1 AS isBox, s.eligible,
+                UPPER(TRIM(s.locationCode)) IN ('', 'FSCM-VIRTUAL-INBOUND') AS missing,
+                s.canScanRebind OR UPPER(TRIM(s.locationCode))='FSCM-VIRTUAL-INBOUND' AS virtualFlag,
+                s.status='local_void' AS voided, i.requestId IS NOT NULL AS assigned, '' AS itemStatus
+            FROM local_inbound_snapshots s
+            LEFT JOIN local_inbound_items i ON i.userId=s.userId AND i.namespaceId=s.namespaceId
+                AND i.sessionId=s.sessionId AND i.labelCode=s.labelCode AND i.status!='rejected'
+            WHERE s.userId=:user AND s.namespaceId=:ns
+            UNION ALL
+            SELECT i.sessionId, 0, 0,
+                UPPER(TRIM(COALESCE((
+                    SELECT s.locationCode FROM local_inbound_snapshots s
+                    WHERE s.userId=i.userId AND s.namespaceId=i.namespaceId
+                        AND s.sessionId=i.sessionId AND s.labelCode=i.labelCode
+                    ORDER BY s.boxNo LIMIT 1
+                ), ''))) IN ('', 'FSCM-VIRTUAL-INBOUND'),
+                0, 0, i.status!='rejected', i.status
+            FROM local_inbound_items i WHERE i.userId=:user AND i.namespaceId=:ns
+        )
+        SELECT sessionId, SUM(isBox) AS total,
+            SUM(isBox AND eligible AND NOT missing) AS completed,
+            SUM(isBox AND eligible AND missing) AS centerPending,
+            SUM(isBox AND eligible AND missing AND NOT assigned) AS remaining,
+            SUM(isBox AND NOT eligible) AS exceptions,
+            MAX(isBox AND virtualFlag) AS `virtual`,
+            SUM(isBox AND eligible AND (virtualFlag OR voided)) AS rebindable,
+            SUM(NOT isBox AND assigned AND missing) AS `local`,
+            SUM(itemStatus IN ('draft','pending','syncing')) AS pending,
+            SUM(itemStatus='conflict_pending') AS conflicts,
+            SUM(itemStatus='rejected') AS rejected
+        FROM facts GROUP BY sessionId
+        """,
+    )
+    suspend fun listTotals(user: Long, ns: Long): List<InboundListTotals>
+
     @Query(
         """
         SELECT r.sessionId AS sessionId,
@@ -292,6 +347,9 @@ interface LocalInboundDao {
         "SELECT * FROM local_inbound_snapshots WHERE userId = :userId AND namespaceId = :namespaceId AND sessionId = :sessionId ORDER BY boxNo, labelCode",
     )
     suspend fun snapshots(userId: Long, namespaceId: Long, sessionId: Long): List<LocalInboundSnapshotEntity>
+
+    @Query("SELECT boxPlanId FROM local_inbound_snapshots WHERE userId=:user AND namespaceId=:ns AND sessionId=:session")
+    suspend fun snapshotPlanIds(user: Long, ns: Long, session: Long): List<Long>
 
     @Query("SELECT * FROM local_inbound_snapshots WHERE userId = :userId AND namespaceId = :namespaceId AND sessionId = :sessionId AND (labelCode COLLATE NOCASE IN (:codes) OR boxNo COLLATE NOCASE IN (:codes) OR boxUid COLLATE NOCASE IN (:codes)) LIMIT 2")
     suspend fun scanCandidates(userId: Long, namespaceId: Long, sessionId: Long, codes: List<String>): List<LocalInboundSnapshotEntity>
@@ -937,10 +995,15 @@ internal fun calculateInboundProgress(
 ): InboundProgress {
     val assignedLocal = items.filterNot { it.status == InboundItemStatus.Rejected.value }
     val assignedLabels = assignedLocal.mapTo(hashSetOf()) { it.labelCode }
+    val locations = buildMap {
+        if (assignedLabels.isNotEmpty()) {
+            snapshots.forEach { if (it.labelCode in assignedLabels && it.labelCode !in this) put(it.labelCode, it.locationCode) }
+        }
+    }
     return InboundProgress(
         localContribution =
         assignedLocal.count { item ->
-            snapshots.firstOrNull { it.labelCode == item.labelCode }?.locationCode.isNullOrVirtualInboundLocation()
+            locations[item.labelCode].isNullOrVirtualInboundLocation()
         },
         remaining = snapshots.count {
             it.eligible && it.locationCode.isBlankOrVirtualInboundLocation() && it.labelCode !in assignedLabels
@@ -1140,6 +1203,20 @@ internal fun mergeInboundSessionIds(
     local: List<LocalInboundSessionEntity>,
 ): Set<Long> = remote.mapTo(linkedSetOf()) { it.id }.apply { addAll(local.map { it.sessionId }) }
 
+internal fun InboundSessionSummary.withContainerCounts(field: ContainerSummary): InboundSessionSummary {
+    // Server receipts include other PDAs. A local run can have zero events even on a nearly full cabinet.
+    val collected = maxOf(inboundedCount, field.collected)
+    val synced = maxOf(inboundedCount, field.received)
+    return copy(
+        inboundedCount = synced,
+        localAssignedCount = collected - synced,
+        remainingCount = (totalCount - (collected - field.extra)).coerceAtLeast(0),
+        pendingCount = pendingCount + field.pending,
+        snapshotComplete = field.ready,
+        containerSummary = field,
+    )
+}
+
 class InboundClientException(
     val reason: InboundClientError,
     val detail: String = "",
@@ -1224,7 +1301,8 @@ constructor(
 
     @Volatile private var batchEndpointSupported: Boolean? = null
 
-    suspend fun sessionSummaries(refreshRemote: Boolean = true): List<InboundSessionSummary> {
+    suspend fun sessionSummaries(refreshRemote: Boolean = true): List<InboundSessionSummary> = withContext(Dispatchers.Default) {
+        val started = System.nanoTime()
         val scope = scope()
         val localRows = dao.sessions(scope.userId, scope.namespaceId)
         val remote =
@@ -1240,7 +1318,9 @@ constructor(
         val cacheState = warehouseLocationRepository.cacheState()
         val counts = dao.containerSummaries(scope.userId, scope.namespaceId).associateBy { it.sessionId }
         val orderedIds = mergeInboundSessionIds(remote, localRows) + counts.keys
-        return orderedIds.map { sessionId ->
+        val totals = dao.listTotals(scope.userId, scope.namespaceId).associateBy { it.sessionId }
+        check(scope() == scope) { "Session changed" }
+        val result = orderedIds.map { sessionId ->
             val session = remoteById[sessionId]
             val localSession = local[sessionId]
             val summary = buildSummary(
@@ -1256,26 +1336,20 @@ constructor(
                 remoteStatus = session?.inboundStatus.orEmpty().ifBlank { session?.status.orEmpty() },
                 localSession = localSession,
                 fallbackTotal = session?.expectedBoxCount ?: 0,
+                totals = totals[sessionId] ?: InboundListTotals(sessionId),
                 locationCache = cacheState,
             )
             val field = counts[sessionId] ?: return@map summary
-            val collected = maxOf(summary.inboundedCount, field.collected)
-            val synced = maxOf(summary.inboundedCount, field.received)
-            summary.copy(
-                inboundedCount = synced,
-                localAssignedCount = collected - synced,
-                remainingCount = (summary.totalCount - (field.collected - field.extra)).coerceAtLeast(0),
-                pendingCount = summary.pendingCount + field.pending,
-                snapshotComplete = field.ready,
-                containerSummary = field,
-            )
+            summary.withContainerCounts(field)
         }
+        Log.i("FscmInboundSync", "list remote=$refreshRemote rows=${result.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
+        result
     }
 
-    suspend fun prepareOfflineData(): List<InboundSessionSummary> {
-        if (sessionStore.current().isOffline) return sessionSummaries()
-        enqueueReferenceRefresh()
-        return sessionSummaries(refreshRemote = true)
+    suspend fun isOffline() = sessionStore.current().isOffline
+
+    suspend fun prepareOfflineData() {
+        if (!sessionStore.current().isOffline) enqueueReferenceRefresh()
     }
 
     suspend fun prepareSession(sessionId: Long): InboundWorkspace {
@@ -2060,32 +2134,43 @@ constructor(
         val startedNanos = System.nanoTime()
         val rows = mutableListOf<ReceivingInboundItem>()
         var page = 1
-        var total = Int.MAX_VALUE
-        var summary = ReceivingInboundSummary()
         downloadProgress.value = InboundDownloadProgress(scope.userId, scope.namespaceId, sessionId, 0, 0)
-        while (rows.size < total) {
-            val response =
-                api.get<ReceivingInboundPage>(
-                    "receiving-sessions/$sessionId/inbound-items",
-                    mapOf(
-                        "page" to page.toString(),
-                        "pageSize" to SNAPSHOT_PAGE_SIZE.toString(),
-                        "include_summary" to (page == 1).toString(),
-                        "include_total" to (page == 1).toString(),
-                    ),
-                    headers = inboundScopeHeaders(scope.userId, scope.namespaceId),
-                )
-            check(scope() == scope) { "工作空间已切换" }
+        suspend fun fetch(number: Int): ReceivingInboundPage {
+            check(scope() == scope) { "Session changed" }
+            val response = api.get<ReceivingInboundPage>(
+                "receiving-sessions/$sessionId/inbound-items",
+                mapOf(
+                    "page" to number.toString(),
+                    "pageSize" to SNAPSHOT_PAGE_SIZE.toString(),
+                    "include_summary" to (number == 1).toString(),
+                    "include_total" to (number == 1).toString(),
+                ),
+                headers = inboundScopeHeaders(scope.userId, scope.namespaceId),
+            )
+            check(scope() == scope) { "Session changed" }
+            return response
+        }
+        val first = fetch(1)
+        val total = first.total
+        val summary = first.summary
+        fun accept(response: ReceivingInboundPage) {
             rows += response.data
-            if (page == 1) {
-                total = response.total
-                summary = response.summary
-            }
             check(response.hasMore != true || rows.size < total) { "箱资料数量发生变化，请重试" }
             check(response.hasMore != false || rows.size == total) { "箱资料分页不完整，请重试" }
             downloadProgress.value = InboundDownloadProgress(scope.userId, scope.namespaceId, sessionId, rows.size, total)
-            if (response.data.isEmpty() || rows.size >= total) break
-            page++
+        }
+        accept(first)
+        // Bound concurrency and retain page order. Never publish partial or duplicate snapshots.
+        while (rows.size < total && first.data.isNotEmpty()) {
+            val batch = if (total - rows.size > first.data.size) 2 else 1
+            val pages = coroutineScope {
+                (1..batch).map { offset -> async { fetch(page + offset) } }.map { it.await() }
+            }
+            for (response in pages) {
+                page++
+                check(response.data.isNotEmpty()) { "箱资料分页不完整，请重试" }
+                accept(response)
+            }
         }
         val planIds = rows.map { it.boxPlanId.takeIf { id -> id > 0 } ?: it.id }
         if (rows.size != total || planIds.any { it <= 0 } || planIds.toSet().size != total) {
@@ -2197,16 +2282,18 @@ constructor(
         check(currentScopeKey() == actor) { "Session changed" }
         val session = prefetchedSession ?: receivingRepository.session(sessionId, forceRefresh = cachedSessionCode.isBlank())
         check(currentScopeKey() == actor) { "Session changed" }
-        val ids = refreshSnapshot(
-            LocalInboundScope(actor.first, actor.second),
-            sessionId,
-            cachedSessionCode.ifBlank { session.code.ifBlank { "RS-$sessionId" } },
-            session.consolidationOrder?.code.orEmpty(),
-            session.consolidationOrder?.name.orEmpty(),
-            session.warehouseCode,
-            session.warehouseName,
-            session.hasVirtualInbound,
-        )
+        val ids = withContext(Dispatchers.Default) {
+            refreshSnapshot(
+                LocalInboundScope(actor.first, actor.second),
+                sessionId,
+                cachedSessionCode.ifBlank { session.code.ifBlank { "RS-$sessionId" } },
+                session.consolidationOrder?.code.orEmpty(),
+                session.consolidationOrder?.name.orEmpty(),
+                session.warehouseCode,
+                session.warehouseName,
+                session.hasVirtualInbound,
+            )
+        }
         check(currentScopeKey() == actor) { "Session changed" }
         session to ids
     }
@@ -2312,9 +2399,33 @@ constructor(
         }
     }
 
-    suspend fun refreshProductCache(sessionId: Long) {
-        if (sessionStore.current().isOffline) throw InboundClientException(InboundClientError.OfflineSyncUnavailable)
-        refreshSessionSnapshot(sessionId)
+    // Product details only consume the reconciled Room snapshot. A workspace is built only for actual work.
+    suspend fun refreshProductCache(sessionId: Long, onlyIfStale: Boolean): Unit = withContext(Dispatchers.Default) {
+        val actor = currentScopeKey()
+        val cached = dao.session(actor.first, actor.second, sessionId)
+        if (onlyIfStale && cached != null && !cached.isSnapshotStale() && cached.warehouseCode.isNotBlank()) return@withContext
+        if (sessionStore.current().isOffline) {
+            if (onlyIfStale) return@withContext
+            throw InboundClientException(InboundClientError.OfflineSyncUnavailable)
+        }
+        val started = System.nanoTime()
+        val (session, _) = refreshBoxDetails(sessionId, actor, if (onlyIfStale) cached?.sessionCode.orEmpty() else "")
+        check(currentScopeKey() == actor) { "Session changed" }
+        recomputeSession(actor.first, actor.second, sessionId, session.inboundStatus.ifBlank { session.status })
+        syncScheduler.enqueueCacheRefresh(sessionId, userId = actor.first, namespaceId = actor.second, detailReferences = true)
+        Log.i("FscmInboundSync", "detail session=$sessionId elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
+    }
+
+    internal suspend fun refreshDetailReferences(sessionId: Long, actor: Pair<Long, Long>) {
+        if (!matchesScope(actor.first, actor.second)) return
+        check(!sessionStore.current().isOffline)
+        val started = System.nanoTime()
+        val ids = dao.snapshotPlanIds(actor.first, actor.second, sessionId)
+        if (ids.isEmpty() || currentScopeKey() != actor) return
+        boxLabelMappingRepository.refreshSession(sessionId, ids)
+        if (currentScopeKey() != actor) return
+        crossOrderRepository.prepare(sessionId)
+        Log.i("FscmInboundSync", "references session=$sessionId elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
     }
 
     suspend fun requestBackgroundSync(sessionId: Long) {
@@ -2369,10 +2480,26 @@ constructor(
         warehouseCode: String = "",
         warehouseName: String = "",
         locationCache: WarehouseLocationCacheState = WarehouseLocationCacheState(),
+        totals: InboundListTotals? = null,
     ): InboundSessionSummary {
-        val snapshots = dao.snapshots(userId, namespaceId, sessionId)
-        val items = dao.itemsForSession(userId, namespaceId, sessionId)
-        val progress = calculateInboundProgress(snapshots, items)
+        val counts = totals ?: run {
+            val snapshots = dao.snapshots(userId, namespaceId, sessionId)
+            val progress = calculateInboundProgress(snapshots, dao.itemsForSession(userId, namespaceId, sessionId))
+            InboundListTotals(
+                sessionId = sessionId,
+                total = snapshots.size,
+                completed = snapshots.count(LocalInboundSnapshotEntity::isCompletedPhysicalInbound),
+                centerPending = snapshots.count(LocalInboundSnapshotEntity::isPendingPhysicalInbound),
+                remaining = progress.remaining,
+                exceptions = snapshots.count { !it.eligible },
+                virtual = snapshots.any { it.canScanRebind || it.locationCode.isVirtualInboundLocation() },
+                rebindable = snapshots.count { it.eligible && (it.canScanRebind || it.locationCode.isVirtualInboundLocation() || it.status == "local_void") },
+                local = progress.localContribution,
+                pending = progress.pending,
+                conflicts = progress.conflicts,
+                rejected = progress.rejected,
+            )
+        }
         return InboundSessionSummary(
             sessionId = sessionId,
             sessionCode = sessionCode.ifBlank { "RS-$sessionId" },
@@ -2381,33 +2508,17 @@ constructor(
             warehouseCode = warehouseCode.ifBlank { localSession?.warehouseCode.orEmpty() },
             warehouseName = warehouseName.ifBlank { localSession?.warehouseName.orEmpty() },
             remoteStatus = remoteStatus,
-            totalCount = localSession?.totalCount?.takeIf { it > 0 } ?: snapshots.size.takeIf { it > 0 } ?: fallbackTotal,
-            inboundedCount = if (localSession?.snapshotComplete == true) {
-                snapshots.count(LocalInboundSnapshotEntity::isCompletedPhysicalInbound)
-            } else {
-                localSession?.inboundedCount ?: 0
-            },
-            localAssignedCount = progress.localContribution,
-            remainingCount = progress.remaining.takeIf { localSession?.snapshotComplete == true } ?: fallbackTotal,
-            centerPendingCount = if (localSession?.snapshotComplete == true) {
-                snapshots.count(LocalInboundSnapshotEntity::isPendingPhysicalInbound)
-            } else {
-                localSession?.unassignedCount ?: progress.remaining
-            },
-            pendingCount = progress.pending,
-            conflictCount = progress.conflicts,
-            rejectedCount = progress.rejected,
-            exceptionCount =
-            localSession?.exceptionCount?.takeIf { it >= 0 }
-                ?: snapshots.count { !it.eligible },
-            hasVirtualInbound =
-            hasVirtualInbound ||
-                localSession?.hasVirtualInbound == true ||
-                snapshots.any { it.canScanRebind || it.locationCode.isVirtualInboundLocation() },
-            rebindableCount =
-            snapshots.count {
-                it.eligible && (it.canScanRebind || it.locationCode.isVirtualInboundLocation() || it.status == "local_void")
-            },
+            totalCount = localSession?.totalCount?.takeIf { it > 0 } ?: counts.total.takeIf { it > 0 } ?: fallbackTotal,
+            inboundedCount = if (localSession?.snapshotComplete == true) counts.completed else localSession?.inboundedCount ?: 0,
+            localAssignedCount = counts.local,
+            remainingCount = if (localSession?.snapshotComplete == true) counts.remaining else fallbackTotal,
+            centerPendingCount = if (localSession?.snapshotComplete == true) counts.centerPending else localSession?.unassignedCount ?: counts.remaining,
+            pendingCount = counts.pending,
+            conflictCount = counts.conflicts,
+            rejectedCount = counts.rejected,
+            exceptionCount = localSession?.exceptionCount?.takeIf { it >= 0 } ?: counts.exceptions,
+            hasVirtualInbound = hasVirtualInbound || localSession?.hasVirtualInbound == true || counts.virtual,
+            rebindableCount = counts.rebindable,
             lastSyncAt = localSession?.lastSyncSuccessAt ?: 0,
             snapshotComplete = localSession?.snapshotComplete == true,
             locationCacheComplete = locationCache.complete,

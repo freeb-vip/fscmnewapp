@@ -173,7 +173,7 @@ internal fun InboundTaskList(
             onClear = { onQuery("") },
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
-        if (state.preparingOffline) {
+        if (state.preparingOffline && state.sessions.none { it.snapshotComplete && it.locationCacheComplete }) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.inbound_preparing_offline_data), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft, modifier = Modifier.padding(horizontal = 12.dp))
         }

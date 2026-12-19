@@ -294,7 +294,7 @@ class ReceivingProductProgressRepository @Inject constructor(
 
     suspend fun refresh(business: ReceivingProductBusiness, documentId: Long, onlyIfStale: Boolean = false): Boolean {
         if (business == ReceivingProductBusiness.Inbound) {
-            if (onlyIfStale) localInboundRepository.refreshSessionIfStale(documentId) else localInboundRepository.refreshProductCache(documentId)
+            localInboundRepository.refreshProductCache(documentId, onlyIfStale)
             return true
         }
         val session = sessionStore.current()
