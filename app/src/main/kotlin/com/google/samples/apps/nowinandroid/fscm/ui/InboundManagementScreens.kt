@@ -254,8 +254,14 @@ private fun InboundSessionCard(session: InboundSessionSummary, onClick: () -> Un
             color = if (session.isEffectivelyComplete()) FscmSuccessInk else FscmBrandMain,
             trackColor = FscmBrandSoft,
         )
+        if (session.endedWithDeferrals) {
+            Text(stringResource(R.string.cw_deferred_closed), color = FscmBrandDeep, style = MaterialTheme.typography.bodySmall)
+        }
+        if (session.deferredCount > 0) {
+            Text(stringResource(R.string.cw_deferred_count, session.deferredCount), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+        }
         session.containerSummary?.let { field ->
-            val extra = stringResource(R.string.cw_extra)
+            val extra = stringResource(R.string.cw_local_extra)
             val review = stringResource(R.string.cw_review)
             Text("$extra ${field.extra} · $review ${field.review}", style = MaterialTheme.typography.bodySmall, color = if (field.review > 0) FscmWarningInk else FscmInkSoft)
         }

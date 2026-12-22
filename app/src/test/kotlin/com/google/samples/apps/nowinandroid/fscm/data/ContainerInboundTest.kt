@@ -154,6 +154,27 @@ class ContainerInboundTest {
     }
 
     @Test
+    fun crossOrderCaptureUploadsPhysicalEvidenceAndKeepsOtherMissingLabels() {
+        val incoming = first.copy(plan = 3, label = "EXTRA", planned = false, inContainer = false)
+        val original = first.copy(label = "MISSING")
+        val elsewhere = first.copy(plan = 2, received = true, receivedHere = false, inContainer = false)
+        val catalog = ContainerCatalog(listOf(original, elsewhere, incoming))
+        val match = catalog.lookup(listOf("EXTRA"), emptyList())
+        assertEquals(incoming, match?.checkedLabel(null, true, false))
+        val event = row(1, 3).copy(raw = "EXTRA")
+        val body = event.uploadBody()
+        assertEquals("EXTRA", body.getValue("raw_code").jsonPrimitive.content)
+        assertEquals("3", body.getValue("box_plan_id").jsonPrimitive.content)
+        assertFalse(body.containsKey("order_id"))
+        assertFalse(body.containsKey("purchase_id"))
+        val progress = containerProgress(catalog, listOf(event))
+        assertEquals(listOf(1L), progress.missing.map { it.plan })
+        assertEquals(listOf(3L), progress.extra.map { it.plan })
+        assertEquals(listOf(event), progress.upload)
+        assertTrue(progress.review.isEmpty())
+    }
+
+    @Test
     fun physicalTotalsKeepOriginalShortagesAndDoNotDoubleCountServerEchoes() {
         val manifest = ContainerCatalog(
             listOf(

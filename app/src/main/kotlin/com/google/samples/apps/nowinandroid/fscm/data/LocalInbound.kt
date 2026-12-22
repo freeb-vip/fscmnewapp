@@ -839,6 +839,8 @@ data class InboundSessionSummary(
     val productCacheAt: Long,
     val status: String,
     val containerSummary: ContainerSummary? = null,
+    val deferredCount: Int = 0,
+    val endedWithDeferrals: Boolean = false,
 )
 
 data class InboundWorkspace(
@@ -1205,6 +1207,26 @@ internal fun mergeInboundSessionIds(
     local: List<LocalInboundSessionEntity>,
 ): Set<Long> = remote.mapTo(linkedSetOf()) { it.id }.apply { addAll(local.map { it.sessionId }) }
 
+// A cabinet can contain cartons from several shipping orders. Pending work is
+// supplied by the server separately from the frozen plan and local upload queue.
+internal fun InboundSessionSummary.withFieldProgress(remote: ReceivingSession?, field: ContainerSummary?): InboundSessionSummary {
+    val pending = remote?.inboundPendingCount
+    val received = remote?.inboundedBoxCount
+    if (pending == null || received == null) return field?.let { withContainerCounts(it) } ?: this
+    return copy(
+        totalCount = remote.expectedBoxCount,
+        inboundedCount = received,
+        localAssignedCount = 0,
+        remainingCount = pending,
+        centerPendingCount = pending,
+        pendingCount = pendingCount + (field?.pending ?: 0),
+        snapshotComplete = field?.ready ?: snapshotComplete,
+        containerSummary = field,
+        deferredCount = remote.deferredBoxCount,
+        endedWithDeferrals = remote.inboundStatus == "completed" && remote.inboundCompletionOutcome == "deferred",
+    )
+}
+
 internal fun InboundSessionSummary.withContainerCounts(field: ContainerSummary): InboundSessionSummary {
     // Server receipts include other PDAs. A local run can have zero events even on a nearly full cabinet.
     val collected = maxOf(inboundedCount, field.collected)
@@ -1341,8 +1363,7 @@ constructor(
                 totals = totals[sessionId] ?: InboundListTotals(sessionId),
                 locationCache = cacheState,
             )
-            val field = counts[sessionId] ?: return@map summary
-            summary.withContainerCounts(field)
+            summary.withFieldProgress(session, counts[sessionId])
         }
         Log.i("FscmInboundSync", "list remote=$refreshRemote rows=${result.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
         result

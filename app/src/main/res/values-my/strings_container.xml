@@ -5,7 +5,10 @@
     <string name="cw_container">ကုန်သေတ္တာကြီး %1$s</string>
     <string name="cw_legacy">ယခင်အသုတ်နှင့် မှတ်တမ်းများ</string>
     <string name="cw_finish">ပြီးပါပြီ · ယခုပို့မည်</string>
-    <string name="cw_finish_note">%1$s အတွက် ဤစက်၏အလုပ်ကို အဆုံးသတ်မလား။ ဤစက်ဖြင့် ဆက်စကင်ဖတ်နိုင်မည်မဟုတ်ပါ။ စက်အားလုံးပြီးလျှင် ကွန်တိန်နာကို ပိတ်ပြီး မဖတ်ရသေးသောပုံးများကို ပြန်ခွဲဝေနိုင်သည်။</string>
+    <string name="cw_finish_note">ဤစက်တွင် %1$s ကို စကင်ဖတ်ခြင်း ရပ်ပါမည်။ စက်အားလုံး အလုပ်ပြီး၍ ဒေတာတင်ပြီးလျှင် စနစ်က စကင်ဖတ်ထားသော ပုံးများကို စီမံပါမည်။ မဖတ်ရသေးသော ပုံးများကို ဝဘ်ပေါ်တွင် နောက်မှလက်ခံရန် ရွှေ့နိုင်သည်။</string>
+    <string name="cw_deferred_closed">နောက်မှလက်ခံရန် ရွှေ့ပြီး ပိတ်ထားသည်</string>
+    <string name="cw_deferred_count">နောက်မှလက်ခံရန် ကျန်သောပုံး %1$d ပုံး</string>
+    <string name="cw_local_extra">ဤစက်ရှိ အစီအစဉ်ပြင်ပပုံး</string>
     <string name="cw_finishing">ဤစက်တွင်ပြီးပါပြီ · ဒေတာတင်နေသည်</string>
     <string name="cw_finished">ဤစက်တွင်ပြီးပါပြီ · စာရင်းပိတ်ရန် စောင့်နေသည်</string>
     <string name="cw_settled">စာရင်းပိတ်ပြီးပါပြီ</string>

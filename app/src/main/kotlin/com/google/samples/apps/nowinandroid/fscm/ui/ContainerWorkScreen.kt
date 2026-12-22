@@ -122,10 +122,8 @@ fun InboundSessionScreen(
     val scanner by vm.scannerState.collectAsStateWithLifecycle()
     var camera by remember { mutableStateOf("") }
     var requested by remember { mutableStateOf("") }
-    var finishing by remember(run?.id) { mutableStateOf(false) }
     var management by remember(run?.id, state.tab) { mutableStateOf(false) }
-    var purchase by remember { mutableStateOf(false) }
-    val enabled = state.active && state.catalog != null && !state.savingMove && !finishing && !purchase && camera.isEmpty() && !state.processingPhoto
+    val enabled = state.active && state.catalog != null && !state.savingMove && camera.isEmpty() && !state.processingPhoto
     val step = draft?.step
     val showScanner = !state.editing || step == ExceptionStep.Link || step == ExceptionStep.Location
     val working = state.active && state.catalog != null && !state.editing
@@ -283,17 +281,24 @@ fun InboundSessionScreen(
                         item {
                             ContainerFilters(state, vm) { management = !management }
                         }
-                        if (management) {
-                            if (working) {
-                                item {
+                        if (management && working) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        stringResource(R.string.cw_finish_note, container.number.ifBlank { container.id.toString() }),
+                                        color = FscmInkSoft,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
                                     OutlinedButton(
-                                        onClick = { finishing = true },
+                                        onClick = {
+                                            management = false
+                                            vm.finish()
+                                        },
                                         enabled = enabled && run.draft == null,
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                     ) { Text(stringResource(R.string.cw_seal), color = FscmDangerInk) }
                                 }
                             }
-                            item { PurchaseReceivingCard(sessionId) { purchase = it } }
                         }
                         records(state, vm, query) { query = it }
                     }
@@ -376,19 +381,6 @@ fun InboundSessionScreen(
                 }
             }
         }
-    }
-    if (finishing && container != null) {
-        ScanAwareAlertDialog(
-            onDismissRequest = { finishing = false },
-            text = { Text(stringResource(R.string.cw_finish_note, container.number.ifBlank { container.id.toString() })) },
-            confirmButton = {
-                Button(onClick = {
-                    finishing = false
-                    vm.finish()
-                }) { Text(stringResource(R.string.cw_seal)) }
-            },
-            dismissButton = { TextButton(onClick = { finishing = false }) { Text(stringResource(R.string.common_cancel)) } },
-        )
     }
     if (camera == "scan") {
         ScanAwareDialog(onDismissRequest = { camera = "" }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -616,7 +608,7 @@ private fun ContainerFilters(state: ContainerWorkState, vm: ContainerWorkViewMod
                 }
             }
         }
-        TextButton(onClick = onManage) { Text(stringResource(R.string.cw_manage)) }
+        if (state.active) TextButton(onClick = onManage) { Text(stringResource(R.string.cw_manage)) }
     }
     if (p.upload.isNotEmpty() || p.review.isNotEmpty()) {
         FlowRow {

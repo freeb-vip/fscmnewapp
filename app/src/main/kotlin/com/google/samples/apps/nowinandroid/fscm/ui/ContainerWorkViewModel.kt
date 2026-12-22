@@ -77,7 +77,7 @@ internal fun containerProgress(catalog: ContainerCatalog, events: List<Container
     return ContainerProgress(
         receipts = receipts.associateBy { it.plan },
         collected = received.values.toList(),
-        missing = catalog.boxes.filter { it.planned && !it.receivedHere && it.plan !in received },
+        missing = catalog.boxes.filter { it.planned && !it.received && it.plan !in received },
         extra = received.values.filter { it.unplanned },
         exceptions = received.values.filter { it.reason.isNotBlank() },
         duplicateAttempts = events.filter { it.status == "duplicate" },

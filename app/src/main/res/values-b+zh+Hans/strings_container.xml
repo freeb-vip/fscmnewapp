@@ -5,7 +5,10 @@
     <string name="cw_container">货柜 %1$s</string>
     <string name="cw_legacy">原库位批次与历史记录</string>
     <string name="cw_finish">本机完成 · 立即补传</string>
-    <string name="cw_finish_note">结束本机在 %1$s 的作业？本机将停止扫码。所有设备结束后可能触发整柜结算，未扫箱将按规则置换或退池。</string>
+    <string name="cw_finish_note">结束后，本机将停止采集 %1$s。所有设备结束并上传后，后台按实扫箱唛处理。未扫箱保留待收，可在网页端设置延后。</string>
+    <string name="cw_deferred_closed">延后收货结束</string>
+    <string name="cw_deferred_count">延后待收 %1$d 箱</string>
+    <string name="cw_local_extra">本机计划外</string>
     <string name="cw_finishing">本机已扫完 · 等待同步</string>
     <string name="cw_finished">本机已扫完 · 待整柜结算</string>
     <string name="cw_settled">本柜已结算</string>

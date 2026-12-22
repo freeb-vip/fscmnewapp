@@ -275,6 +275,10 @@ data class ReceivingSession(
     @SerialName("consolidation_order") val consolidationOrder: BoxLabelDocumentRef? = null,
     @SerialName("tally_items") val tallyItems: List<ReceivingTallyItem> = emptyList(),
     @SerialName("scan_items") val scanItems: List<ReceivingScanItem> = emptyList(),
+    @SerialName("inbounded_box_count") val inboundedBoxCount: Int? = null,
+    @SerialName("inbound_pending_count") val inboundPendingCount: Int? = null,
+    @SerialName("deferred_box_count") val deferredBoxCount: Int = 0,
+    @SerialName("inbound_completion_outcome") val inboundCompletionOutcome: String = "",
     @Transient val localCached: Boolean = false,
     @Transient val localSyncedAt: Long = 0,
 )

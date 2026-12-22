@@ -5,7 +5,10 @@
     <string name="cw_container">Container %1$s</string>
     <string name="cw_legacy">Previous batches and records</string>
     <string name="cw_finish">Done · Sync now</string>
-    <string name="cw_finish_note">End work on %1$s for this device? Scanning will stop. Once all devices finish, the container may settle and unscanned cartons may be reassigned.</string>
+    <string name="cw_finish_note">This device will stop scanning %1$s. After all devices finish uploading, the server processes the scanned labels. Unscanned cartons remain pending and can be deferred on the web.</string>
+    <string name="cw_deferred_closed">Closed with deferred cartons</string>
+    <string name="cw_deferred_count">Deferred cartons remaining · %1$d</string>
+    <string name="cw_local_extra">Unplanned on this device</string>
     <string name="cw_finishing">Done on this device · syncing</string>
     <string name="cw_finished">Device finished · awaiting container settlement</string>
     <string name="cw_settled">Container settled</string>

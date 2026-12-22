@@ -21,7 +21,10 @@ import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionStatus
 import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionSummary
 import com.google.samples.apps.nowinandroid.fscm.data.InboundWorkspace
 import com.google.samples.apps.nowinandroid.fscm.data.LocalInboundBatchEntity
+import com.google.samples.apps.nowinandroid.fscm.data.ReceivingSession
 import com.google.samples.apps.nowinandroid.fscm.data.withContainerCounts
+import com.google.samples.apps.nowinandroid.fscm.data.withFieldProgress
+import kotlinx.serialization.json.Json
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -112,6 +115,31 @@ class InboundSessionFilterTest {
         assertEquals(2, pending.localAssignedCount)
         assertEquals(2, pending.pendingCount)
         assertEquals(22, order.withContainerCounts(extra.copy(collected = 521)).remainingCount)
+    }
+
+    @Test
+    fun fieldProgressUsesActualPendingAcrossOrdersAndDeferrals() {
+        val order = session(23, InboundSessionStatus.Active)
+        val remote = Json.decodeFromString<ReceivingSession>(
+            """{"id":23,"expected_box_count":541,"inbounded_box_count":540,"inbound_pending_count":23,"deferred_box_count":0}""",
+        )
+        val run = ContainerSummary(23, 22, 21, 22, 1, 0, true)
+        val result = order.withFieldProgress(remote, run)
+        assertEquals(541, result.totalCount)
+        assertEquals(540, result.inboundedCount)
+        assertEquals(23, result.remainingCount)
+        assertEquals(1, result.pendingCount)
+        val closed = remote.copy(inboundStatus = "completed", inboundCompletionOutcome = "deferred", inboundPendingCount = 0, deferredBoxCount = 23)
+        val ended = order.withFieldProgress(closed, null)
+        assertTrue(ended.endedWithDeferrals)
+        assertEquals(0, ended.remainingCount)
+        assertEquals(23, ended.deferredCount)
+        val over = order.withFieldProgress(remote.copy(inboundedBoxCount = 552), null)
+        assertEquals(552, over.inboundedCount)
+        assertEquals(23, over.remainingCount)
+        val source = order.withFieldProgress(remote.copy(expectedBoxCount = 773, inboundedBoxCount = 0, inboundPendingCount = 751), run)
+        assertEquals(0, source.inboundedCount)
+        assertEquals(751, source.remainingCount)
     }
 
     private fun session(id: Long, status: InboundSessionStatus) = InboundSessionSummary(

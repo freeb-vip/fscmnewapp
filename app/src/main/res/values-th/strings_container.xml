@@ -5,7 +5,10 @@
     <string name="cw_container">ตู้ %1$s</string>
     <string name="cw_legacy">ชุดงานเดิมและประวัติ</string>
     <string name="cw_finish">เสร็จ · ซิงค์ทันที</string>
-    <string name="cw_finish_note">จบงานเครื่องนี้สำหรับตู้ %1$s หรือไม่ เครื่องนี้จะสแกนต่อไม่ได้ เมื่อทุกเครื่องจบงาน ระบบอาจปิดตู้และจัดสรรกล่องที่ยังไม่ได้สแกนใหม่</string>
+    <string name="cw_finish_note">เครื่องนี้จะหยุดสแกนตู้ %1$s เมื่อทุกเครื่องจบงานและอัปโหลดครบ ระบบจะประมวลผลตามกล่องที่สแกน กล่องที่ยังไม่ได้สแกนจะรอรับและเลื่อนรับได้บนเว็บ</string>
+    <string name="cw_deferred_closed">ปิดงานโดยมีการเลื่อนรับ</string>
+    <string name="cw_deferred_count">รอรับภายหลัง %1$d กล่อง</string>
+    <string name="cw_local_extra">นอกแผนในเครื่องนี้</string>
     <string name="cw_finishing">เครื่องนี้เสร็จแล้ว · รอซิงค์</string>
     <string name="cw_finished">เครื่องนี้เสร็จแล้ว · รอสรุปทั้งตู้</string>
     <string name="cw_settled">สรุปตู้แล้ว</string>
