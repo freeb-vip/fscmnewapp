@@ -165,15 +165,31 @@ internal fun InboundTaskList(
                 )
             }
         }
-        BusinessSearchField(
-            state.query,
-            stringResource(R.string.inbound_find_task),
-            onQuery,
-            onSearch = { onQuery(state.query.trim()) },
-            showKeyboardOnFocus = !usesPdaInput(),
-            onClear = { onQuery("") },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+        val hint = stringResource(R.string.inbound_find_task)
+        if (usesPdaInput()) {
+            // On Android 7 the scanner can hand focus directly to the first editor
+            // when returning to the list. Create an editor only after an explicit tap.
+            var searching by remember { mutableStateOf(false) }
+            Column(Modifier.padding(vertical = 8.dp)) {
+                InboundSearch(
+                    search = state.query.takeIf { searching },
+                    onSearch = { query ->
+                        if (searching) onQuery(query.orEmpty())
+                        searching = query != null
+                    },
+                    hint = if (searching) hint else state.query.ifBlank { hint },
+                )
+            }
+        } else {
+            BusinessSearchField(
+                state.query,
+                hint,
+                onQuery,
+                onSearch = { onQuery(state.query.trim()) },
+                onClear = { onQuery("") },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
         if (state.preparingOffline && state.sessions.none { it.snapshotComplete && it.locationCacheComplete }) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.inbound_preparing_offline_data), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft, modifier = Modifier.padding(horizontal = 12.dp))

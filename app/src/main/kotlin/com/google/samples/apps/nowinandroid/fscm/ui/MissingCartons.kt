@@ -103,7 +103,7 @@ internal fun MissingCartons(
             )
             TextButton(onClick = back) { Text(stringResource(R.string.cw_back_scan)) }
         }
-        MissingSearch(search, onSearch)
+        InboundSearch(search, onSearch, stringResource(R.string.cw_search_hint))
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             state = list,
@@ -137,8 +137,7 @@ internal fun MissingCartons(
 }
 
 @Composable
-private fun MissingSearch(search: String?, onSearch: (String?) -> Unit) {
-    val hint = stringResource(R.string.cw_search_hint)
+internal fun InboundSearch(search: String?, onSearch: (String?) -> Unit, hint: String) {
     val keyboard = LocalSoftwareKeyboardController.current
     if (search == null) {
         // A button cannot steal the scanner focus while browsing.
