@@ -4,8 +4,8 @@
     <string name="cw_choose">Select a container</string>
     <string name="cw_container">Container %1$s</string>
     <string name="cw_legacy">Previous batches and records</string>
-    <string name="cw_finish">Done on this device</string>
-    <string name="cw_finish_note">Finish %1$s on this device? Remaining uploads will continue in the background.</string>
+    <string name="cw_finish">Done · Sync now</string>
+    <string name="cw_finish_note">End work on %1$s for this device? Scanning will stop. Once all devices finish, the container may settle and unscanned cartons may be reassigned.</string>
     <string name="cw_finishing">Done on this device · syncing</string>
     <string name="cw_finished">Device finished · awaiting container settlement</string>
     <string name="cw_settled">Container settled</string>
@@ -26,7 +26,7 @@
     <string name="cw_first">Photograph the first carton</string>
     <string name="cw_current">Photograph this carton</string>
     <string name="cw_resume">Continue exception draft</string>
-    <string name="cw_discard">Discard draft</string>
+    <string name="cw_discard">Stop exception entry</string>
     <string name="cw_later">Save for later</string>
     <string name="cw_confirm">Confirm receipt</string>
     <string name="cw_missing">Uncollected from plan</string>
@@ -43,7 +43,7 @@
     <string name="cw_exception_received">Exception receipts</string>
     <string name="cw_duplicate_attempts">Duplicate scans on this device · excluded from receipts</string>
     <string name="cw_target_location">This box · %1$s</string>
-    <string name="cw_details">Details</string>
+    <string name="cw_details">Scan log</string>
     <string name="cw_location">Current location</string>
     <string name="cw_pieces">%1$d pcs</string>
     <string name="cw_original">First box · %1$s</string>
@@ -84,4 +84,8 @@
     <string name="cw_not_exception">Exception receipt unavailable</string>
     <string name="cw_draft_exists">Finish or discard the exception draft first</string>
     <string name="cw_all_collected">All planned cartons collected for this container</string>
+    <string name="cw_manage">Manage</string>
+    <string name="cw_seal">End device work</string>
+    <string name="cw_queued">Sync requested. You can keep scanning.</string>
+    <string name="cw_products">Products</string>
 </resources>

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -303,6 +304,7 @@ fun ReceivingProductProgressScreen(
     business: ReceivingProductBusiness,
     documentId: Long,
     viewModel: ReceivingProductProgressViewModel = hiltViewModel(),
+    onReturnToScan: (() -> Unit)? = null,
     initialFilter: ReceivingProductFilter = if (business == ReceivingProductBusiness.Inbound) ReceivingProductFilter.All else ReceivingProductFilter.Pending,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -313,107 +315,115 @@ fun ReceivingProductProgressScreen(
         return
     }
 
-    PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { viewModel.refresh() }) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().background(FscmPageTop),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item { ReceivingProductDocumentSummary(state) }
-            if (state.refreshFailed || state.error.isNotBlank()) {
-                item {
-                    Text(state.error.ifBlank { stringResource(R.string.collection_refresh_failed) }, color = FscmDangerInk)
-                    state.refreshError?.let { Text(it.resolve(), color = FscmDangerInk) }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        PullToRefreshBox(modifier = Modifier.weight(1f), isRefreshing = state.refreshing, onRefresh = { viewModel.refresh() }) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().background(FscmPageTop),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item { ReceivingProductDocumentSummary(state) }
+                if (state.refreshFailed || state.error.isNotBlank()) {
+                    item {
+                        Text(state.error.ifBlank { stringResource(R.string.collection_refresh_failed) }, color = FscmDangerInk)
+                        state.refreshError?.let { Text(it.resolve(), color = FscmDangerInk) }
+                    }
                 }
-            }
-            item {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    label = { Text(stringResource(R.string.receiving_product_search)) },
-                )
-            }
-            item {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ReceivingProductFilter.entries.forEach { filter ->
-                        FilterChip(
-                            selected = state.filter == filter,
-                            onClick = { viewModel.setFilter(filter) },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when (filter) {
-                                            ReceivingProductFilter.All -> R.string.receiving_product_filter_all
-                                            ReceivingProductFilter.Pending -> if (business == ReceivingProductBusiness.Inbound) R.string.collection_uncollected else R.string.receiving_product_filter_pending
-                                            ReceivingProductFilter.Exception -> R.string.receiving_product_filter_exception
-                                            ReceivingProductFilter.Completed -> R.string.receiving_product_filter_completed
-                                        },
-                                    ),
-                                    maxLines = 1,
-                                )
-                            },
+                item {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = viewModel::setQuery,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        label = { Text(stringResource(R.string.receiving_product_search)) },
+                    )
+                }
+                item {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ReceivingProductFilter.entries.forEach { filter ->
+                            FilterChip(
+                                selected = state.filter == filter,
+                                onClick = { viewModel.setFilter(filter) },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            when (filter) {
+                                                ReceivingProductFilter.All -> R.string.receiving_product_filter_all
+                                                ReceivingProductFilter.Pending -> if (business == ReceivingProductBusiness.Inbound) R.string.collection_uncollected else R.string.receiving_product_filter_pending
+                                                ReceivingProductFilter.Exception -> R.string.receiving_product_filter_exception
+                                                ReceivingProductFilter.Completed -> R.string.receiving_product_filter_completed
+                                            },
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+                if (!state.cacheComplete) {
+                    item {
+                        Text(
+                            stringResource(
+                                if (state.items.isEmpty()) R.string.receiving_product_cache_preparing else R.string.receiving_product_cache_partial,
+                            ),
+                            color = FscmWarningInk,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                } else if (business != ReceivingProductBusiness.Inbound && state.cacheUpdatedAt > 0) {
+                    item {
+                        Text(
+                            stringResource(R.string.receiving_product_cache_time, formatReceivingProductTime(state.cacheUpdatedAt)),
+                            color = FscmInkSoft,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                if (state.loading && state.items.isEmpty()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = FscmBrandMain)
+                        }
+                    }
+                } else if (state.visibleItems.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(
+                                when {
+                                    state.query.isNotBlank() -> R.string.collection_search_empty
+                                    state.items.isNotEmpty() -> R.string.collection_filter_empty
+                                    else -> R.string.collection_document_empty
+                                },
+                            ),
+                            color = FscmInkSoft,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        )
+                    }
+                } else {
+                    items(state.visibleItems, key = { it.productKey }) { product ->
+                        ReceivingProductProgressRow(
+                            product = product,
+                            signImage = viewModel::signImage,
+                            imageRetry = state.imageRetry,
+                            completedLabel = stringResource(
+                                if (business == ReceivingProductBusiness.Inbound) {
+                                    R.string.collection_collected
+                                } else {
+                                    R.string.receiving_product_received
+                                },
+                            ),
+                            onClick = { viewModel.openProduct(product) },
                         )
                     }
                 }
             }
-            if (!state.cacheComplete) {
-                item {
-                    Text(
-                        stringResource(
-                            if (state.items.isEmpty()) R.string.receiving_product_cache_preparing else R.string.receiving_product_cache_partial,
-                        ),
-                        color = FscmWarningInk,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            } else if (state.cacheUpdatedAt > 0) {
-                item {
-                    Text(
-                        stringResource(R.string.receiving_product_cache_time, formatReceivingProductTime(state.cacheUpdatedAt)),
-                        color = FscmInkSoft,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-            if (state.loading && state.items.isEmpty()) {
-                item {
-                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = FscmBrandMain)
-                    }
-                }
-            } else if (state.visibleItems.isEmpty()) {
-                item {
-                    Text(
-                        stringResource(
-                            when {
-                                state.query.isNotBlank() -> R.string.collection_search_empty
-                                state.items.isNotEmpty() -> R.string.collection_filter_empty
-                                else -> R.string.collection_document_empty
-                            },
-                        ),
-                        color = FscmInkSoft,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                    )
-                }
-            } else {
-                items(state.visibleItems, key = { it.productKey }) { product ->
-                    ReceivingProductProgressRow(
-                        product = product,
-                        signImage = viewModel::signImage,
-                        imageRetry = state.imageRetry,
-                        completedLabel = stringResource(
-                            if (business == ReceivingProductBusiness.Inbound) {
-                                R.string.collection_collected
-                            } else {
-                                R.string.receiving_product_received
-                            },
-                        ),
-                        onClick = { viewModel.openProduct(product) },
-                    )
-                }
+        }
+
+        if (onReturnToScan != null) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                ReturnToScanButton(onClick = onReturnToScan)
             }
         }
     }
@@ -424,12 +434,34 @@ fun ReceivingProductProgressScreen(
             rows = if (business == ReceivingProductBusiness.Inbound) state.inboundBoxes.filter { it.id.removePrefix("inbound-").toLongOrNull() in product.boxPlanIds } else state.boxDetails,
             loading = state.boxDetailsLoading,
             onDismiss = viewModel::closeProduct,
+            onReturnToScan = onReturnToScan?.let { back ->
+                {
+                    viewModel.closeProduct()
+                    back()
+                }
+            },
         )
     }
 }
 
 @Composable
 private fun ReceivingProductDocumentSummary(state: ReceivingProductProgressUiState) {
+    if (state.business == ReceivingProductBusiness.Inbound) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(state.header.code.ifBlank { "#${state.documentId}" }, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+            if (state.header.totalBoxCount > 0) {
+                Text(
+                    stringResource(R.string.collection_document_progress, state.header.completedBoxCount, state.header.totalBoxCount),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            if (state.header.localPendingCount > 0) {
+                Text(stringResource(R.string.receiving_product_local_pending_count, state.header.localPendingCount), color = FscmWarningInk)
+            }
+        }
+        return
+    }
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(Color.White),
@@ -447,11 +479,7 @@ private fun ReceivingProductDocumentSummary(state: ReceivingProductProgressUiSta
             }
             Text(
                 stringResource(
-                    if (state.business == ReceivingProductBusiness.Inbound) {
-                        R.string.collection_document_progress
-                    } else {
-                        R.string.receiving_product_document_receiving_progress
-                    },
+                    R.string.receiving_product_document_receiving_progress,
                     state.header.completedBoxCount,
                     state.header.totalBoxCount,
                 ),
@@ -581,6 +609,7 @@ private fun ReceivingProductBoxesSheet(
     rows: List<ReceivingProductBoxDetail>,
     loading: Boolean,
     onDismiss: () -> Unit,
+    onReturnToScan: (() -> Unit)?,
 ) {
     var boxFilter by rememberSaveable(product.productKey) { mutableStateOf(0) }
     val inbound = product.business == ReceivingProductBusiness.Inbound
@@ -613,7 +642,7 @@ private fun ReceivingProductBoxesSheet(
             }
         }
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 560.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
             if (loading) {
@@ -627,6 +656,9 @@ private fun ReceivingProductBoxesSheet(
             } else {
                 items(visibleRows, key = { it.id }) { row -> ReceivingProductBoxRow(row) }
             }
+        }
+        if (onReturnToScan != null) {
+            Box(Modifier.fillMaxWidth().padding(12.dp)) { ReturnToScanButton(onClick = onReturnToScan) }
         }
     }
 }

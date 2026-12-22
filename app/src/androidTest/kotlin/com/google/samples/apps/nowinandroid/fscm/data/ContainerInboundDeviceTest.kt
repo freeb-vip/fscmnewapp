@@ -250,9 +250,14 @@ class ContainerInboundDeviceTest {
                 try {
                     vm.load(4)
                     compose.waitUntil(15000) { vm.state.value.progress.collected.size == 100 }
+                    val visiting = mutableStateOf(true)
                     val labels = mutableStateOf(app.resources)
                     compose.setContent {
-                        CompositionLocalProvider(LocalResources provides labels.value) { FscmTheme { InboundSessionScreen(4, vm) } }
+                        CompositionLocalProvider(LocalResources provides labels.value) {
+                            FscmTheme {
+                                if (visiting.value) InboundSessionScreen(4, vm) { visiting.value = false }
+                            }
+                        }
                     }
                     fun progress(collected: Int, missing: Int) {
                         for ((tag, expected) in listOf("planned" to 109, "collected" to collected, "missing" to missing, "extra" to 1)) {
@@ -288,9 +293,16 @@ class ContainerInboundDeviceTest {
                     }
                     compose.onNodeWithText(app.getString(R.string.cw_recent)).assertDoesNotExist()
                     progress(100, 10)
+                    compose.onNodeWithText(app.getString(R.string.cw_finish)).performClick()
+                    compose.onNodeWithText(app.getString(R.string.cw_finish)).assertDoesNotExist()
+                    compose.runOnIdle { visiting.value = true }
+                    compose.waitUntil(10000) { vm.state.value.active && vm.state.value.catalog != null }
+                    progress(100, 10)
+                    assertTrue(requireNotNull(dao.run(run.id)).needsSync())
                     compose.onNodeWithText(app.getString(R.string.cw_details)).performClick()
-                    compose.onNodeWithText(app.getString(R.string.cw_recent)).assertIsDisplayed()
-                    tap(R.string.cw_back_scan)
+                    compose.onNodeWithText(app.getString(R.string.cw_recent), substring = true).assertIsDisplayed()
+                    snapshot("details")
+                    compose.onNodeWithText(app.getString(R.string.cw_back_scan)).performClick()
                     compose.onNodeWithText(app.getString(R.string.cw_stat_missing)).performClick()
                     compose.onNodeWithText(app.getString(R.string.cw_missing_title, 10)).assertIsDisplayed()
                     compose.onNodeWithText(catalog.boxes[100].label).assertDoesNotExist()
@@ -414,6 +426,12 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(app.getString(R.string.cw_first)).assertDoesNotExist()
                     compose.onNodeWithText(app.getString(R.string.cw_current)).assertDoesNotExist()
                     snapshot("reason")
+                    compose.onNodeWithText(app.getString(R.string.cw_discard)).assertIsDisplayed().performClick()
+                    compose.waitUntil(5000) { !vm.state.value.editing && vm.state.value.tab == ContainerTab.Scan && vm.state.value.run?.draft == null }
+                    progress(101, 9)
+                    compose.onNodeWithText(app.getString(R.string.cw_stat_missing)).performClick()
+                    tap(R.string.cw_exception)
+                    awaitStep(ExceptionStep.Reason)
                     tap(R.string.cw_dup)
                     awaitStep(ExceptionStep.First)
                     val unlocated = ContainerDraft(101, "duplicate", repeat.raw, repeat.id)
@@ -422,6 +440,11 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(app.getString(R.string.cw_first)).assertIsEnabled()
                     compose.onNodeWithText(app.getString(R.string.cw_current)).assertDoesNotExist()
                     snapshot("first")
+                    assertTrue(vm.returnToScan())
+                    assertEquals(ContainerTab.Scan, vm.state.value.tab)
+                    assertEquals(unlocated, vm.state.value.run?.draft)
+                    tap(R.string.cw_resume)
+                    awaitStep(ExceptionStep.First)
                     vm.scan("A-06-01")
                     assertTrue(runCatching { repo.capture(run, catalog, "A-06-01", editing = true) }.isFailure)
                     photo(repo, "first", Color.BLUE)
@@ -545,7 +568,7 @@ class ContainerInboundDeviceTest {
                     snapshot("burst")
                     compose.onNodeWithText(app.getString(R.string.cw_exception_count, 1)).performClick()
                     compose.waitUntil(5000) { vm.state.value.tab == ContainerTab.Exceptions }
-                    tap(R.string.cw_back_scan)
+                    compose.onNodeWithText(app.getString(R.string.cw_back_scan)).performClick()
                     repo.saveDraft(run, unlocated)
                 } finally {
                     vm.viewModelScope.cancel()

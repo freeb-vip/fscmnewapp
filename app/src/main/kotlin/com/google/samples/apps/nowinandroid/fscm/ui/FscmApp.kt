@@ -1098,6 +1098,10 @@ private fun FeatureScreen(
         return
     }
     val operationsState by workbenchViewModel.operations.collectAsStateWithLifecycle()
+    val inboundSessionId = (route as? FeatureRoute.InboundSession)?.id
+    val inboundVm = inboundSessionId?.let {
+        hiltViewModel<ContainerWorkViewModel>(key = "inbound-${session.user?.id}-${session.currentNamespace?.id}-$it")
+    }
     val receivingDetailId = (route as? FeatureRoute.ReceivingDetail)?.id
     val receivingDetailViewModel: ReceivingDetailViewModel? =
         if (receivingDetailId != null) {
@@ -1189,7 +1193,7 @@ private fun FeatureScreen(
                     onBack = {
                         if (manufacturerPaymentBillDetailState?.hasUnsubmittedAttachments == true) {
                             manufacturerPaymentBillDetailViewModel?.requestDiscardNavigation()
-                        } else {
+                        } else if (inboundVm?.returnToScan() != true) {
                             onBack()
                         }
                     },
@@ -1253,6 +1257,7 @@ private fun FeatureScreen(
                         productContext?.let { (business, documentId) ->
                             TextButton(
                                 onClick = {
+                                    inboundVm?.returnToScan()
                                     onNavigate(
                                         FeatureRoute.ReceivingProductProgress(
                                             business = business,
@@ -1263,7 +1268,7 @@ private fun FeatureScreen(
                             ) {
                                 Icon(Icons.Rounded.ListAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.receiving_product_details_action))
+                                Text(stringResource(if (inboundVm != null) R.string.cw_products else R.string.receiving_product_details_action))
                             }
                         }
                     },
@@ -1294,7 +1299,8 @@ private fun FeatureScreen(
                 )
                 is FeatureRoute.InboundSession -> InboundSessionScreen(
                     route.id,
-                    viewModel = hiltViewModel(key = "inbound-${session.user?.id}-${session.currentNamespace?.id}-${route.id}"),
+                    viewModel = requireNotNull(inboundVm),
+                    onComplete = onBack,
                 )
                 FeatureRoute.CentralReceivingList -> CentralReceivingScreen(
                     onOpenDetail = { onNavigate(FeatureRoute.CentralReceivingDetail(it)) },
@@ -1306,6 +1312,7 @@ private fun FeatureScreen(
                 is FeatureRoute.ReceivingProductProgress -> ReceivingProductProgressScreen(
                     business = route.business,
                     documentId = route.documentId,
+                    onReturnToScan = onBack.takeIf { route.business == ReceivingProductBusiness.Inbound },
                 )
                 FeatureRoute.OrderExceptions -> OrderExceptionsListScreen("${session.user?.id}-${session.currentNamespace?.id}", onOpen = { onNavigate(FeatureRoute.OrderExceptionDetail(it)) })
                 is FeatureRoute.OrderExceptionDetail -> OrderExceptionDetailScreen(route.id, "${session.user?.id}-${session.currentNamespace?.id}")

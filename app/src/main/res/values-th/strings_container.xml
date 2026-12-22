@@ -4,8 +4,8 @@
     <string name="cw_choose">เลือกตู้ที่จะรับสินค้า</string>
     <string name="cw_container">ตู้ %1$s</string>
     <string name="cw_legacy">ชุดงานเดิมและประวัติ</string>
-    <string name="cw_finish">เครื่องนี้สแกนตู้นี้เสร็จแล้ว</string>
-    <string name="cw_finish_note">ยืนยันว่าตู้นี้สแกนเสร็จบนเครื่องนี้แล้ว %1$s หรือไม่ ข้อมูลที่ค้างจะอัปโหลดต่ออัตโนมัติ</string>
+    <string name="cw_finish">เสร็จ · ซิงค์ทันที</string>
+    <string name="cw_finish_note">จบงานเครื่องนี้สำหรับตู้ %1$s หรือไม่ เครื่องนี้จะสแกนต่อไม่ได้ เมื่อทุกเครื่องจบงาน ระบบอาจปิดตู้และจัดสรรกล่องที่ยังไม่ได้สแกนใหม่</string>
     <string name="cw_finishing">เครื่องนี้เสร็จแล้ว · รอซิงค์</string>
     <string name="cw_finished">เครื่องนี้เสร็จแล้ว · รอสรุปทั้งตู้</string>
     <string name="cw_settled">สรุปตู้แล้ว</string>
@@ -26,7 +26,7 @@
     <string name="cw_first">ถ่ายรูปกล่องแรก</string>
     <string name="cw_current">ถ่ายรูปกล่องนี้</string>
     <string name="cw_resume">ทำรายการกรณีพิเศษต่อ</string>
-    <string name="cw_discard">ทิ้งแบบร่าง</string>
+    <string name="cw_discard">ยกเลิกการรับเข้ากรณีพิเศษ</string>
     <string name="cw_later">เก็บแบบร่าง</string>
     <string name="cw_confirm">ยืนยันรับเข้า</string>
     <string name="cw_missing">ยังไม่ได้รับตามแผนเดิม</string>
@@ -43,7 +43,7 @@
     <string name="cw_exception_received">รับเข้ากรณีพิเศษแล้ว</string>
     <string name="cw_duplicate_attempts">การสแกนซ้ำในเครื่องนี้ · ไม่นับรวมยอดรับเข้า</string>
     <string name="cw_target_location">ตำแหน่งรับกล่องนี้ · %1$s</string>
-    <string name="cw_details">รายละเอียด</string>
+    <string name="cw_details">ประวัติสแกน</string>
     <string name="cw_location">ตำแหน่งปัจจุบัน</string>
     <string name="cw_pieces">%1$d ชิ้น</string>
     <string name="cw_original">กล่องแรก · %1$s</string>
@@ -84,4 +84,8 @@
     <string name="cw_not_exception">รับเข้ากรณีพิเศษไม่ได้</string>
     <string name="cw_draft_exists">ทำรายการกรณีพิเศษให้เสร็จหรือทิ้งแบบร่างก่อน</string>
     <string name="cw_all_collected">รับกล่องตามแผนของตู้นี้ครบแล้ว</string>
+    <string name="cw_manage">จัดการ</string>
+    <string name="cw_seal">จบงานเครื่องนี้</string>
+    <string name="cw_queued">ส่งคำขอซิงค์แล้ว สแกนต่อได้</string>
+    <string name="cw_products">สินค้า</string>
 </resources>

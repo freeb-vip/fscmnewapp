@@ -234,11 +234,9 @@ interface ContainerInboundDao {
     @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE runId=:id AND source=:source AND status IN ('local','received'))")
     suspend fun linked(id: String, source: String): Boolean
 
-    @Query("UPDATE container_events SET status='review' WHERE runId=:id AND pending=1")
-    suspend fun markForReview(id: String)
-
-    @Query("UPDATE container_runs SET ending=1,settled=1 WHERE id=:id")
-    suspend fun close(id: String)
+    // Older clients mistook a rejected registration for a settled container.
+    @Query("UPDATE container_runs SET ending=0,settled=0 WHERE id=:id AND ending=1 AND settled=1 AND finished=0 AND token=''")
+    suspend fun resumeRejectedRegistration(id: String): Int
 
     @Query("SELECT * FROM container_events WHERE runId=:id AND pending=1 ORDER BY seq LIMIT 100")
     suspend fun pending(id: String): List<ContainerEvent>

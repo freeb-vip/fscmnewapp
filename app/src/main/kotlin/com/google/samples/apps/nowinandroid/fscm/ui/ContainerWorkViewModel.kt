@@ -108,6 +108,14 @@ data class ContainerWorkState(
     val editing: Boolean = false,
     val processingPhoto: Boolean = false,
 ) {
+    fun toScanner(): ContainerWorkState = copy(
+        editing = false,
+        tab = ContainerTab.Scan,
+        reference = null,
+        moveTarget = "",
+        error = null,
+    )
+
     val active: Boolean get() = run != null && !run.ending && !run.finished && !run.settled && selected?.settled != true && info?.status != "completed"
 }
 
@@ -384,6 +392,14 @@ class ContainerWorkViewModel @Inject constructor(
         }
     }
 
+    // Leaving a step keeps its draft. Only the explicit stop button discards it.
+    fun returnToScan(): Boolean {
+        val current = state.value
+        if (!current.editing && (current.tab == ContainerTab.Scan || !current.active)) return false
+        if (!current.savingMove) mutable.update { it.toScanner() }
+        return true
+    }
+
     fun tab(tab: ContainerTab, reference: ContainerEvent? = null) {
         mutable.update { if (it.savingMove) it else it.copy(tab = tab, reference = reference, moveTarget = "", error = null) }
     }
@@ -406,7 +422,13 @@ class ContainerWorkViewModel @Inject constructor(
         val run = state.value.run ?: return
         enqueue {
             repository.saveDraft(run, draft)
-            if (state.value.run?.id == run.id) mutable.update { it.copy(editing = draft != null, error = null) }
+            mutable.update {
+                when {
+                    it.run?.id != run.id -> it
+                    draft == null -> it.toScanner().copy(run = it.run.copy(draftJson = ""))
+                    else -> it.copy(editing = true, error = null)
+                }
+            }
         }
     }
 
@@ -453,6 +475,11 @@ class ContainerWorkViewModel @Inject constructor(
             }
             feedback.success()
         }
+    }
+
+    fun uploadNow() {
+        // Drain the local input queue first, even if the operator immediately leaves the screen.
+        enqueue { repository.uploadNow() }
     }
 
     fun finish() {

@@ -110,6 +110,14 @@ class ContainerInboundRepository @Inject constructor(
         val result = api.get<InboundContainers>("${key.path}/containers", headers = key.headers)
         check(key == scope(key.session) && result.items.distinctBy { it.id }.size == result.items.size)
         cache.upsert(OfflineCacheEntity(userId = key.user, namespaceId = key.ns, cacheKey = name, payload = json.encodeToString(result), updatedAt = System.currentTimeMillis()))
+        // Only a fresh server response for this user, warehouse and cycle can reopen an
+        // unregistered local run. Preserve its UUID, sequence, evidence and pending outbox.
+        for (container in result.items) {
+            val previous = dao.find(key.user, key.ns, key.session, container.id, result.cycle) ?: continue
+            if (previous.canResumeRegistration(result) && dao.resumeRejectedRegistration(previous.id) == 1) {
+                scheduler.kick()
+            }
+        }
         return result
     }
 
@@ -189,6 +197,8 @@ class ContainerInboundRepository @Inject constructor(
 
     fun watch(id: String) = dao.watch(id)
     fun events(id: String) = dao.events(id)
+    fun uploadNow() = scheduler.uploadNow()
+
     fun sync() {
         scheduler.kick()
         scheduler.pictures()
@@ -406,3 +416,8 @@ class ContainerInboundRepository @Inject constructor(
         saveDraft(run, draft.copy(location = "", photos = draft.photos.filterNot { it.role == role } + photo))
     }
 }
+
+internal fun ContainerRun.canResumeRegistration(fresh: InboundContainers): Boolean =
+    ending && settled && !finished && token.isBlank() &&
+        cycle == fresh.cycle && warehouse == fresh.warehouse && fresh.status != "completed" &&
+        fresh.items.any { it.id == containerId && !it.settled }

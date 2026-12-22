@@ -18,6 +18,7 @@ package com.google.samples.apps.nowinandroid.fscm.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -39,14 +40,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -98,7 +100,11 @@ import com.google.samples.apps.nowinandroid.fscm.device.ScannerInputMode
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 
 @Composable
-fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hiltViewModel(key = "inbound-container-$sessionId")) {
+fun InboundSessionScreen(
+    sessionId: Long,
+    viewModel: ContainerWorkViewModel = hiltViewModel(key = "inbound-container-$sessionId"),
+    onComplete: () -> Unit = {},
+) {
     val vm = viewModel
     val state by vm.state.collectAsStateWithLifecycle()
     var legacy by rememberSaveable(sessionId) { mutableStateOf(false) }
@@ -116,7 +122,8 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
     val scanner by vm.scannerState.collectAsStateWithLifecycle()
     var camera by remember { mutableStateOf("") }
     var requested by remember { mutableStateOf("") }
-    var finishing by remember { mutableStateOf(false) }
+    var finishing by remember(run?.id) { mutableStateOf(false) }
+    var management by remember(run?.id, state.tab) { mutableStateOf(false) }
     var purchase by remember { mutableStateOf(false) }
     val enabled = state.active && state.catalog != null && !state.savingMove && !finishing && !purchase && camera.isEmpty() && !state.processingPhoto
     val step = draft?.step
@@ -173,7 +180,7 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
             vm.tab(ContainerTab.Scan)
         }
     }
-    ScanAwareBackHandler(state.editing) { vm.edit(false) }
+    ScanAwareBackHandler(state.editing) { vm.returnToScan() }
     Column(Modifier.fillMaxSize().background(FscmPageTop).imePadding()) {
         if ((!scanning && state.refreshing) || state.processingPhoto) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (scanning) ScanHeader(state, vm)
@@ -200,9 +207,6 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                             OutlinedButton(onClick = { legacy = true }) { Text(stringResource(R.string.cw_legacy)) }
                         }
                     }
-                    if (working) {
-                        item { OutlinedButton(onClick = { vm.tab(ContainerTab.Scan) }) { Text(stringResource(R.string.cw_back_scan)) } }
-                    }
                 }
                 state.error?.let { error ->
                     item { Text(error.resolve(), color = FscmDangerInk, fontWeight = FontWeight.Bold) }
@@ -217,15 +221,14 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                         }
                     }
                 } else if (run != null && state.catalog != null) {
-                    if (state.editing) {
-                        if (draft != null) item { ExceptionEditor(state, draft, vm, openCamera) }
+                    if (draft != null) {
+                        item { ExceptionEditor(state, draft, vm, openCamera) }
                     } else if (scanning) {
                         item { ScanSummary(state, vm) }
                     } else if (locationPage) {
                         item {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(R.string.cw_location_count, run.location, atLocation.size), Modifier.weight(1f), color = FscmBrandDeep, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                TextButton(onClick = { vm.tab(ContainerTab.Scan) }) { Text(stringResource(R.string.cw_back_scan)) }
                             }
                             if (moving) {
                                 TextButton(onClick = { chosen = if (picked == batch) emptySet() else batch }, enabled = batch.isNotEmpty()) {
@@ -260,33 +263,39 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                         }
                     } else {
                         item {
-                            FscmCard(Modifier.fillMaxWidth(), padding = 12, spacing = 4) {
-                                Text(stringResource(R.string.collection_document_progress, state.progress.collected.size, container.planned), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                if (state.active && run.token.isBlank()) Text(stringResource(R.string.cw_unregistered), color = FscmWarningInk)
-                                if (!state.active) {
-                                    val status = when {
-                                        (run.settled || container.settled) && state.events.any { it.pending } -> R.string.cw_settling
-                                        run.settled || container.settled -> R.string.cw_settled
-                                        run.finished -> R.string.cw_finished
-                                        else -> R.string.cw_finishing
-                                    }
-                                    Text(stringResource(status), color = FscmWarningInk)
-                                } else {
-                                    val locationText = if (run.location.isBlank()) {
-                                        stringResource(R.string.inbound_scan_location)
-                                    } else {
-                                        stringResource(R.string.cw_location_count, run.location, state.progress.locationCounts[run.location] ?: 0)
-                                    }
-                                    Text(locationText, style = MaterialTheme.typography.headlineSmall, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
-                                    if (run.draft != null) {
-                                        OutlinedButton(onClick = { vm.edit(true) }) { Text(stringResource(R.string.cw_resume)) }
-                                    }
+                            Text(
+                                stringResource(R.string.collection_document_progress, state.progress.collected.size, container.planned),
+                                fontWeight = FontWeight.Bold,
+                                color = FscmBrandDeep,
+                            )
+                            if (!state.active) {
+                                val status = when {
+                                    (run.settled || container.settled) && state.events.any { it.pending } -> R.string.cw_settling
+                                    run.settled || container.settled || state.info?.status == "completed" -> R.string.cw_settled
+                                    run.finished -> R.string.cw_finished
+                                    else -> R.string.cw_finishing
                                 }
+                                Text(stringResource(status), color = FscmWarningInk)
+                            } else if (run.token.isBlank()) {
+                                Text(stringResource(R.string.cw_unregistered), color = FscmWarningInk)
                             }
                         }
-                        item { ContainerFilters(state, vm) }
+                        item {
+                            ContainerFilters(state, vm) { management = !management }
+                        }
+                        if (management) {
+                            if (working) {
+                                item {
+                                    OutlinedButton(
+                                        onClick = { finishing = true },
+                                        enabled = enabled && run.draft == null,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    ) { Text(stringResource(R.string.cw_seal), color = FscmDangerInk) }
+                                }
+                            }
+                            item { PurchaseReceivingCard(sessionId) { purchase = it } }
+                        }
                         records(state, vm, query) { query = it }
-                        item { PurchaseReceivingCard(sessionId) { purchase = it } }
                     }
                 } else if (!state.refreshing) {
                     item { Text(stringResource(R.string.inbound_snapshot_required), color = FscmWarningInk) }
@@ -305,8 +314,7 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                     if (moving && state.moveTarget.isNotBlank()) {
                         Text(stringResource(R.string.cw_move_route, run.location, state.moveTarget), color = FscmBrandDeep, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                     }
-                    // Keep the same native scanner through navigation. Detail filters
-                    // with an inline editor must be able to keep their own focus.
+                    // Preserve scanner focus on the log, location and uncollected pages.
                     val inlineFilter = working && when (state.tab) {
                         ContainerTab.Collected, ContainerTab.Extra, ContainerTab.Exceptions -> true
                         else -> false
@@ -330,7 +338,15 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) { Text(stringResource(R.string.cw_move_confirm, picked.size)) }
                 } else if (scanning) {
-                    OutlinedButton(onClick = { finishing = true }, enabled = enabled && run.draft == null, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cw_finish)) }
+                    OutlinedButton(
+                        onClick = {
+                            vm.uploadNow()
+                            Toast.makeText(context, R.string.cw_queued, Toast.LENGTH_SHORT).show()
+                            onComplete()
+                        },
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.cw_finish)) }
                 } else if (step == ExceptionStep.First || step == ExceptionStep.Current) {
                     val first = step == ExceptionStep.First
                     Button(
@@ -348,6 +364,16 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                         modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                     ) { Text(stringResource(R.string.cw_confirm), style = MaterialTheme.typography.titleMedium) }
                 }
+                if (draft != null) {
+                    Button(
+                        onClick = { vm.draft(null) },
+                        enabled = enabled,
+                        colors = ButtonDefaults.buttonColors(containerColor = FscmDangerInk),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.cw_discard), fontWeight = FontWeight.Bold) }
+                } else if (working && !scanning && !choosingBox) {
+                    ReturnToScanButton(enabled = !state.savingMove) { vm.returnToScan() }
+                }
             }
         }
     }
@@ -359,7 +385,7 @@ fun InboundSessionScreen(sessionId: Long, viewModel: ContainerWorkViewModel = hi
                 Button(onClick = {
                     finishing = false
                     vm.finish()
-                }) { Text(stringResource(R.string.common_confirm)) }
+                }) { Text(stringResource(R.string.cw_seal)) }
             },
             dismissButton = { TextButton(onClick = { finishing = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
@@ -549,9 +575,17 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
 }
 
 @Composable
-private fun ContainerFilters(state: ContainerWorkState, vm: ContainerWorkViewModel) {
+internal fun ReturnToScanButton(enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 52.dp),
+    ) { Text(stringResource(R.string.cw_back_scan), fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun ContainerFilters(state: ContainerWorkState, vm: ContainerWorkViewModel, onManage: () -> Unit) {
     val p = state.progress
-    val selected = if (state.tab == ContainerTab.Scan) ContainerTab.Recent else state.tab
     val labels = mapOf(
         ContainerTab.Recent to (R.string.cw_recent to null),
         ContainerTab.Collected to (R.string.collection_collected to p.collected.size),
@@ -561,12 +595,41 @@ private fun ContainerFilters(state: ContainerWorkState, vm: ContainerWorkViewMod
         ContainerTab.Upload to (R.string.cw_upload to p.upload.size),
         ContainerTab.Review to (R.string.cw_review to p.review.size),
     )
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        labels.forEach { (tab, data) ->
-            val (label, count) = data
-            FilterChip(selected = selected == tab, onClick = { vm.tab(tab) }, label = {
-                Text(stringResource(label) + (count?.let { " $it" } ?: ""))
-            })
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            val (title, total) = labels[state.tab] ?: labels.getValue(ContainerTab.Recent)
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(title) + (total?.let { " $it" } ?: ""), modifier = Modifier.weight(1f, fill = false))
+                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                labels.forEach { (tab, data) ->
+                    val (label, count) = data
+                    DropdownMenuItem(
+                        text = { Text(stringResource(label) + (count?.let { " $it" } ?: "")) },
+                        onClick = {
+                            expanded = false
+                            vm.tab(tab)
+                        },
+                    )
+                }
+            }
+        }
+        TextButton(onClick = onManage) { Text(stringResource(R.string.cw_manage)) }
+    }
+    if (p.upload.isNotEmpty() || p.review.isNotEmpty()) {
+        FlowRow {
+            if (p.upload.isNotEmpty()) {
+                TextButton(onClick = { vm.tab(ContainerTab.Upload) }) {
+                    Text(stringResource(R.string.cw_upload) + " " + p.upload.size)
+                }
+            }
+            if (p.review.isNotEmpty()) {
+                TextButton(onClick = { vm.tab(ContainerTab.Review) }) {
+                    Text(stringResource(R.string.cw_review) + " " + p.review.size, color = FscmWarningInk)
+                }
+            }
         }
     }
 }
@@ -688,7 +751,7 @@ private fun ExceptionEditor(state: ContainerWorkState, draft: ContainerDraft, vm
     FscmCard(Modifier.fillMaxWidth(), padding = 16, spacing = 12) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.cw_exception) + "   $number / 4", Modifier.weight(1f), color = FscmBrandDeep, fontWeight = FontWeight.Bold)
-            DraftActions(state, draft, vm, camera)
+            if (draft.reason.isNotEmpty()) DraftActions(state, draft, vm, camera)
         }
         LinearProgressIndicator(progress = { number / 4f }, modifier = Modifier.fillMaxWidth())
         BoxLine(box)
@@ -797,15 +860,6 @@ private fun DraftActions(state: ContainerWorkState, draft: ContainerDraft, vm: C
                     camera(photo.role)
                 })
             }
-            DropdownMenuItem(text = { Text(stringResource(R.string.cw_later)) }, onClick = {
-                expanded = false
-                vm.edit(false)
-                vm.tab(ContainerTab.Scan)
-            })
-            DropdownMenuItem(text = { Text(stringResource(R.string.cw_discard), color = FscmDangerInk) }, onClick = {
-                expanded = false
-                vm.draft(null)
-            })
         }
     }
     if (reset) {

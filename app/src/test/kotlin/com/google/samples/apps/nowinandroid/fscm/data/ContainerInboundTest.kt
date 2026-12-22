@@ -18,6 +18,7 @@ package com.google.samples.apps.nowinandroid.fscm.data
 
 import androidx.room.Room
 import androidx.room.withTransaction
+import com.google.samples.apps.nowinandroid.fscm.ui.ContainerTab
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerWorkState
 import com.google.samples.apps.nowinandroid.fscm.ui.containerProgress
 import com.google.samples.apps.nowinandroid.fscm.ui.withReceipt
@@ -202,6 +203,40 @@ class ContainerInboundTest {
     }
 
     @Test
+    fun returningToScanPreservesDraftLocationAndQueue() {
+        val run = ContainerRun("r", 7, 9, 11, 2, "device", "W", location = "A01", lastSeq = 1, draftJson = Json.encodeToString(ContainerDraft(1, "damaged")))
+        val event = row(1, 1)
+        for (tab in ContainerTab.entries) {
+            val before = ContainerWorkState(run = run, editing = true, tab = tab, reference = event, events = listOf(event), moveTarget = "B02")
+            val after = before.toScanner()
+            assertTrue(after.active)
+            assertEquals(ContainerTab.Scan, after.tab)
+            assertFalse(after.editing)
+            assertNull(after.reference)
+            assertEquals("", after.moveTarget)
+            assertEquals(run, after.run)
+            assertEquals(listOf(event), after.events)
+            assertTrue(run.needsSync())
+        }
+    }
+
+    @Test
+    fun onlyUnregisteredConflictsResumeInTheSameOpenCycle() {
+        val run = ContainerRun("r", 7, 9, 11, 2, "device", "W", cycle = 3, ending = true, settled = true, lastSeq = 2)
+        val info = InboundContainers(cycle = 3, warehouse = "W", status = "pending", items = listOf(InboundContainer(2)))
+        assertTrue(run.canResumeRegistration(info))
+        assertFalse(run.copy(token = "registered").canResumeRegistration(info))
+        assertFalse(run.copy(finished = true).canResumeRegistration(info))
+        assertFalse(run.copy(ending = false).canResumeRegistration(info))
+        assertFalse(run.copy(settled = false).canResumeRegistration(info))
+        assertFalse(run.canResumeRegistration(info.copy(items = listOf(InboundContainer(2, settled = true)))))
+        assertFalse(run.canResumeRegistration(info.copy(items = listOf(InboundContainer(3)))))
+        assertFalse(run.canResumeRegistration(info.copy(status = "completed")))
+        assertFalse(run.canResumeRegistration(info.copy(cycle = 4)))
+        assertFalse(run.canResumeRegistration(info.copy(warehouse = "OTHER")))
+    }
+
+    @Test
     fun lateDeviceStillUploadsButViewingAClosedContainerDoesNotOpenARun() {
         val run = ContainerRun("late", 7, 9, 11, 2, "device", "W")
         assertFalse(run.needsSync())
@@ -336,6 +371,15 @@ class ContainerQueueTest {
                 assertEquals(0, dao.end("run"))
                 dao.create(ContainerRun("reopened", 7, 9, 11, 2, "device", "W", cycle = 1))
                 assertEquals("reopened", dao.find(7, 9, 11, 2, 1)?.id)
+                val blocked = ContainerRun("blocked", 7, 9, 11, 2, "device", "W", cycle = 2, location = "A01", lastSeq = 1, ending = true, settled = true)
+                dao.create(blocked)
+                val pending = row(1, 1, "review").copy(id = "pending", runId = blocked.id)
+                dao.add(pending)
+                assertEquals(1, dao.resumeRejectedRegistration(blocked.id))
+                assertEquals(blocked.copy(ending = false, settled = false), dao.run(blocked.id))
+                assertEquals(listOf(pending), dao.pending(blocked.id))
+                assertEquals(0, dao.resumeRejectedRegistration(blocked.id))
+                assertEquals(0, dao.resumeRejectedRegistration("run"))
                 assertNull(dao.first(7, 9, 1, 11, 1))
                 assertEquals("e1", dao.first(7, 9, 1, 11, 0)?.id)
                 dao.photosSaved("e1")

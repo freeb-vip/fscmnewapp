@@ -4,8 +4,8 @@
     <string name="cw_choose">လက်ခံမည့် ကုန်သေတ္တာကြီးကို ရွေးပါ</string>
     <string name="cw_container">ကုန်သေတ္တာကြီး %1$s</string>
     <string name="cw_legacy">ယခင်အသုတ်နှင့် မှတ်တမ်းများ</string>
-    <string name="cw_finish">ဤစက်ဖြင့် ဤကုန်သေတ္တာကြီးကို စကင်ပြီးပါပြီ</string>
-    <string name="cw_finish_note">ဤစက်တွင် %1$s ကို စကင်ပြီးပါသလား။ ကျန်ဒေတာကို နောက်ကွယ်တွင် ဆက်တင်ပါမည်</string>
+    <string name="cw_finish">ပြီးပါပြီ · ယခုပို့မည်</string>
+    <string name="cw_finish_note">%1$s အတွက် ဤစက်၏အလုပ်ကို အဆုံးသတ်မလား။ ဤစက်ဖြင့် ဆက်စကင်ဖတ်နိုင်မည်မဟုတ်ပါ။ စက်အားလုံးပြီးလျှင် ကွန်တိန်နာကို ပိတ်ပြီး မဖတ်ရသေးသောပုံးများကို ပြန်ခွဲဝေနိုင်သည်။</string>
     <string name="cw_finishing">ဤစက်တွင်ပြီးပါပြီ · ဒေတာတင်နေသည်</string>
     <string name="cw_finished">ဤစက်တွင်ပြီးပါပြီ · စာရင်းပိတ်ရန် စောင့်နေသည်</string>
     <string name="cw_settled">စာရင်းပိတ်ပြီးပါပြီ</string>
@@ -26,7 +26,7 @@
     <string name="cw_first">ပထမပုံးကို ဓာတ်ပုံရိုက်ပါ</string>
     <string name="cw_current">ဤပုံးကို ဓာတ်ပုံရိုက်ပါ</string>
     <string name="cw_resume">ခြွင်းချက်မူကြမ်း ဆက်လုပ်ပါ</string>
-    <string name="cw_discard">မူကြမ်းပယ်ပါ</string>
+    <string name="cw_discard">အထူးအဝင်ကို ရပ်မည်</string>
     <string name="cw_later">မူကြမ်းသိမ်းပါ</string>
     <string name="cw_confirm">လက်ခံရန် အတည်ပြုပါ</string>
     <string name="cw_missing">မူလအစီအစဉ်မှ မကောက်ရသေး</string>
@@ -43,7 +43,7 @@
     <string name="cw_exception_received">ခြွင်းချက်ဖြင့် လက်ခံပြီး</string>
     <string name="cw_duplicate_attempts">ဤစက်တွင် ထပ်ဖတ်ထားသော မှတ်တမ်းများ · လက်ခံစာရင်းတွင် မရေတွက်ပါ</string>
     <string name="cw_target_location">ဤပုံးထားမည့်နေရာ · %1$s</string>
-    <string name="cw_details">အသေးစိတ်</string>
+    <string name="cw_details">စကင်မှတ်တမ်း</string>
     <string name="cw_location">လက်ရှိနေရာ</string>
     <string name="cw_pieces">%1$d ခု</string>
     <string name="cw_original">ပထမပုံးနေရာ · %1$s</string>
@@ -84,4 +84,8 @@
     <string name="cw_not_exception">ခြွင်းချက်အဖြစ် လက်ခံ၍မရပါ</string>
     <string name="cw_draft_exists">ခြွင်းချက်မူကြမ်းကို အရင် အပြီးသတ်ပါ သို့မဟုတ် ပယ်ပါ</string>
     <string name="cw_all_collected">ဤကုန်သေတ္တာကြီးအတွက် စီစဉ်ထားသည့် ပုံးအားလုံးကို ကောက်ယူပြီးပါပြီ</string>
+    <string name="cw_manage">စီမံရန်</string>
+    <string name="cw_seal">ဤစက်အလုပ်ကို အဆုံးသတ်မည်</string>
+    <string name="cw_queued">ပို့ရန် တောင်းဆိုပြီးပါပြီ။ ဆက်စကင်ဖတ်နိုင်သည်။</string>
+    <string name="cw_products">ကုန်ပစ္စည်း</string>
 </resources>

@@ -39,6 +39,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -87,6 +89,25 @@ internal fun ContainerEvent.uploadBody() = buildJsonObject {
 
 @Singleton
 class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Context) {
+    private val workManager by lazy { WorkManager.getInstance(context) }
+    private val dataLock = Mutex()
+    private val photoLock = Mutex()
+
+    // A manual pass bypasses WorkManager retry backoff without cancelling an in-flight upload.
+    // Serialize only workers of the same kind, never the capture queue or the other kind.
+    internal suspend fun <T> serialized(photos: Boolean, action: suspend () -> T): T =
+        (if (photos) photoLock else dataLock).withLock { action() }
+
+    fun uploadNow() {
+        for (photo in listOf(false, true)) {
+            val task = OneTimeWorkRequestBuilder<ContainerSyncWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInputData(workDataOf("photos" to photo, "manual" to true))
+                .build()
+            workManager.enqueueUniqueWork("inbound-manual-$photo", ExistingWorkPolicy.KEEP, task)
+        }
+    }
+
     private val requests = Channel<Unit>(Channel.CONFLATED)
     private val photos = Channel<Unit>(Channel.CONFLATED)
 
@@ -95,7 +116,7 @@ class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Co
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 for (ignored in queue) {
                     runCatching {
-                        val work = WorkManager.getInstance(context)
+                        val work = workManager
                         val name = "inbound-container-$isPhoto"
                         // One running worker plus one successor is sufficient even after a long outage.
                         val queued = work.getWorkInfosForUniqueWorkFlow(name).first()
@@ -138,7 +159,10 @@ class ContainerSyncWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, parameters) {
     private val dao get() = db.containerInbound()
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result =
+        scheduler.serialized(inputData.getBoolean("photos", false)) { upload() }
+
+    private suspend fun upload(): Result {
         val session = sessions.current()
         if (session.isOffline) return Result.success()
         val user = session.user?.id ?: return Result.success()
@@ -161,20 +185,16 @@ class ContainerSyncWorker @AssistedInject constructor(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: FscmApiException) {
-                if (!inputData.getBoolean("photos", false) && error.statusCode == 409 && run.token.isBlank()) {
-                    db.withTransaction {
-                        dao.close(run.id)
-                        dao.markForReview(run.id)
-                    }
-                } else {
-                    retry = true
-                }
             } catch (_: Exception) {
+                // Registration conflicts are not authoritative settlement acknowledgements.
                 retry = true
             }
         }
-        return if (retry) Result.retry() else Result.success()
+        // The ordinary worker owns durable retries. A manual pass never blocks the next one.
+        if (!retry) return Result.success()
+        if (!inputData.getBoolean("manual", false)) return Result.retry()
+        if (inputData.getBoolean("photos", false)) scheduler.pictures() else scheduler.kick()
+        return Result.success()
     }
 
     private suspend fun verify(run: ContainerRun) {
