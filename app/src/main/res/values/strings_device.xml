@@ -63,4 +63,5 @@
     <string name="terminal_find_notification_connecting">Connecting to edge node</string>
     <string name="terminal_find_notification_stopped">Terminal connection stopped</string>
     <string name="terminal_find_stop">Stop</string>
-<string name="device_default_node">Default node</string><string name="device_set_default_node">Set as default node</string><string name="device_node_detail_default_hint">Set this node as default before configuring its print templates.</string></resources>
+<string name="device_default_node">Default node</string><string name="device_set_default_node">Set as default node</string><string name="device_node_detail_default_hint">Set this node as default before configuring its print templates.</string>    <string name="device_pda_entry_hint">Select keyboard output or intent broadcast to scan with the PDA side button without opening the on-screen keyboard. Use Auto on a phone.</string>
+</resources>

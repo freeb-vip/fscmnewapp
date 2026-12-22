@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
@@ -333,6 +334,7 @@ fun ReceivingProductProgressScreen(
                     OutlinedTextField(
                         value = state.query,
                         onValueChange = viewModel::setQuery,
+                        keyboardOptions = KeyboardOptions(showKeyboardOnFocus = !usesPdaInput()),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },

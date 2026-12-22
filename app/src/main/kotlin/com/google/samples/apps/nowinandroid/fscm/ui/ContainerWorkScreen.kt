@@ -18,7 +18,6 @@ package com.google.samples.apps.nowinandroid.fscm.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -39,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -326,7 +326,8 @@ fun InboundSessionScreen(
                         broadcastMode = scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
                         onValueChange = { handleInboundKeyboardInput(input, it, it.hasScanTerminator(), vm::scan) },
                         onSubmit = { handleInboundKeyboardInput(input, input.value, true, vm::scan) },
-                        onHardwareScan = if (inlineFilter) null else vm::scan,
+                        onHardwareScan = vm::scan,
+                        nativeField = !inlineFilter,
                         cameraLabel = if (step == ExceptionStep.Location) stringResource(R.string.cw_scan_bin) else null,
                         onCamera = { openCamera("scan") },
                     )
@@ -341,7 +342,6 @@ fun InboundSessionScreen(
                     OutlinedButton(
                         onClick = {
                             vm.uploadNow()
-                            Toast.makeText(context, R.string.cw_queued, Toast.LENGTH_SHORT).show()
                             onComplete()
                         },
                         enabled = enabled,
@@ -652,7 +652,14 @@ private fun LazyListScope.records(state: ContainerWorkState, vm: ContainerWorkVi
     }
     if (boxes != null) {
         item {
-            OutlinedTextField(query, onQuery, label = { Text(stringResource(R.string.cw_search)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(
+                query,
+                onQuery,
+                label = { Text(stringResource(R.string.cw_search)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(showKeyboardOnFocus = !usesPdaInput()),
+            )
         }
         val matching = if (query.isBlank()) {
             boxes

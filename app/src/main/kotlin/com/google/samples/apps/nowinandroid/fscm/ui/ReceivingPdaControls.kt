@@ -140,6 +140,7 @@ internal fun ReceivingScanner(
             value = input.value,
             loading = !ready,
             broadcastMode = broadcast,
+            onHardwareScan = { if (active) handleInboundKeyboardInput(input, it, true, scan) },
             onValueChange = { if (active) handleInboundKeyboardInput(input, it, it.hasScanTerminator(), scan) },
             onSubmit = { if (active) handleInboundKeyboardInput(input, input.value, true, scan) },
             onCamera = {

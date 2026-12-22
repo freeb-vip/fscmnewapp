@@ -1145,7 +1145,22 @@ private fun FeatureScreen(
         manufacturerPaymentBillDetailViewModel?.requestDiscardNavigation()
     }
 
+    // Keep the notice in the list window. A system Toast can outlive its
+    // window token on Android 7 PDAs while the scanner hands off focus.
+    val uploadNotice = remember { SnackbarHostState() }
+    var uploadRequested by remember { mutableStateOf(false) }
+    if (route == FeatureRoute.InboundManagement && uploadRequested) {
+        val message = stringResource(R.string.cw_queued)
+        LaunchedEffect(Unit) {
+            try {
+                uploadNotice.showSnackbar(message)
+            } finally {
+                uploadRequested = false
+            }
+        }
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(uploadNotice) },
         topBar = {
             if (route != FeatureRoute.CameraScanner) {
                 FscmTopBar(
@@ -1300,7 +1315,10 @@ private fun FeatureScreen(
                 is FeatureRoute.InboundSession -> InboundSessionScreen(
                     route.id,
                     viewModel = requireNotNull(inboundVm),
-                    onComplete = onBack,
+                    onComplete = {
+                        uploadRequested = true
+                        onBack()
+                    },
                 )
                 FeatureRoute.CentralReceivingList -> CentralReceivingScreen(
                     onOpenDetail = { onNavigate(FeatureRoute.CentralReceivingDetail(it)) },
@@ -4408,7 +4426,7 @@ private fun PdaSettingsScreen(
 @Composable
 private fun ScannerInputModeCard(
     scannerState: ScannerRuntimeState,
-    onModeChange: (ScannerInputMode) -> Unit,
+    onModeChange: (ScannerInputMode?) -> Unit,
 ) {
     val configuredMode = scannerState.configuredMode
     val effectiveMode = scannerState.effectiveMode
@@ -4434,20 +4452,28 @@ private fun ScannerInputModeCard(
             value = stringResource(if (configuredMode == null) R.string.device_keyboard_fallback else R.string.device_manual_mode_fixed),
         )
         Spacer(Modifier.height(12.dp))
+        ScannerModeButton(
+            title = stringResource(R.string.device_automatic),
+            selected = configuredMode == null,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            onClick = { onModeChange(null) },
+        )
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ScannerModeButton(
                 title = stringResource(R.string.device_keyboard_input),
-                selected = effectiveMode == ScannerInputMode.Keyboard,
-                modifier = Modifier.weight(1f),
+                selected = configuredMode == ScannerInputMode.Keyboard,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 onClick = { onModeChange(ScannerInputMode.Keyboard) },
             )
             ScannerModeButton(
                 title = stringResource(R.string.device_intent_broadcast),
-                selected = effectiveMode == ScannerInputMode.IntentBroadcast,
-                modifier = Modifier.weight(1f),
+                selected = configuredMode == ScannerInputMode.IntentBroadcast,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 onClick = { onModeChange(ScannerInputMode.IntentBroadcast) },
             )
         }
+        Text(stringResource(R.string.device_pda_entry_hint), style = MaterialTheme.typography.bodySmall, color = FscmInkSoft)
     }
 }
 

@@ -32,6 +32,17 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 class ScannerManagerTest {
     @Test
+    fun pdaInputFollowsDeviceOrExplicitModeAndAutoPreservesVendorProfile() {
+        val auto = ScannerRuntimeState(ScannerProfile.default())
+        assertEquals(false, auto.usesPdaInput("phone"))
+        assertTrue(auto.usesPdaInput("i6310"))
+        assertTrue(auto.copy(configuredMode = ScannerInputMode.Keyboard).usesPdaInput("other"))
+        assertTrue(auto.copy(effectiveMode = ScannerInputMode.IntentBroadcast).usesPdaInput("other"))
+        val vendor = "com.vendor.SCAN|payload"
+        assertEquals(vendor, vendor.withScannerInputMode(ScannerInputMode.Keyboard).withScannerInputMode(null))
+    }
+
+    @Test
     fun scannerProfile_defaultsCoverCommonPdaVendors() {
         val profile = "".toScannerProfile()
 

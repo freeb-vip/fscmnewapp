@@ -170,6 +170,7 @@ internal fun InboundTaskList(
             stringResource(R.string.inbound_find_task),
             onQuery,
             onSearch = { onQuery(state.query.trim()) },
+            showKeyboardOnFocus = !usesPdaInput(),
             onClear = { onQuery("") },
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
@@ -329,6 +330,7 @@ fun LegacyInboundSessionScreen(
             enabled = canScan && !state.changingLocation,
             onValueChange = editInput,
             onSubmit = submitInput,
+            onHardwareScan = viewModel::scan,
             onCamera = openCamera,
             onFinish = viewModel::requestFinish,
             onRequestCancel = viewModel::requestCancelDraft,
@@ -429,7 +431,8 @@ fun LegacyInboundSessionScreen(
                     title = stringResource(R.string.inbound_new_location),
                     value = state.locationInput,
                     loading = state.submitting || state.cameraOpen,
-                    broadcastMode = false,
+                    broadcastMode = scannerState.effectiveMode == ScannerInputMode.IntentBroadcast,
+                    onHardwareScan = viewModel::scan,
                     onValueChange = { value ->
                         viewModel.setLocationInput(value)
                         if (value.hasScanTerminator()) viewModel.scan(value.cleanScanInput())
@@ -626,6 +629,7 @@ internal fun InboundStation(
     onDismissNotice: () -> Unit,
     crossOrders: @Composable () -> Unit,
     overview: @Composable () -> Unit,
+    onHardwareScan: (String) -> Unit,
     onMenuChange: (Boolean) -> Unit = {},
 ) {
     val workspace = state.workspace ?: return
@@ -778,6 +782,7 @@ internal fun InboundStation(
                     value = input,
                     loading = !enabled,
                     broadcastMode = broadcastMode,
+                    onHardwareScan = onHardwareScan,
                     onValueChange = onValueChange,
                     onSubmit = onSubmit,
                     onCamera = onCamera,

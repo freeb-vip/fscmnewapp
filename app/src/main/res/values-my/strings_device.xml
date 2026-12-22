@@ -83,4 +83,5 @@
     <string name="terminal_find_notification_connecting">Edge node သို့ ချိတ်ဆက်နေသည်</string>
     <string name="terminal_find_notification_stopped">စက်ချိတ်ဆက်မှု ရပ်ထားသည်</string>
     <string name="terminal_find_stop">ရပ်ရန်</string>
-<string name="device_default_node">Nod lalai</string><string name="device_set_default_node">Tetapkan nod lalai</string><string name="device_node_detail_default_hint">Tetapkan nod ini sebagai lalai sebelum mengkonfigurasi templat cetakan.</string></resources>
+<string name="device_default_node">Nod lalai</string><string name="device_set_default_node">Tetapkan nod lalai</string><string name="device_node_detail_default_hint">Tetapkan nod ini sebagai lalai sebelum mengkonfigurasi templat cetakan.</string>    <string name="device_pda_entry_hint">PDA စကင်နာနှင့် ကိုက်ညီသည့် ကီးဘုတ် သို့မဟုတ် ထုတ်လွှင့်မှုကို ရွေးပါ။ ကုန်လက်ခံချိန် ဘေးခလုတ်နှိပ်၍ စကင်ဖတ်ပါ။ မျက်နှာပြင်ကီးဘုတ် ပေါ်မည်မဟုတ်ပါ။ ဖုန်းတွင် အလိုအလျောက်ကို ရွေးပါ။</string>
+</resources>

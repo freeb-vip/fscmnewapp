@@ -1550,7 +1550,7 @@ class PdaSettingsViewModel @Inject constructor(
         scannerManager.clearDiagnostics()
     }
 
-    fun setInputMode(mode: ScannerInputMode) {
+    fun setInputMode(mode: ScannerInputMode?) {
         viewModelScope.launch {
             val current = userDataRepository.userData.first().scannerAction
             userDataRepository.setScannerAction(current.withScannerInputMode(mode))

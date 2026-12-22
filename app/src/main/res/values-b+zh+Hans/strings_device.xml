@@ -78,4 +78,5 @@
     <string name="terminal_find_notification_connecting">正在连接边缘节点</string>
     <string name="terminal_find_notification_stopped">终端连接已停止</string>
     <string name="terminal_find_stop">停止</string>
-<string name="device_default_node">默认节点</string><string name="device_set_default_node">设为默认节点</string><string name="device_node_detail_default_hint">请先设为默认节点，再配置此节点的打印模板。</string></resources>
+<string name="device_default_node">默认节点</string><string name="device_set_default_node">设为默认节点</string><string name="device_node_detail_default_hint">请先设为默认节点，再配置此节点的打印模板。</string>    <string name="device_pda_entry_hint">PDA 请选择与扫码头一致的键盘输出或广播模式。入库时按侧键扫码，不弹出软键盘。普通手机可选自动。</string>
+</resources>

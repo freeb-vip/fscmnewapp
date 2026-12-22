@@ -158,7 +158,7 @@ internal fun ReceivingDetailScreen(sessionId: Long, viewModel: ReceivingDetailVi
     ) { enabled ->
         ReceivingScanner(
             enabled && !queue && review == null && selected == null && !busy,
-            scanner.configuredMode == ScannerInputMode.IntentBroadcast,
+            scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
             viewModel::registerScanner,
             viewModel::unregisterScanner,
             { viewModel.scanAndReceive(sessionId, it) },
@@ -250,7 +250,7 @@ fun CentralReceivingScreen(onOpenDetail: (Long) -> Unit, viewModel: CentralRecei
     CentralTasks(state, viewModel::setFilter, onOpenDetail, { viewModel.load() }, viewModel::sync, viewModel::consumeNotice, viewModel::retryPending, viewModel::cancelPending) { enabled ->
         ReceivingScanner(
             enabled,
-            scanner.configuredMode == ScannerInputMode.IntentBroadcast,
+            scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
             viewModel::registerScanner,
             viewModel::unregisterScanner,
             viewModel::preview,
@@ -319,7 +319,7 @@ fun CentralReceiptDetailScreen(id: Long, viewModel: CentralReceiptDetailViewMode
     CentralDocument(state, { viewModel.load(id) }, viewModel::consumeNotice) { enabled ->
         ReceivingScanner(
             enabled,
-            scanner.configuredMode == ScannerInputMode.IntentBroadcast,
+            scanner.effectiveMode == ScannerInputMode.IntentBroadcast,
             viewModel::registerScanner,
             viewModel::unregisterScanner,
             { viewModel.preview(id, it) },

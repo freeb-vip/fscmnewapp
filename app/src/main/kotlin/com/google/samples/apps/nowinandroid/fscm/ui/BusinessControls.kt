@@ -70,6 +70,7 @@ internal fun BusinessSearchField(
     onClear: (() -> Unit)? = null,
     onFilter: (() -> Unit)? = null,
     filtered: Boolean = false,
+    showKeyboardOnFocus: Boolean = true,
     enabled: Boolean = true,
 ) {
     val focus = LocalFocusManager.current
@@ -106,7 +107,7 @@ internal fun BusinessSearchField(
                 focusedContainerColor = FscmSurfaceRaised,
                 unfocusedBorderColor = FscmStrokeSoft,
             ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = showKeyboardOnFocus),
             keyboardActions = KeyboardActions(onSearch = { submit() }),
         )
         if (onFilter != null) {

@@ -40,7 +40,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -134,15 +133,15 @@ class ReceivingPdaScreenTest {
 
     @Test
     @Config(qualifiers = "zh-rCN-w320dp-h480dp")
-    fun centralBroadcastManualAndPendingReview() {
+    fun centralBroadcastWithoutKeyboardAndPendingReview() {
         val cancelled = mutableListOf<Long>()
         val state = mutableStateOf(CentralReceivingUiState(receipts = listOf(receipt), statistics = stats, snapshotAt = 1800000000000L))
         render { CentralTasks(state.value, {}, {}, {}, {}, {}, {}, cancelled::add) { Scanner(it, true) } }
         capture("central")
         compose.runOnIdle { requireNotNull(broadcast)("00123\r") }
-        compose.onNodeWithText("手动输入").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("00124")
-        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.onNodeWithText("手动输入").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle { requireNotNull(broadcast)("00124") }
         compose.runOnIdle {
             assertEquals(listOf("00123", "00124"), scans)
             state.value = state.value.copy(lastScan = saved, recentScans = listOf(saved), pendingSyncCount = 1)

@@ -16,8 +16,10 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import android.os.Build
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -78,6 +80,7 @@ class InboundPdaDeviceTest {
                         current, summary, crossOrderCount = 0, input = input.value, broadcastMode = false,
                         enabled = current.acceptsInboundScan(),
                         onValueChange = { handleInboundKeyboardInput(input, it, false, received::add) },
+                        onHardwareScan = { received.add(it) },
                         onSubmit = { handleInboundKeyboardInput(input, input.value, true, received::add) },
                         onCamera = {}, onFinish = {}, onRequestCancel = {}, onChangeLocation = {}, onRemove = {},
                         onSyncPanel = {}, onRefresh = {}, onDismissNotice = {}, crossOrders = {}, overview = {},
@@ -86,8 +89,19 @@ class InboundPdaDeviceTest {
             }
         }
         val input = compose.onNode(hasSetTextAction())
+        val pda = Build.MODEL.equals("i6310", ignoreCase = true)
         fun scan(code: String, suffix: Int) {
-            input.assertIsFocused().assertIsDisplayed()
+            if (pda) {
+                input.assertDoesNotExist()
+                compose.waitUntil(5_000) { compose.activity.currentFocus is EditText }
+                compose.runOnIdle {
+                    val receiver = compose.activity.currentFocus as EditText
+                    assertEquals(false, receiver.showSoftInputOnFocus)
+                    assertEquals(false, receiver.isClickable)
+                }
+            } else {
+                input.assertIsFocused().assertIsDisplayed()
+            }
             instrumentation.sendStringSync(code)
             instrumentation.sendKeyDownUpSync(suffix)
             compose.waitForIdle()
@@ -101,8 +115,8 @@ class InboundPdaDeviceTest {
         compose.onNodeWithText("01001").assertIsDisplayed()
         scan("03101", KeyEvent.KEYCODE_TAB)
         compose.runOnIdle { state.value = state.value.copy(submitting = true) }
-        // A disabled Compose field no longer advertises the SetText action.
-        compose.onNodeWithText(instrumentation.targetContext.getString(R.string.inbound_scan_box)).assertIsNotEnabled()
+        val prompt = compose.onNodeWithText(instrumentation.targetContext.getString(R.string.inbound_scan_box))
+        if (pda) prompt.assertIsDisplayed() else prompt.assertIsNotEnabled()
         instrumentation.sendStringSync("99999")
         compose.runOnIdle { state.value = state.value.copy(submitting = false) }
         scan("03102", KeyEvent.KEYCODE_ENTER)

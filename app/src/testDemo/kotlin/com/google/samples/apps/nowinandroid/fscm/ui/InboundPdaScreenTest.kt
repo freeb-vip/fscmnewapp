@@ -148,7 +148,7 @@ class InboundPdaScreenTest {
     }
 
     @Test
-    fun broadcastModeOffersManualFallbackAndProtectsRemoval() {
+    fun broadcastModeKeepsKeyboardHiddenAndProtectsRemoval() {
         render { Station(workspace(true), broadcast = true) }
         capture("broadcast")
         compose.onAllNodesWithText("展开全部 3 种 SKU")[0].performClick()
@@ -160,10 +160,9 @@ class InboundPdaScreenTest {
         compose.onAllNodesWithContentDescription("移除箱唛")[0].performClick()
         compose.onNode(hasText("移除箱唛") and hasClickAction()).performClick()
         compose.runOnIdle { assertEquals(listOf("BX-0612-0012"), removed) }
-        compose.onNodeWithText("手动输入").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("BX-15")
-        compose.onNode(hasSetTextAction()).performImeAction()
-        compose.runOnIdle { assertEquals(listOf("BX-15"), scans) }
+        compose.onNodeWithText("手动输入").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle { assertTrue(scans.isEmpty()) }
     }
 
     @Test
@@ -216,6 +215,7 @@ class InboundPdaScreenTest {
         InboundStation(
             state, session, crossOrderCount = 0, input = input.value, broadcastMode = broadcast, enabled = state.acceptsInboundScan(),
             onValueChange = { handleInboundKeyboardInput(input, it, false, scans::add) },
+            onHardwareScan = { scans.add(it) },
             onSubmit = { handleInboundKeyboardInput(input, input.value, true, scans::add) },
             onCamera = { camera = true }, onFinish = { finished = true }, onRequestCancel = {}, onChangeLocation = { changed = true },
             onRemove = { remove.value = it }, onSyncPanel = { sync = true }, onRefresh = {}, onDismissNotice = {}, crossOrders = {},

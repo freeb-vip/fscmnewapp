@@ -16,18 +16,19 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.EditText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
@@ -82,11 +83,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.SoftwareKeyboardControllerCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkStrong
+import com.google.samples.apps.nowinandroid.fscm.device.usesPdaInput
+
+@Composable
+internal fun usesPdaInput(): Boolean {
+    val scanner = LocalScannerManager.current?.scannerState?.collectAsStateWithLifecycle()?.value
+    return scanner?.usesPdaInput(Build.MODEL) ?: Build.MODEL.equals("i6310", ignoreCase = true)
+}
 
 internal fun Modifier.blockScanSuffix() = onPreviewKeyEvent {
     it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Tab
@@ -102,10 +111,12 @@ internal fun PdaScanInput(
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
     cameraLabel: String? = null,
-    onHardwareScan: ((String) -> Unit)? = null,
+    onHardwareScan: (String) -> Unit,
+    nativeField: Boolean = false,
     onCamera: () -> Unit,
 ) {
-    var manual by remember(title, broadcastMode) { mutableStateOf(false) }
+    val pda = broadcastMode || usesPdaInput()
+    var manual by remember(title, pda) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     // A keyboard wedge can deliver several keys before Compose renders the new field value.
@@ -141,27 +152,31 @@ internal fun PdaScanInput(
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!broadcastMode && !manual && onHardwareScan != null) {
+        if (pda) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Row(
+                    Modifier.heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, null, tint = FscmBrandDeep)
+                    Text(title, fontWeight = FontWeight.Bold, color = FscmBrandDeep, style = MaterialTheme.typography.bodyLarge)
+                }
+                if (!broadcastMode) {
+                    // Keep a real input connection for scanner firmware, outside the touch UI.
+                    HardwareScanField(title, !loading, Modifier.size(1.dp).alpha(0f), onHardwareScan, null, hidden = true)
+                } else {
+                    LaunchedEffect(Unit) { keyboard?.hide() }
+                }
+            }
+        } else if (!manual && nativeField) {
             HardwareScanField(
                 title = title,
                 enabled = !loading,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp).border(2.dp, FscmBrandDeep, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
                 onScan = onHardwareScan,
                 onManual = if (cameraLabel == null) ({ manual = true }) else null,
             )
-        } else if (broadcastMode && !manual) {
-            Row(
-                Modifier.weight(1f).background(FscmBrandSoft, RoundedCornerShape(12.dp)).clickable(enabled = !loading) { manual = true }.heightIn(min = 56.dp).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Rounded.QrCodeScanner, null, tint = FscmBrandDeep)
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontWeight = FontWeight.Bold, color = FscmBrandDeep, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.inbound_manual), style = MaterialTheme.typography.labelMedium, color = FscmInkSoft)
-                }
-                Icon(Icons.Rounded.Keyboard, null, tint = FscmBrandDeep)
-            }
         } else {
             LaunchedEffect(title, loading, manual) {
                 if (!loading) {
@@ -237,6 +252,7 @@ private fun HardwareScanField(
     modifier: Modifier,
     onScan: (String) -> Unit,
     onManual: (() -> Unit)?,
+    hidden: Boolean = false,
 ) {
     val submit by rememberUpdatedState(onScan)
     val manual by rememberUpdatedState(onManual)
@@ -245,10 +261,10 @@ private fun HardwareScanField(
     val view = LocalView.current
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(view, enabled, keyboardVisible) {
-        if (enabled && keyboardVisible) SoftwareKeyboardControllerCompat(view).hide()
+        if (enabled && (hidden || keyboardVisible)) SoftwareKeyboardControllerCompat(view).hide()
     }
     AndroidView(
-        modifier = modifier.heightIn(min = 56.dp).border(2.dp, FscmBrandDeep, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+        modifier = modifier,
         factory = { context ->
             object : EditText(context) {
                 private val send = Runnable { submitCode() }
@@ -274,7 +290,13 @@ private fun HardwareScanField(
                     setTextColor(FscmInkStrong.toArgb())
                     setHintTextColor(FscmInkSoft.toArgb())
                     textSize = 16f
-                    setOnClickListener { manual?.invoke() }
+                    if (hidden) {
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        isClickable = false
+                        isFocusableInTouchMode = true
+                    } else {
+                        setOnClickListener { manual?.invoke() }
+                    }
                     setOnEditorActionListener { _, _, event ->
                         if (event == null || event.action == KeyEvent.ACTION_DOWN) submitCode()
                         true
@@ -322,7 +344,7 @@ private fun HardwareScanField(
             }
         },
         update = { field ->
-            field.hint = title
+            field.hint = if (hidden) null else title
             field.isEnabled = enabled
             if (!enabled) {
                 field.text.clear()

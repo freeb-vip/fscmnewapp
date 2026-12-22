@@ -169,13 +169,13 @@ class ScannerManager @Inject constructor(
         return consume
     }
 
-    fun applyInputMode(mode: ScannerInputMode) {
+    fun applyInputMode(mode: ScannerInputMode?) {
         clearInputProtection()
         activeConfiguredMode = mode
         _scannerState.update {
             it.copy(
                 configuredMode = mode,
-                effectiveMode = mode,
+                effectiveMode = mode ?: ScannerInputMode.Keyboard,
             )
         }
     }
@@ -359,8 +359,9 @@ class ScannerManager @Inject constructor(
                 profileSource = scannerProfileSource(),
             )
 
-        fun String.withScannerInputMode(mode: ScannerInputMode): String {
+        fun String.withScannerInputMode(mode: ScannerInputMode?): String {
             val profileSource = scannerProfileSource()
+            if (mode == null) return profileSource
             return buildString {
                 append("mode=")
                 append(mode.storageValue)
@@ -458,6 +459,11 @@ data class ScannerRuntimeState(
     val lastBackSuppressedAtMillis: Long = 0L,
     val suppressedBackCount: Int = 0,
 )
+
+// Keyboard is also the default on ordinary phones. Only a configured scanner,
+// an observed broadcast or a known keyboard-wedge PDA implies hands-free input.
+internal fun ScannerRuntimeState.usesPdaInput(model: String): Boolean =
+    configuredMode != null || effectiveMode == ScannerInputMode.IntentBroadcast || model.equals("i6310", ignoreCase = true)
 
 data class ScannerEvent(
     val action: String,
