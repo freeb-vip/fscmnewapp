@@ -94,4 +94,6 @@
     <string name="cw_seal">结束本机作业</string>
     <string name="cw_queued">已请求补传，可继续扫码</string>
     <string name="cw_products">产品明细</string>
+    <string name="cw_processing">中心处理中</string>
+    <string name="cw_delivery_issue">同步受阻，请保留本机记录并联系管理员</string>
 </resources>

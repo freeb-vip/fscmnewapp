@@ -94,4 +94,6 @@
     <string name="cw_seal">จบงานเครื่องนี้</string>
     <string name="cw_queued">ส่งคำขอซิงค์แล้ว สแกนต่อได้</string>
     <string name="cw_products">สินค้า</string>
+    <string name="cw_processing">ศูนย์กำลังประมวลผล</string>
+    <string name="cw_delivery_issue">ซิงค์ไม่ได้ โปรดเก็บข้อมูลในเครื่องและติดต่อผู้ดูแลระบบ</string>
 </resources>

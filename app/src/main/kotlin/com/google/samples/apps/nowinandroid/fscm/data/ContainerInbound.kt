@@ -16,6 +16,7 @@
 
 package com.google.samples.apps.nowinandroid.fscm.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
@@ -164,9 +165,12 @@ data class ContainerEvent(
     val firstAt: String = "",
     val message: String = "",
     val moveJson: String = "",
+    @ColumnInfo(defaultValue = "''") val delivery: String = "",
 ) {
     val photos: List<ContainerPhoto> get() = if (photosJson.isEmpty()) emptyList() else Json.decodeFromString(photosJson)
     val move: ContainerMove? get() = if (moveJson.isEmpty()) null else Json.decodeFromString(moveJson)
+    val processing: Boolean get() = pending && (delivery == "queued" || delivery == "blocked")
+    val waitingUpload: Boolean get() = pending && !processing || photoPending
     val accepted: Boolean get() = status == "received" || status == "local"
 }
 
@@ -244,7 +248,16 @@ interface ContainerInboundDao {
     @Query("SELECT * FROM container_events WHERE runId=:id AND pending=1 ORDER BY seq LIMIT 100")
     suspend fun pending(id: String): List<ContainerEvent>
 
-    @Query("SELECT * FROM container_events WHERE runId=:id AND pending=0 AND photoPending=1 ORDER BY seq")
+    @Query("SELECT * FROM container_events WHERE runId=:id AND pending=1 AND delivery='' ORDER BY seq LIMIT 100")
+    suspend fun unsent(id: String): List<ContainerEvent>
+
+    @Query("SELECT * FROM container_events WHERE runId=:id AND pending=1 AND delivery IN ('queued','blocked') ORDER BY seq LIMIT 100")
+    suspend fun processing(id: String): List<ContainerEvent>
+
+    @Query("UPDATE container_events SET delivery=:state WHERE id=:id AND pending=1")
+    suspend fun delivery(id: String, state: String)
+
+    @Query("SELECT * FROM container_events WHERE runId=:id AND (pending=0 OR delivery IN ('queued','blocked')) AND photoPending=1 ORDER BY seq")
     suspend fun pictures(id: String): List<ContainerEvent>
 
     @Query("UPDATE container_runs SET batchAfter=CASE WHEN location<>:location THEN lastSeq ELSE batchAfter END, location=:location WHERE id=:id")
@@ -268,7 +281,7 @@ interface ContainerInboundDao {
     @Query("UPDATE container_events SET photoPending=0 WHERE id=:id")
     suspend fun photosSaved(id: String)
 
-    @Query("UPDATE container_events SET pending=0,status=:status,plan=:plan,firstLocation=:location,firstOperator=:operator,firstAt=:at,unplanned=:unplanned,message=:message WHERE id=:id")
+    @Query("UPDATE container_events SET pending=0,delivery='',status=:status,plan=:plan,firstLocation=:location,firstOperator=:operator,firstAt=:at,unplanned=:unplanned,message=:message WHERE id=:id")
     suspend fun ack(id: String, status: String, plan: Long, location: String, operator: String, at: String, unplanned: Boolean, message: String)
 }
 
@@ -288,5 +301,11 @@ internal val CONTAINER_MIGRATION_25_26 = object : Migration(25, 26) {
         db.execSQL("ALTER TABLE container_runs ADD COLUMN batchAfter INTEGER NOT NULL DEFAULT 0")
         db.execSQL("UPDATE container_runs SET batchAfter=lastSeq")
         db.execSQL("ALTER TABLE container_events ADD COLUMN moveJson TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+internal val CONTAINER_MIGRATION_26_27 = object : Migration(26, 27) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE container_events ADD COLUMN delivery TEXT NOT NULL DEFAULT ''")
     }
 }

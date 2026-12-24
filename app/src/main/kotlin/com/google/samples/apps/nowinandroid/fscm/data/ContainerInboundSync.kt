@@ -49,9 +49,12 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.random.Random
 
 @Serializable
 internal data class ContainerAck(
@@ -87,6 +90,69 @@ internal fun ContainerEvent.uploadBody() = buildJsonObject {
     put("photos", Json.encodeToJsonElement(photos))
 }
 
+internal fun containerBatch(queue: List<ContainerEvent>, limit: Int): List<ContainerEvent> {
+    val result = mutableListOf<ContainerEvent>()
+    var bytes = 0
+    for (row in queue.take(limit.coerceIn(1, 100))) {
+        val size = row.uploadBody().toString().toByteArray().size + 1
+        // A move is atomic and may be larger than the normal weak-link budget.
+        if (result.isNotEmpty() && (row.moveJson.isNotEmpty() || bytes + size > 64 * 1024)) break
+        result.add(row)
+        bytes += size
+        if (row.moveJson.isNotEmpty()) break
+    }
+    return result
+}
+
+internal fun ContainerEvent.validFinal(status: String): Boolean = status == "review" ||
+    if (moveJson.isNotEmpty()) status == "moved" else status == "received" || status == "duplicate"
+
+internal fun Exception.retryInbox(): Boolean = this is IOException ||
+    this is FscmApiException && statusCode in setOf(200, 408, 502, 503, 504)
+
+internal class DeliveryWindow {
+    var limit = 50
+        private set
+
+    fun observe(elapsed: Long, recovered: Boolean) {
+        limit = when {
+            recovered || elapsed > 3500 -> (limit / 2).coerceAtLeast(10)
+            elapsed < 1200 -> (limit + 25).coerceAtMost(100)
+            else -> limit
+        }
+    }
+}
+
+// Retrying a dispatched write is restricted to this idempotent protocol.
+// Ask the next route which original events were durably saved first.
+internal suspend fun deliverContainerBatch(
+    rows: List<ContainerEvent>,
+    window: DeliveryWindow,
+    send: suspend (List<ContainerEvent>, Boolean) -> List<ContainerAck>,
+): List<ContainerAck> {
+    val started = System.nanoTime()
+    var recovered = false
+    val result = try {
+        send(rows, false)
+    } catch (error: Exception) {
+        if (!error.retryInbox()) throw error
+        recovered = true
+        delay(Random.nextLong(200, 600))
+        val known = send(rows, true)
+        val absent = known.filter { it.status == "missing" }.mapTo(mutableSetOf()) { it.event }
+        val missing = rows.filter { it.id in absent }
+        if (missing.isEmpty()) {
+            known
+        } else {
+            val smaller = missing.take((window.limit / 2).coerceAtLeast(1))
+            known.filterNot { it.event in absent } + send(smaller, false) +
+                missing.drop(smaller.size).map { ContainerAck(it.id, "missing") }
+        }
+    }
+    window.observe((System.nanoTime() - started) / 1_000_000L, recovered)
+    return result
+}
+
 @Singleton
 class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Context) {
     private val workManager by lazy { WorkManager.getInstance(context) }
@@ -106,6 +172,16 @@ class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Co
                 .build()
             workManager.enqueueUniqueWork("inbound-manual-$photo", ExistingWorkPolicy.KEEP, task)
         }
+    }
+
+    // Separate from the capture worker: new scans must not wait for a scheduled poll.
+    fun poll(second: Boolean) {
+        val task = OneTimeWorkRequestBuilder<ContainerSyncWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInitialDelay(12, TimeUnit.SECONDS)
+            .setInputData(workDataOf("second" to !second))
+            .build()
+        workManager.enqueueUniqueWork("inbound-inbox-poll-" + !second, ExistingWorkPolicy.KEEP, task)
     }
 
     private val requests = Channel<Unit>(Channel.CONFLATED)
@@ -185,7 +261,8 @@ class ContainerSyncWorker @AssistedInject constructor(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error.retryInbox()) api.centerRouting.inboxUnavailable(scheduler::uploadNow)
                 // Registration conflicts are not authoritative settlement acknowledgements.
                 retry = true
             }
@@ -226,9 +303,147 @@ class ContainerSyncWorker @AssistedInject constructor(
             }
         }
         check(run.token.isNotBlank())
+        val window = DeliveryWindow()
+        var recoveryCount = 0
         while (true) {
             verify(run)
-            val queue = dao.pending(run.id)
+            val batch = containerBatch(dao.unsent(run.id), window.limit)
+            if (batch.isEmpty()) break
+            val acks = try {
+                deliverContainerBatch(batch, window) { rows, lookup ->
+                    postInbox(run, rows, lookup, full = true)
+                }
+            } catch (error: FscmApiException) {
+                // Only a missing route on an older center permits the legacy protocol.
+                if (error.statusCode != 404 || error.payload != null || dao.processing(run.id).isNotEmpty()) throw error
+                legacySync(run)
+                break
+            }
+            val progress = saveAcks(run, batch, acks)
+            if (progress == 0 || acks.any { it.status == "missing" } && ++recoveryCount > 2) {
+                error("No durable progress")
+            }
+        }
+        // Poll only outstanding IDs. Never let a slow receipt hold the upload queue.
+        for (page in 0 until 4) {
+            val processing = dao.processing(run.id)
+            if (processing.isEmpty()) break
+            val acks = try {
+                postInbox(run, processing, lookup = true, full = false)
+            } catch (error: Exception) {
+                if (!error.retryInbox()) throw error
+                delay(Random.nextLong(200, 600))
+                postInbox(run, processing, lookup = true, full = false)
+            }
+            saveAcks(run, processing, acks)
+            if (acks.any { it.status == "queued" || it.status == "blocked" || it.status == "missing" }) break
+        }
+        val awaiting = dao.processing(run.id)
+        if (awaiting.firstOrNull()?.delivery == "blocked") return
+        if (awaiting.isNotEmpty() || dao.unsent(run.id).isNotEmpty()) {
+            scheduler.poll(inputData.getBoolean("second", false))
+            return
+        }
+        run = requireNotNull(dao.run(run.id))
+        if ((run.ending || run.settled) && !run.finished && dao.pending(run.id).isEmpty()) {
+            if (dao.pictures(run.id).isNotEmpty()) {
+                scheduler.pictures()
+                scheduler.poll(inputData.getBoolean("second", false))
+                return
+            }
+            verify(run)
+            val ack = api.post<RunAck>(
+                "${run.path}/finish",
+                run.headers,
+                buildJsonObject {
+                    put("run_id", run.id)
+                    put("token", run.token)
+                    put("device_id", run.device)
+                    put("last_seq", run.lastSeq)
+                },
+            )
+            verify(run)
+            check(ack.finished)
+            dao.finish(run.id, ack.settled)
+        }
+    }
+
+    private suspend fun postInbox(
+        run: ContainerRun,
+        rows: List<ContainerEvent>,
+        lookup: Boolean,
+        full: Boolean,
+    ): List<ContainerAck> {
+        verify(run)
+        val reply = api.post<ContainerAcks>(
+            run.path + if (lookup) "/inbox/receipts" else "/inbox",
+            run.headers,
+            buildJsonObject {
+                put("run_id", run.id)
+                put("token", run.token)
+                put("device_id", run.device)
+                put(
+                    "items",
+                    Json.encodeToJsonElement(
+                        rows.map { row ->
+                            if (full) {
+                                row.uploadBody()
+                            } else {
+                                buildJsonObject {
+                                    put("event_id", row.id)
+                                    put("seq", row.seq)
+                                }
+                            }
+                        },
+                    ),
+                )
+            },
+        )
+        if (reply.items.size != rows.size || reply.items.map { it.event }.toSet() != rows.map { it.id }.toSet()) {
+            throw IOException("Incomplete inbox response")
+        }
+        api.centerRouting.inboxAvailable()
+        return reply.items
+    }
+
+    private suspend fun saveAcks(run: ContainerRun, rows: List<ContainerEvent>, acks: List<ContainerAck>): Int {
+        verify(run)
+        val byId = acks.associateBy { it.event }
+        var progress = 0
+        db.withTransaction {
+            for (row in rows) {
+                val ack = byId.getValue(row.id)
+                when {
+                    row.validFinal(ack.status) -> dao.ack(
+                        row.id,
+                        ack.status,
+                        ack.plan.takeIf { it > 0 } ?: row.plan,
+                        ack.location.ifBlank { row.firstLocation },
+                        ack.operator.ifBlank { row.firstOperator },
+                        ack.at.ifBlank { row.firstAt },
+                        ack.unplanned,
+                        ack.message,
+                    )
+                    ack.status == "queued" || ack.status == "blocked" || ack.status == "conflict" -> {
+                        if (row.delivery != ack.status) dao.delivery(row.id, ack.status)
+                    }
+                    ack.status == "missing" -> {
+                        if (row.processing) dao.delivery(row.id, "")
+                        continue
+                    }
+                    else -> throw IOException("Invalid inbox receipt")
+                }
+                progress++
+            }
+        }
+        if (rows.any { it.photoPending }) scheduler.pictures()
+        return progress
+    }
+
+    private suspend fun legacySync(run: ContainerRun) {
+        while (true) {
+            verify(run)
+            val queue = dao.unsent(run.id)
             // A move is one atomic request. Wait for receipt acks before submitting it.
             val pending = when (val index = queue.indexOfFirst { it.moveJson.isNotEmpty() }) {
                 -1 -> queue
@@ -252,8 +467,7 @@ class ContainerSyncWorker @AssistedInject constructor(
             db.withTransaction {
                 for (row in pending) {
                     val ack = byId[row.id]
-                    val statuses = if (row.moveJson.isEmpty()) setOf("received", "duplicate", "review") else setOf("moved", "review")
-                    if (ack == null || ack.status !in statuses) {
+                    if (ack == null || !row.validFinal(ack.status)) {
                         retry = true
                         continue
                     }
@@ -262,23 +476,6 @@ class ContainerSyncWorker @AssistedInject constructor(
             }
             if (pending.any { it.photoPending }) scheduler.pictures()
             check(!retry)
-        }
-        run = requireNotNull(dao.run(run.id))
-        if ((run.ending || run.settled) && !run.finished && dao.pending(run.id).isEmpty()) {
-            verify(run)
-            val ack = api.post<RunAck>(
-                "${run.path}/finish",
-                run.headers,
-                buildJsonObject {
-                    put("run_id", run.id)
-                    put("token", run.token)
-                    put("device_id", run.device)
-                    put("last_seq", run.lastSeq)
-                },
-            )
-            verify(run)
-            check(ack.finished)
-            dao.finish(run.id, ack.settled)
         }
     }
 

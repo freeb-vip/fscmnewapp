@@ -499,6 +499,11 @@ private fun MoveLine(event: ContainerEvent) {
     }
     Text(stringResource(status, move.receipts.size), color = if (review) FscmDangerInk else FscmSuccessInk, fontWeight = FontWeight.Bold)
     Text(stringResource(R.string.cw_move_route, move.from, event.location), color = FscmInkSoft)
+    if (event.delivery == "conflict" || event.delivery == "blocked") {
+        Text(stringResource(R.string.cw_delivery_issue), color = FscmDangerInk)
+    } else if (event.processing) {
+        Text(stringResource(R.string.cw_processing), color = FscmWarningInk)
+    }
 }
 
 @Composable
@@ -584,6 +589,7 @@ private fun ContainerFilters(state: ContainerWorkState, vm: ContainerWorkViewMod
         ContainerTab.Missing to (R.string.cw_missing to p.missing.size),
         ContainerTab.Exceptions to (R.string.cw_exception_received to p.exceptions.size),
         ContainerTab.Extra to (R.string.cw_extra to p.extra.size),
+        ContainerTab.Processing to (R.string.cw_processing to p.processing.size),
         ContainerTab.Upload to (R.string.cw_upload to p.upload.size),
         ContainerTab.Review to (R.string.cw_review to p.review.size),
     )
@@ -610,8 +616,13 @@ private fun ContainerFilters(state: ContainerWorkState, vm: ContainerWorkViewMod
         }
         if (state.active) TextButton(onClick = onManage) { Text(stringResource(R.string.cw_manage)) }
     }
-    if (p.upload.isNotEmpty() || p.review.isNotEmpty()) {
+    if (p.upload.isNotEmpty() || p.processing.isNotEmpty() || p.review.isNotEmpty()) {
         FlowRow {
+            if (p.processing.isNotEmpty()) {
+                TextButton(onClick = { vm.tab(ContainerTab.Processing) }) {
+                    Text(stringResource(R.string.cw_processing) + " " + p.processing.size)
+                }
+            }
             if (p.upload.isNotEmpty()) {
                 TextButton(onClick = { vm.tab(ContainerTab.Upload) }) {
                     Text(stringResource(R.string.cw_upload) + " " + p.upload.size)
@@ -637,6 +648,7 @@ private fun LazyListScope.records(state: ContainerWorkState, vm: ContainerWorkVi
     }
     val events = when (state.tab) {
         ContainerTab.Exceptions -> p.duplicateAttempts
+        ContainerTab.Processing -> p.processing
         ContainerTab.Upload -> p.upload
         ContainerTab.Review -> p.review
         ContainerTab.Scan, ContainerTab.Recent -> state.events.take(30)
@@ -730,7 +742,11 @@ private fun EventLine(event: ContainerEvent, vm: ContainerWorkViewModel) {
     if (vm.state.value.active && event.reason.isBlank() && (duplicate || review) && event.id !in vm.state.value.progress.linkedSources) {
         TextButton(onClick = { vm.tab(ContainerTab.Missing, event) }) { Text(stringResource(R.string.cw_pick)) }
     }
-    if (event.pending) Text(stringResource(R.string.cw_upload), color = FscmWarningInk)
+    when {
+        event.delivery == "conflict" || event.delivery == "blocked" -> Text(stringResource(R.string.cw_delivery_issue), color = FscmDangerInk)
+        event.processing -> Text(stringResource(R.string.cw_processing), color = FscmWarningInk)
+        event.pending -> Text(stringResource(R.string.cw_upload), color = FscmWarningInk)
+    }
     if (event.photoPending) Text(stringResource(R.string.cw_photo_pending), color = FscmWarningInk)
     if (!event.pending && !event.photoPending) Text(stringResource(R.string.cw_uploaded), color = FscmSuccessInk)
 }

@@ -179,6 +179,22 @@ class CenterRouting @Inject constructor(
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val status = mutableStatus.asStateFlow()
     internal val failures = networkFailures.asSharedFlow()
+    private var retryInbox: (() -> Unit)? = null
+
+    // The upload worker already tried the next candidate and reconciled the
+    // event IDs. Notify only when that recovery failed, then wake once when
+    // the network or preferred route changes. WorkManager survives restarts.
+    @Synchronized
+    internal fun inboxUnavailable(wake: () -> Unit) {
+        retryInbox = wake
+        networkFailures.tryEmit(Unit)
+    }
+
+    @Synchronized
+    internal fun inboxAvailable() {
+        retryInbox = null
+    }
+
     internal val diagnosticsChanged = changes.asSharedFlow()
     private val businesses = mutableMapOf<Long, CenterBusiness>()
     private var selection: CenterSelection? = null
@@ -226,6 +242,12 @@ class CenterRouting @Inject constructor(
             testing = run.round != null,
             reason = policy.reason,
         )
+        if (effective != null && (old?.effective != next.effective || old?.networkSinceMs != next.networkSinceMs)) {
+            retryInbox?.let { wake ->
+                retryInbox = null
+                scope.launch { wake() }
+            }
+        }
         if (report) changes.tryEmit(Unit)
     }
 
@@ -429,10 +451,10 @@ class CenterRouting @Inject constructor(
         val response = try {
             route(req, run, chain.call())
         } catch (e: IOException) {
-            if (!chain.call().isCanceled() && req.isCenterBusiness(base)) networkFailures.tryEmit(Unit)
+            if (!chain.call().isCanceled() && req.isCenterBusiness(base) && !req.url.encodedPath.isInboundInbox()) networkFailures.tryEmit(Unit)
             throw e
         }
-        if (response.code in GATEWAY_FAILURES && req.isCenterBusiness(base)) networkFailures.tryEmit(Unit)
+        if (response.code in GATEWAY_FAILURES && req.isCenterBusiness(base) && !req.url.encodedPath.isInboundInbox()) networkFailures.tryEmit(Unit)
         if (response.isSuccessful && SystemClock.elapsedRealtime() >= due) refreshSoon()
         if (req.tag(retrofit2.Invocation::class.java) == null) {
             recordUse(req, response, s?.version ?: 0)
@@ -714,7 +736,19 @@ class CenterRouting @Inject constructor(
                 val routed = req.newBuilder().url(target).tag(CenterLine::class.java, line)
                     .tag(CenterAttempt::class.java, attempt).build()
                 val res = exchange(state.client, routed, outer, timeout)
-                if (res.code !in GATEWAY_FAILURES) return res
+                if (res.code !in GATEWAY_FAILURES) {
+                    // Keep a truncated inbox response inside the route failure boundary.
+                    // The sender reconciles uncertain writes by event ID on the next line.
+                    if (res.isSuccessful && req.url.encodedPath.isInboundInbox()) {
+                        try {
+                            res.peekBody(2L shl 20)
+                        } catch (error: IOException) {
+                            res.close()
+                            throw error
+                        }
+                    }
+                    return res
+                }
                 failed(run, line)
                 if (!req.canChangeRoute(sent = true)) return res
                 res.close()

@@ -94,4 +94,6 @@
     <string name="cw_seal">ဤစက်အလုပ်ကို အဆုံးသတ်မည်</string>
     <string name="cw_queued">ပို့ရန် တောင်းဆိုပြီးပါပြီ။ ဆက်စကင်ဖတ်နိုင်သည်။</string>
     <string name="cw_products">ကုန်ပစ္စည်း</string>
+    <string name="cw_processing">ဗဟိုတွင် လုပ်ဆောင်နေသည်</string>
+    <string name="cw_delivery_issue">ဒေတာပို့၍ မရပါ။ စက်ရှိမှတ်တမ်းကို သိမ်းထားပြီး စီမံသူထံ ဆက်သွယ်ပါ။</string>
 </resources>

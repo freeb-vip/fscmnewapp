@@ -280,7 +280,7 @@ interface LocalInboundDao {
           COUNT(DISTINCT CASE WHEN e.status IN ('local','received') THEN e.plan END) AS collected,
           COUNT(DISTINCT CASE WHEN e.status='received' THEN e.plan END) AS received,
           COUNT(DISTINCT CASE WHEN e.status IN ('local','received') AND e.unplanned=1 THEN e.plan END) AS extra,
-          SUM(CASE WHEN e.pending=1 OR e.photoPending=1 THEN 1 ELSE 0 END) AS pending,
+          SUM(CASE WHEN (e.pending=1 AND e.delivery NOT IN ('queued','blocked')) OR e.photoPending=1 THEN 1 ELSE 0 END) AS pending,
           SUM(CASE WHEN e.status='review' AND NOT EXISTS (
               SELECT 1 FROM container_events a WHERE a.runId=r.id AND a.source=e.id AND a.status IN ('local','received')
           ) THEN 1 ELSE 0 END) AS review,

@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
-enum class ContainerTab { Scan, Recent, Collected, Missing, Exceptions, Extra, Upload, Review, Location, Move }
+enum class ContainerTab { Scan, Recent, Collected, Missing, Exceptions, Extra, Upload, Processing, Review, Location, Move }
 
 data class ContainerProgress(
     val receipts: Map<Long, ContainerEvent> = emptyMap(),
@@ -61,6 +61,7 @@ data class ContainerProgress(
     val duplicateAttempts: List<ContainerEvent> = emptyList(),
     val linkedSources: Set<String> = emptySet(),
     val locationCounts: Map<String, Int> = emptyMap(),
+    val processing: List<ContainerEvent> = emptyList(),
     val upload: List<ContainerEvent> = emptyList(),
     val review: List<ContainerEvent> = emptyList(),
 )
@@ -84,7 +85,8 @@ internal fun containerProgress(catalog: ContainerCatalog, events: List<Container
         duplicateAttempts = events.filter { it.status == "duplicate" },
         linkedSources = linked,
         locationCounts = received.values.groupingBy { it.location.trim().uppercase() }.eachCount(),
-        upload = events.filter { it.pending || it.photoPending },
+        processing = events.filter { it.processing },
+        upload = events.filter { it.waitingUpload },
         review = events.filter { it.status == "review" && it.id !in linked },
     )
 }
@@ -141,7 +143,7 @@ internal fun ContainerWorkState.withReceipt(row: ContainerEvent): ContainerWorkS
             exceptions = if (row.reason.isNotBlank()) listOf(box) + progress.exceptions else progress.exceptions,
             linkedSources = if (row.source.isNotBlank()) progress.linkedSources + row.source else progress.linkedSources,
             locationCounts = progress.locationCounts + (bin to ((progress.locationCounts[bin] ?: 0) + 1)),
-            upload = if (row.pending || row.photoPending) listOf(row) + progress.upload else progress.upload,
+            upload = if (row.waitingUpload) listOf(row) + progress.upload else progress.upload,
             review = if (row.source.isNotBlank()) progress.review.filterNot { it.id == row.source } else progress.review,
         )
     }

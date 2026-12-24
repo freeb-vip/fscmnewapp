@@ -94,4 +94,6 @@
     <string name="cw_seal">End device work</string>
     <string name="cw_queued">Sync requested. You can keep scanning.</string>
     <string name="cw_products">Products</string>
+    <string name="cw_processing">Processing at center</string>
+    <string name="cw_delivery_issue">Sync blocked. Keep this record and contact an administrator.</string>
 </resources>

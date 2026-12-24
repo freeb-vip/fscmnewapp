@@ -50,6 +50,9 @@ internal fun Request.isCenterBusiness(base: HttpUrl): Boolean {
         !path.contains("/edge/terminals/") && !path.endsWith("/edge/nodes")
 }
 
+private val inboxPath = Regex("/mobile/app/inbound/sessions/[0-9]+/inbox(?:/receipts)?$")
+internal fun String.isInboundInbox() = inboxPath.containsMatchIn(this)
+
 internal fun Request.canChangeRoute(sent: Boolean) = !sent || method == "GET" || method == "HEAD"
 
 internal fun centerHttpClient(): OkHttpClient = OkHttpClient.Builder()

@@ -25,6 +25,7 @@ import com.google.samples.apps.nowinandroid.fscm.ui.withReceipt
 import com.google.samples.apps.nowinandroid.fscm.ui.withSnapshot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonPrimitive
@@ -32,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -42,6 +44,55 @@ private fun row(seq: Long, plan: Long, status: String = "local") =
     ContainerEvent("e$seq", "run", 7, 9, seq, "raw-$plan", plan, "A01", "2026-12-17T05:00:00Z", "Worker", status, plan > 2)
 
 class ContainerInboundTest {
+    @Test
+    fun batchWindowRespectsMovesBytesAndWeakRoutes() {
+        val records = (1L..1238).map { row(it, it) }
+        val window = DeliveryWindow()
+        assertEquals(50, containerBatch(records, window.limit).size)
+        repeat(3) { window.observe(100, false) }
+        assertEquals(100, containerBatch(records, window.limit).size)
+        window.observe(5000, true)
+        assertEquals(50, window.limit)
+        val big = records.take(100).map { it.copy(raw = "x".repeat(4096)) }
+        assertTrue(containerBatch(big, 100).size in 1..16)
+        val move = row(2, 0, "moving").copy(moveJson = Json.encodeToString(ContainerMove("A", listOf("e1"))))
+        assertEquals(1, containerBatch(listOf(records.first(), move), 50).size)
+        assertEquals(listOf(move), containerBatch(listOf(move, records.last()), 50))
+        assertTrue("/api/mobile/app/inbound/sessions/24/inbox/receipts".isInboundInbox())
+        assertFalse("/api/mobile/app/inbound/sessions/24/events".isInboundInbox())
+        assertFalse(move.validFinal("received"))
+        assertTrue(move.validFinal("moved"))
+        assertFalse(records.first().validFinal("queued"))
+    }
+
+    @Test
+    fun alternateRouteQueriesBeforeResendingMissingOnly() = runTest {
+        val rows = listOf(row(1, 1), row(2, 2))
+        val window = DeliveryWindow()
+        var calls = 0
+        val result = deliverContainerBatch(rows, window) { batch, lookup ->
+            when (++calls) {
+                1 -> throw IOException("lost after dispatch")
+                2 -> {
+                    assertTrue(lookup)
+                    assertEquals(rows, batch)
+                    listOf(ContainerAck("e1", "queued"), ContainerAck("e2", "missing"))
+                }
+                else -> {
+                    assertFalse(lookup)
+                    assertEquals(listOf(rows.last()), batch)
+                    listOf(ContainerAck("e2", "queued"))
+                }
+            }
+        }
+        assertEquals(3, calls)
+        assertEquals(25, window.limit)
+        assertTrue(result.all { it.status == "queued" })
+        assertFalse(FscmApiException("wrong scope", 403).retryInbox())
+        assertFalse(FscmApiException("conflict", 409).retryInbox())
+        assertTrue(FscmApiException("gateway", 504).retryInbox())
+    }
+
     private val first = ContainerBox(1, uid = "uid", label = "A", number = "N", sku = "S", supplier = "Alpha", quantity = 5, planned = true, eligible = true)
 
     @Test
@@ -339,11 +390,67 @@ class ContainerInboundTest {
 @RunWith(RobolectricTestRunner::class)
 class ContainerQueueTest {
     @Test
+    fun savedOnCenterStillAwaitsBusinessResultAndPhotoAfterRestart() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "inbox-" + java.util.UUID.randomUUID()
+        fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name)
+            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_26_27).build()
+        suspend fun withOpenDatabase(action: suspend (FscmDatabase) -> Unit) {
+            val database = open()
+            try {
+                action(database)
+            } finally {
+                database.close()
+            }
+        }
+        try {
+            withOpenDatabase { db ->
+                val dao = db.containerInbound()
+                dao.create(ContainerRun("run", 7, 9, 11, 2, "device", "W"))
+                db.withTransaction {
+                    for (i in 1L..1238) dao.add(row(i, i).copy(photoPending = i == 1L))
+                    dao.advance("run", 1238L)
+                }
+                val sql = db.openHelper.writableDatabase
+                sql.execSQL("ALTER TABLE container_events DROP COLUMN delivery")
+                sql.version = 26
+            }
+            withOpenDatabase { db ->
+                val dao = db.containerInbound()
+                var batches = 0
+                while (true) {
+                    val pending = dao.unsent("run")
+                    if (pending.isEmpty()) break
+                    db.withTransaction { pending.forEach { dao.delivery(it.id, "queued") } }
+                    batches++
+                }
+                assertEquals(13, batches)
+            }
+            withOpenDatabase { db ->
+                val dao = db.containerInbound()
+                assertTrue(dao.unsent("run").isEmpty())
+                assertEquals(100, dao.processing("run").size)
+                assertEquals("e1", dao.pictures("run").single().id)
+                val event = requireNotNull(dao.event("e2"))
+                assertTrue(event.processing)
+                assertFalse(event.waitingUpload)
+                assertTrue(event.pending)
+                dao.ack("e2", "duplicate", 2L, "A", "Worker", "", false, "")
+                assertFalse(requireNotNull(dao.event("e2")).processing)
+                assertEquals(1238L, requireNotNull(dao.run("run")).lastSeq)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
     fun upgradeAndReopenKeepSequencesDraftsAndPendingPhotosSeparate() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val name = "container-${java.util.UUID.randomUUID()}"
         fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries()
-            .addMigrations(CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26).build()
+            .addMigrations(CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26, CONTAINER_MIGRATION_26_27).build()
         suspend fun withDatabase(action: suspend (FscmDatabase) -> Unit) {
             val database = open()
             try {
