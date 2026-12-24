@@ -88,7 +88,15 @@
     <string name="cw_already_received">လက်ခံပြီးသား</string>
     <string name="cw_not_eligible">ဤပုံးကို လက်ခံ၍မရပါ</string>
     <string name="cw_not_exception">ခြွင်းချက်အဖြစ် လက်ခံ၍မရပါ</string>
-    <string name="cw_draft_exists">ခြွင်းချက်မူကြမ်းကို အရင် အပြီးသတ်ပါ သို့မဟုတ် ပယ်ပါ</string>
+    <string name="cw_saved_draft">မူကြမ်း %1$s · ဓာတ်ပုံ %2$d ပုံ</string>
+    <string name="cw_discard_confirm">မူကြမ်းနှင့် ၎င်း၏ဓာတ်ပုံ %1$d ပုံကို ဖျက်မလား။ သိမ်းထားသော စကင်မှတ်တမ်းနှင့် တင်ပြီးသက်သေများ ကျန်ရှိမည်။</string>
+    <string name="cw_stale_draft">ဤပုံးကို လက်ခံပြီးပါပြီ သို့မဟုတ် ရွေး၍မရပါ။ မူကြမ်းမဖျက်မီ စစ်ဆေးပါ။</string>
+    <string name="cw_review_totals">စကင် %1$d ကြိမ် · %2$d အုပ်စု။ ပုံးတိုင်းကို စစ်ဆေးပါ။</string>
+    <string name="cw_show_scans">စကင် %1$d ကြိမ်လုံး ပြရန်</string>
+    <string name="cw_collapse">စကင် %1$d ကြိမ်ကို ခေါက်ရန်</string>
+    <string name="cw_supervisor">မူရင်းအော်ဒါကို ကြီးကြပ်သူ စစ်ဆေးရန် လိုသည်။ အခြားပုံးတံဆိပ်ဖြင့် မအစားထိုးပါနှင့်။</string>
+    <string name="cw_check_label">ကုန်ပစ္စည်းကုဒ် သို့မဟုတ် နေရာအစား ပုံးတံဆိပ်ကို စစ်ပါ။ ပစ္စည်းနှင့် အရေအတွက်စစ်ပြီးမှ မရသေးသောပုံးကို ရွေးပါ။</string>
+    <string name="cw_resolved">စစ်ဆေးပြီးပါပြီ</string>
     <string name="cw_all_collected">ဤကုန်သေတ္တာကြီးအတွက် စီစဉ်ထားသည့် ပုံးအားလုံးကို ကောက်ယူပြီးပါပြီ</string>
     <string name="cw_manage">စီမံရန်</string>
     <string name="cw_seal">ဤစက်အလုပ်ကို အဆုံးသတ်မည်</string>

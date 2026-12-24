@@ -88,7 +88,15 @@
     <string name="cw_already_received">Already received</string>
     <string name="cw_not_eligible">Cannot receive this carton</string>
     <string name="cw_not_exception">Exception receipt unavailable</string>
-    <string name="cw_draft_exists">Finish or discard the exception draft first</string>
+    <string name="cw_saved_draft">Draft for %1$s · %2$d photos</string>
+    <string name="cw_discard_confirm">Discard this draft and its %1$d photos? Saved scans and uploaded evidence will be kept.</string>
+    <string name="cw_stale_draft">This carton is no longer available. Check its status before discarding this draft.</string>
+    <string name="cw_review_totals">%1$d scans · %2$d groups. Check the physical cartons individually.</string>
+    <string name="cw_show_scans">Show all %1$d scans</string>
+    <string name="cw_collapse">Collapse %1$d scans</string>
+    <string name="cw_supervisor">Ask a supervisor to check the original order. Do not substitute another label.</string>
+    <string name="cw_check_label">Check the carton label, not the SKU or location. Only select a missing carton after verifying its contents.</string>
+    <string name="cw_resolved">Review closed</string>
     <string name="cw_all_collected">All planned cartons collected for this container</string>
     <string name="cw_manage">Manage</string>
     <string name="cw_seal">End device work</string>

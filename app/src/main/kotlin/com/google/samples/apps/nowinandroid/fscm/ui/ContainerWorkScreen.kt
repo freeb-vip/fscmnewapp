@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -280,6 +279,7 @@ fun InboundSessionScreen(
                         }
                         item {
                             ContainerFilters(state, vm) { management = !management }
+                            if (state.active && run.draft != null) DraftNotice(state, vm)
                         }
                         if (management && working) {
                             item {
@@ -365,17 +365,12 @@ fun InboundSessionScreen(
                 } else if (draft != null && step == ExceptionStep.Confirm) {
                     Button(
                         onClick = vm::confirm,
-                        enabled = enabled && state.catalog?.plans?.get(draft.plan)?.exceptionEligible == true,
+                        enabled = enabled && state.progress.missing.any { it.plan == draft.plan && it.exceptionEligible },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                     ) { Text(stringResource(R.string.cw_confirm), style = MaterialTheme.typography.titleMedium) }
                 }
                 if (draft != null) {
-                    Button(
-                        onClick = { vm.draft(null) },
-                        enabled = enabled,
-                        colors = ButtonDefaults.buttonColors(containerColor = FscmDangerInk),
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
-                    ) { Text(stringResource(R.string.cw_discard), fontWeight = FontWeight.Bold) }
+                    DiscardDraft(draft, vm, enabled)
                 } else if (working && !scanning && !choosingBox) {
                     ReturnToScanButton(enabled = !state.savingMove) { vm.returnToScan() }
                 }
@@ -422,7 +417,7 @@ private fun ScanHeader(state: ContainerWorkState, vm: ContainerWorkViewModel) {
     val run = state.run ?: return
     val container = state.selected ?: return
     val reference = state.latest?.takeIf {
-        state.error == null && it.moveJson.isEmpty() && !it.accepted && it.reason.isBlank() && it.id !in state.progress.linkedSources
+        state.error == null && it.canPickBox && it.id !in state.progress.linkedSources
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -483,9 +478,7 @@ private fun ScanSummary(state: ContainerWorkState, vm: ContainerWorkViewModel) {
             LatestCarton(event, state.catalog?.plans?.get(event.plan))
         }
     }
-    if (run.draft != null) {
-        TextButton(onClick = { vm.edit(true) }) { Text(stringResource(R.string.cw_resume)) }
-    }
+    if (run.draft != null) DraftNotice(state, vm)
 }
 
 @Composable
@@ -521,6 +514,7 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
     }
     val status = when {
         duplicate -> R.string.cw_dup
+        event.status == "resolved" -> R.string.cw_resolved
         event.isExceptionReceipt -> R.string.cw_exception_success
         event.accepted -> R.string.cw_scan_success
         else -> R.string.cw_review
@@ -567,6 +561,7 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
             Text(stringResource(R.string.cw_pieces, box.quantity), style = MaterialTheme.typography.headlineLarge, color = FscmBrandDeep, fontWeight = FontWeight.Bold)
         }
     }
+    if (event.status == "review") ReviewHint(event)
     val label = box?.code?.takeIf { it.isNotBlank() } ?: event.raw
     if (label.isNotBlank()) Text(label, color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
 }
@@ -680,8 +675,32 @@ private fun LazyListScope.records(state: ContainerWorkState, vm: ContainerWorkVi
     if (state.tab == ContainerTab.Exceptions && events.isNotEmpty()) {
         item { Text(stringResource(R.string.cw_duplicate_attempts), color = FscmInkSoft, fontWeight = FontWeight.Bold) }
     }
-    items(events, key = { it.id }) { event ->
-        FscmCard(Modifier.fillMaxWidth(), padding = 12) { EventLine(event, vm) }
+    if (state.tab == ContainerTab.Review && events.isNotEmpty()) {
+        val groups = events.reviewGroups()
+        item { Text(stringResource(R.string.cw_review_totals, events.size, groups.size), color = FscmInkSoft) }
+        groups.forEach { rows ->
+            item(key = rows.first().id) {
+                FscmCard(Modifier.fillMaxWidth(), padding = 12) {
+                    EventLine(rows.first(), vm)
+                    if (rows.size > 1) {
+                        var expanded by remember(rows.first().id) { mutableStateOf(false) }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(stringResource(if (expanded) R.string.cw_collapse else R.string.cw_show_scans, rows.size))
+                        }
+                        if (expanded) {
+                            rows.drop(1).forEach { event ->
+                                HorizontalDivider()
+                                EventLine(event, vm)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        items(events, key = { it.id }) { event ->
+            FscmCard(Modifier.fillMaxWidth(), padding = 12) { EventLine(event, vm) }
+        }
     }
     if (events.isEmpty() && boxes.isNullOrEmpty()) item { Text(stringResource(R.string.cw_no_data), color = FscmInkSoft) }
 }
@@ -734,12 +753,17 @@ private fun EventLine(event: ContainerEvent, vm: ContainerWorkViewModel) {
     val status = when {
         duplicate -> R.string.cw_dup
         review -> R.string.cw_review
+        event.status == "resolved" -> R.string.cw_resolved
         event.pending -> R.string.cw_local
         else -> R.string.cw_processed
     }
     Text(stringResource(status) + if (duplicate) "" else " · " + event.location, color = color)
     if (duplicate) Text(firstReceiptInfo(event), color = color)
-    if (vm.state.value.active && event.reason.isBlank() && (duplicate || review) && event.id !in vm.state.value.progress.linkedSources) {
+    if (review) {
+        Text("#${event.seq} · " + localScanTime(event.at), color = FscmInkSoft)
+        ReviewHint(event)
+    }
+    if (vm.state.value.active && event.canPickBox && event.id !in vm.state.value.progress.linkedSources) {
         TextButton(onClick = { vm.tab(ContainerTab.Missing, event) }) { Text(stringResource(R.string.cw_pick)) }
     }
     when {
@@ -770,6 +794,9 @@ private fun ExceptionEditor(state: ContainerWorkState, draft: ContainerDraft, vm
         }
         LinearProgressIndicator(progress = { number / 4f }, modifier = Modifier.fillMaxWidth())
         BoxLine(box)
+        if (state.progress.missing.none { it.plan == draft.plan } || !box.exceptionEligible) {
+            Text(stringResource(R.string.cw_stale_draft), color = FscmDangerInk)
+        }
         HorizontalDivider()
         when (step) {
             ExceptionStep.Reason -> {
@@ -888,6 +915,50 @@ private fun DraftActions(state: ContainerWorkState, draft: ContainerDraft, vm: C
                 }) { Text(stringResource(R.string.common_confirm)) }
             },
             dismissButton = { TextButton(onClick = { reset = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun ReviewHint(event: ContainerEvent) {
+    if (event.message.isNotBlank()) Text(event.message, color = FscmWarningInk)
+    if (event.needsSupervisor) {
+        Text(stringResource(R.string.cw_supervisor), color = FscmWarningInk)
+    } else if (event.reason.isBlank() && event.plan == 0L) {
+        Text(stringResource(R.string.cw_check_label), color = FscmInkSoft)
+    }
+}
+
+@Composable
+internal fun DraftNotice(state: ContainerWorkState, vm: ContainerWorkViewModel) {
+    val draft = state.run?.draft ?: return
+    val label = state.catalog?.plans?.get(draft.plan)?.code?.ifBlank { null } ?: "#${draft.plan}"
+    FscmCard(Modifier.fillMaxWidth(), padding = 12) {
+        Text(stringResource(R.string.cw_saved_draft, label, draft.photos.size), color = FscmWarningInk, fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.edit(true) }, enabled = !state.processingPhoto) { Text(stringResource(R.string.cw_resume)) }
+            DiscardDraft(draft, vm, !state.processingPhoto)
+        }
+    }
+}
+
+@Composable
+private fun DiscardDraft(draft: ContainerDraft, vm: ContainerWorkViewModel, enabled: Boolean) {
+    var confirm by remember(draft) { mutableStateOf(false) }
+    TextButton(onClick = { confirm = true }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.cw_discard), color = FscmDangerInk, fontWeight = FontWeight.Bold)
+    }
+    if (confirm) {
+        ScanAwareAlertDialog(
+            onDismissRequest = { confirm = false },
+            text = { Text(stringResource(R.string.cw_discard_confirm, draft.photos.size)) },
+            confirmButton = {
+                Button(onClick = {
+                    confirm = false
+                    if (vm.state.value.run?.draft == draft) vm.draft(null)
+                }, enabled = enabled) { Text(stringResource(R.string.cw_discard)) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }

@@ -66,6 +66,7 @@ internal data class ContainerAck(
     @SerialName("scanned_at") val at: String = "",
     val message: String = "",
     val unplanned: Boolean = false,
+    val resolved: Boolean = false,
 )
 
 @Serializable
@@ -164,6 +165,14 @@ class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Co
     internal suspend fun <T> serialized(photos: Boolean, action: suspend () -> T): T =
         (if (photos) photoLock else dataLock).withLock { action() }
 
+    fun review(id: String) {
+        val task = OneTimeWorkRequestBuilder<ContainerSyncWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(workDataOf("review" to id))
+            .build()
+        workManager.enqueueUniqueWork("inbound-review-$id", ExistingWorkPolicy.KEEP, task)
+    }
+
     fun uploadNow() {
         for (photo in listOf(false, true)) {
             val task = OneTimeWorkRequestBuilder<ContainerSyncWorker>()
@@ -244,9 +253,13 @@ class ContainerSyncWorker @AssistedInject constructor(
         val user = session.user?.id ?: return Result.success()
         val ns = session.currentNamespace?.id ?: return Result.success()
         var retry = false
+        val review = inputData.getString("review")
         for (run in dao.all(user, ns)) {
+            if (review != null && run.id != review) continue
             try {
-                if (inputData.getBoolean("photos", false)) {
+                if (review != null) {
+                    refreshReviews(run)
+                } else if (inputData.getBoolean("photos", false)) {
                     for (event in dao.pictures(run.id)) {
                         try {
                             uploadEvidence(run, event)
@@ -256,12 +269,17 @@ class ContainerSyncWorker @AssistedInject constructor(
                             retry = true
                         }
                     }
-                } else if (run.needsSync()) {
-                    sync(run)
+                } else {
+                    if (run.needsSync()) sync(run)
+                    if (inputData.getBoolean("manual", false)) scheduler.review(run.id)
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (review != null) {
+                    if (error.retryInbox() && runAttemptCount < 2) retry = true
+                    continue
+                }
                 if (error.retryInbox()) api.centerRouting.inboxUnavailable(scheduler::uploadNow)
                 // Registration conflicts are not authoritative settlement acknowledgements.
                 retry = true
@@ -277,6 +295,19 @@ class ContainerSyncWorker @AssistedInject constructor(
     private suspend fun verify(run: ContainerRun) {
         val session = sessions.current()
         check(!session.isOffline && session.user?.id == run.userId && session.currentNamespace?.id == run.namespaceId)
+    }
+
+    // Only a confirmed, final supervisor decision can retire a review.
+    // Never put an already acknowledged observation back into the upload queue.
+    private suspend fun refreshReviews(run: ContainerRun) {
+        if (run.token.isBlank()) return
+        for (rows in dao.openReviews(run.id).chunked(100)) {
+            val replies = postInbox(run, rows, lookup = true, full = false)
+            verify(run)
+            db.withTransaction {
+                replies.filter { it.resolved && it.status == "review" }.forEach { dao.resolveReview(run.id, it.event) }
+            }
+        }
     }
 
     private suspend fun sync(initial: ContainerRun) {

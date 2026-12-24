@@ -111,6 +111,9 @@ internal fun MissingCartons(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             state.error?.let { error -> item { Text(error.resolve(), color = FscmWarningInk) } }
+            if (state.run?.draft != null) {
+                item { DraftNotice(state, vm) }
+            }
             if (groups.isEmpty()) {
                 item { Text(stringResource(if (missing.isEmpty()) R.string.cw_all_collected else R.string.cw_no_data), color = FscmInkSoft) }
             }
@@ -127,7 +130,11 @@ internal fun MissingCartons(
                     items(group.boxes, key = { "detail-${it.plan}" }) { box ->
                         MissingCartonLine(box, state.run?.draft != null) {
                             keyboard?.hide()
-                            vm.draft(ContainerDraft(box.plan, "", reference?.raw.orEmpty(), reference?.id.orEmpty()))
+                            if (state.run?.draft != null) {
+                                vm.edit(true)
+                            } else {
+                                vm.draft(ContainerDraft(box.plan, "", reference?.raw.orEmpty(), reference?.id.orEmpty()))
+                            }
                         }
                     }
                 }
@@ -203,7 +210,6 @@ private fun MissingCartonLine(box: ContainerBox, hasDraft: Boolean, onException:
         !box.inContainer -> R.string.cw_other_container
         !box.eligible -> R.string.cw_not_eligible
         !box.exceptionEligible -> R.string.cw_not_exception
-        hasDraft -> R.string.cw_draft_exists
         else -> null
     }
     FscmCard(Modifier.fillMaxWidth().padding(start = 12.dp), padding = 10) {
@@ -220,7 +226,7 @@ private fun MissingCartonLine(box: ContainerBox, hasDraft: Boolean, onException:
             }
             if (unavailable == null) {
                 FilledTonalButton(onClick = onException, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.cw_exception))
+                    Text(stringResource(if (hasDraft) R.string.cw_resume else R.string.cw_exception))
                 }
             } else {
                 Text(stringResource(unavailable), color = FscmWarningInk)

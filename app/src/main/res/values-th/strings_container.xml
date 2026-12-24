@@ -88,7 +88,15 @@
     <string name="cw_already_received">รับสินค้าแล้ว</string>
     <string name="cw_not_eligible">รับกล่องนี้เข้าคลังไม่ได้</string>
     <string name="cw_not_exception">รับเข้ากรณีพิเศษไม่ได้</string>
-    <string name="cw_draft_exists">ทำรายการกรณีพิเศษให้เสร็จหรือทิ้งแบบร่างก่อน</string>
+    <string name="cw_saved_draft">แบบร่าง %1$s · รูป %2$d รูป</string>
+    <string name="cw_discard_confirm">ยกเลิกแบบร่างและลบรูปในแบบร่าง %1$d รูปหรือไม่ รายการสแกนและหลักฐานที่อัปโหลดแล้วจะยังอยู่</string>
+    <string name="cw_stale_draft">กล่องนี้รับแล้วหรือเลือกไม่ได้ โปรดตรวจสอบก่อนยกเลิกแบบร่าง</string>
+    <string name="cw_review_totals">สแกน %1$d ครั้ง · %2$d กลุ่ม โปรดตรวจทีละกล่อง</string>
+    <string name="cw_show_scans">แสดงการสแกนทั้ง %1$d ครั้ง</string>
+    <string name="cw_collapse">ย่อการสแกน %1$d ครั้ง</string>
+    <string name="cw_supervisor">ให้หัวหน้างานตรวจสอบใบสั่งเดิม ห้ามใช้ฉลากกล่องอื่นแทน</string>
+    <string name="cw_check_label">ตรวจฉลากกล่อง อย่าสแกนรหัสสินค้าหรือตำแหน่ง ตรวจของและจำนวนก่อนเลือกกล่องที่ยังไม่ได้รับ</string>
+    <string name="cw_resolved">ตรวจสอบแล้ว</string>
     <string name="cw_all_collected">รับกล่องตามแผนของตู้นี้ครบแล้ว</string>
     <string name="cw_manage">จัดการ</string>
     <string name="cw_seal">จบงานเครื่องนี้</string>

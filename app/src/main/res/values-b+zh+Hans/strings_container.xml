@@ -88,7 +88,15 @@
     <string name="cw_already_received">已收货</string>
     <string name="cw_not_eligible">不可入库</string>
     <string name="cw_not_exception">不支持异常入库</string>
-    <string name="cw_draft_exists">请先处理异常草稿</string>
+    <string name="cw_saved_draft">已有草稿 · %1$s · %2$d 张照片</string>
+    <string name="cw_discard_confirm">终止这份草稿并删除草稿内的 %1$d 张照片？已保存的扫码和已上传的凭证会保留。</string>
+    <string name="cw_stale_draft">目标箱已收货或不再可选，请核对后再决定是否终止草稿。</string>
+    <string name="cw_review_totals">%1$d 次扫码 · %2$d 组，请逐箱核对实物</string>
+    <string name="cw_show_scans">展开全部 %1$d 次扫码</string>
+    <string name="cw_collapse">收起 %1$d 次扫码</string>
+    <string name="cw_supervisor">请主管核对箱唛原单，不要改选其他箱唛顶替。</string>
+    <string name="cw_check_label">请核对箱唛，避免误扫商品码或库位。确认实物和装量后再选未采集箱。</string>
+    <string name="cw_resolved">已核实处理</string>
     <string name="cw_all_collected">本柜计划箱唛已全部采集</string>
     <string name="cw_manage">管理</string>
     <string name="cw_seal">结束本机作业</string>

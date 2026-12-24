@@ -21,6 +21,7 @@ import androidx.room.withTransaction
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerTab
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerWorkState
 import com.google.samples.apps.nowinandroid.fscm.ui.containerProgress
+import com.google.samples.apps.nowinandroid.fscm.ui.reviewGroups
 import com.google.samples.apps.nowinandroid.fscm.ui.withReceipt
 import com.google.samples.apps.nowinandroid.fscm.ui.withSnapshot
 import kotlinx.coroutines.flow.first
@@ -44,6 +45,22 @@ private fun row(seq: Long, plan: Long, status: String = "local") =
     ContainerEvent("e$seq", "run", 7, 9, seq, "raw-$plan", plan, "A01", "2026-12-17T05:00:00Z", "Worker", status, plan > 2)
 
 class ContainerInboundTest {
+    @Test
+    fun repeatedReviewEvidenceStaysSelectableWithoutRelabellingRecognizedCartons() {
+        val known = row(1, 9, "review").copy(pending = false)
+        val unknown = row(2, 0, "review").copy(pending = false)
+        val again = unknown.copy(id = "e3", seq = 3)
+        assertTrue(known.needsSupervisor)
+        assertFalse(known.canPickBox)
+        assertTrue(unknown.canPickBox)
+        assertFalse(unknown.copy(status = "resolved").canPickBox)
+        assertFalse(unknown.copy(reason = "damaged").canPickBox)
+        assertTrue(known.copy(status = "duplicate").canPickBox)
+        assertEquals(listOf(listOf(again, unknown), listOf(known)), listOf(again, known, unknown).reviewGroups())
+        assertTrue(Json.decodeFromString<ContainerAck>("""{"event_id":"x","status":"review","resolved":true}""").resolved)
+        assertFalse(Json.decodeFromString<ContainerAck>("""{"event_id":"x","status":"review"}""").resolved)
+    }
+
     @Test
     fun batchWindowRespectsMovesBytesAndWeakRoutes() {
         val records = (1L..1238).map { row(it, it) }
@@ -505,7 +522,18 @@ class ContainerQueueTest {
                 assertNull(dao.first(7, 9, 2))
                 assertEquals("B", dao.event("e2")?.firstLocation)
                 assertEquals(102, dao.events("run").first().size)
-                dao.draft("run", "")
+                assertEquals(0, dao.replaceDraft("run", "", ""))
+                assertEquals(draft, dao.run("run")?.draft)
+                assertEquals(1, dao.replaceDraft("run", run.draftJson, ""))
+                assertEquals(0, dao.replaceDraft("run", run.draftJson, run.draftJson))
+                dao.ack("e3", "review", 3, "", "", "", true, "check")
+                assertEquals(listOf("e3"), dao.openReviews("run").map { it.id })
+                dao.resolveReview("other", "e3")
+                assertEquals("review", dao.event("e3")?.status)
+                dao.resolveReview("run", "e3")
+                assertTrue(dao.openReviews("run").isEmpty())
+                assertEquals("resolved", dao.event("e3")?.status)
+                assertFalse(requireNotNull(dao.event("e3")).accepted)
                 assertEquals(1, dao.end("run"))
                 assertEquals(0, dao.end("run"))
                 dao.create(ContainerRun("reopened", 7, 9, 11, 2, "device", "W", cycle = 1))

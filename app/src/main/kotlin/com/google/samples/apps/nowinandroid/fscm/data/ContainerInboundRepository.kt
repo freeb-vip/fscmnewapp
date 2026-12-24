@@ -205,6 +205,7 @@ class ContainerInboundRepository @Inject constructor(
                 ?: ContainerRun(userId = key.user, namespaceId = key.ns, sessionId = key.session, containerId = container.id, device = identity.deviceId(), warehouse = info.warehouse, cycle = info.cycle, settled = container.settled || info.status == "completed").also { dao.create(it) }
         }
         if (run.needsSync()) scheduler.kick()
+        if (run.token.isNotBlank() && dao.openReviews(run.id).isNotEmpty()) scheduler.review(run.id)
         return run
     }
 
@@ -437,7 +438,10 @@ class ContainerInboundRepository @Inject constructor(
 
     suspend fun saveDraft(run: ContainerRun, draft: ContainerDraft?) {
         val current = active(run)
-        dao.draft(run.id, draft?.let { Json.encodeToString(it) }.orEmpty())
+        // A delayed tap, capture callback or discard must never replace newer evidence.
+        check(current.draftJson == run.draftJson)
+        check(current.draft == null || draft == null || current.draft?.plan == draft.plan)
+        check(dao.replaceDraft(run.id, run.draftJson, draft?.let { Json.encodeToString(it) }.orEmpty()) == 1)
         current.draft?.photos.orEmpty().filterNot { it in draft?.photos.orEmpty() }.forEach { photoFile(run, it.id).delete() }
     }
 

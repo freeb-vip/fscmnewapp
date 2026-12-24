@@ -172,6 +172,8 @@ data class ContainerEvent(
     val processing: Boolean get() = pending && (delivery == "queued" || delivery == "blocked")
     val waitingUpload: Boolean get() = pending && !processing || photoPending
     val accepted: Boolean get() = status == "received" || status == "local"
+    val needsSupervisor: Boolean get() = status == "review" && !pending && plan > 0 && reason.isBlank() && moveJson.isEmpty()
+    val canPickBox: Boolean get() = reason.isBlank() && moveJson.isEmpty() && (status == "duplicate" || status == "review" && !needsSupervisor)
 }
 
 @Serializable
@@ -262,6 +264,15 @@ interface ContainerInboundDao {
 
     @Query("UPDATE container_runs SET batchAfter=CASE WHEN location<>:location THEN lastSeq ELSE batchAfter END, location=:location WHERE id=:id")
     suspend fun locate(id: String, location: String)
+
+    @Query("UPDATE container_runs SET draftJson=:draft WHERE id=:id AND draftJson=:expected AND ending=0 AND settled=0 AND finished=0")
+    suspend fun replaceDraft(id: String, expected: String, draft: String): Int
+
+    @Query("SELECT * FROM container_events WHERE runId=:id AND pending=0 AND status='review' AND reason='' AND moveJson='' ORDER BY seq")
+    suspend fun openReviews(id: String): List<ContainerEvent>
+
+    @Query("UPDATE container_events SET status='resolved' WHERE runId=:run AND id=:event AND status='review' AND pending=0 AND reason='' AND moveJson=''")
+    suspend fun resolveReview(run: String, event: String)
 
     @Query("UPDATE container_runs SET draftJson=:draft WHERE id=:id")
     suspend fun draft(id: String, draft: String)

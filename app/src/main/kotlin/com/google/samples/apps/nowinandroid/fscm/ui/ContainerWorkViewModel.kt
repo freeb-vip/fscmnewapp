@@ -71,6 +71,10 @@ private fun ContainerCatalog.receivedBox(event: ContainerEvent): ContainerBox {
     return box.copy(location = event.location, operator = event.operator, scannedAt = event.at, unplanned = event.unplanned, reason = event.reason)
 }
 
+// Keep every observation individually selectable. A repeated code is not proof of one physical carton.
+internal fun List<ContainerEvent>.reviewGroups(): List<List<ContainerEvent>> =
+    groupBy { Triple(it.raw.ifBlank { it.id }, it.plan, it.reason) }.values.toList()
+
 internal fun containerProgress(catalog: ContainerCatalog, events: List<ContainerEvent>): ContainerProgress {
     val linked = events.filter { it.accepted && it.source.isNotBlank() }.mapTo(mutableSetOf()) { it.source }
     val received = catalog.boxes.filter { it.receivedHere }.associateBy { it.plan }.toMutableMap()
@@ -424,14 +428,20 @@ class ContainerWorkViewModel @Inject constructor(
     }
 
     fun draft(draft: ContainerDraft?) {
-        val run = state.value.run ?: return
+        val snapshot = state.value
+        val run = snapshot.run ?: return
+        if (!snapshot.active || snapshot.processingPhoto) return
+        if (!snapshot.editing && run.draft != null && draft != null) {
+            edit(true)
+            return
+        }
         enqueue {
             repository.saveDraft(run, draft)
             mutable.update {
                 when {
                     it.run?.id != run.id -> it
-                    draft == null -> it.toScanner().copy(run = it.run.copy(draftJson = ""))
-                    else -> it.copy(editing = true, error = null)
+                    draft == null -> it.copy(run = it.run.copy(draftJson = ""), editing = false, error = null)
+                    else -> it.copy(run = it.run.copy(draftJson = kotlinx.serialization.json.Json.encodeToString(draft)), editing = true, error = null)
                 }
             }
         }
