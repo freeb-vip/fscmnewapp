@@ -86,7 +86,7 @@ internal fun MissingCartons(
     var expanded by rememberSaveable(state.run?.id, reference?.id, search) {
         mutableStateOf(groups.firstOrNull { it.recommended }?.key)
     }
-    LaunchedEffect(search) { list.scrollToItem(0) }
+    LaunchedEffect(search, state.error) { list.scrollToItem(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val back = {
         keyboard?.hide()

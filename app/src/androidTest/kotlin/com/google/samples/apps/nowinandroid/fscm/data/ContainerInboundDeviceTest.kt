@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -71,6 +72,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -85,7 +87,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ContainerInboundDeviceTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    // Room and the scanner publish on IO. Drive recomposition on the test clock
+    // instead of resuming a UI frame inline on the publishing thread.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>(effectContext = StandardTestDispatcher())
 
     @Test
     fun largeTypeUsesTwoRowsAndRetainsPlannedShortage() {
@@ -194,6 +200,58 @@ class ContainerInboundDeviceTest {
                 val dao = db.containerInbound()
                 dao.create(run)
                 repo.capture(run, catalog, "A-03-02")
+                suspend fun blocked(code: String, expected: InboundClientError) {
+                    val failure = runCatching { repo.capture(run, catalog, code) }.exceptionOrNull()
+                    assertEquals(expected, (failure as? InboundClientException)?.reason, code)
+                    assertTrue(dao.pending(run.id).isEmpty())
+                    assertEquals(0L, dao.run(run.id)?.lastSeq)
+                }
+                db.localSkuCatalogDao().insert(
+                    listOf(LocalSkuCatalogEntity(2, 3, "TB48-12-grid", 88, "Item", "", 55, "TB48", "Product", aliasesJson = """["123456789012"]""")),
+                )
+                blocked("TX204-Pink", InboundClientError.ProductInsteadOfBox)
+                blocked("tb48-12-GRID", InboundClientError.ProductInsteadOfBox)
+                blocked("123456789012", InboundClientError.ProductInsteadOfBox)
+                blocked("https://example.org/item", InboundClientError.InvalidBoxLabel)
+                blocked("AA12345678BB,SKU=0", InboundClientError.InvalidBoxLabel)
+                assertEquals("A-03-02", dao.run(run.id)?.location)
+                val disabled = LocalWarehouseLocationEntity(2, 3, 10, 1, "WH", "WH", 1, "A", "A", "CLOSED", "", "storage", false, "", 1)
+                val foreign = disabled.copy(locationId = 11, warehouseId = 2, warehouseCode = "OTHER", code = "REMOTE", isActive = true)
+                db.warehouseLocationDao().upsertAll(listOf(disabled, foreign))
+                for (code in listOf(disabled.code, foreign.code, "FSCM-VIRTUAL-INBOUND")) {
+                    blocked(code, InboundClientError.RescanLocation)
+                    assertEquals("", dao.run(run.id)?.location)
+                    blocked(catalog.boxes.first().label, InboundClientError.RescanLocation)
+                    repo.capture(run, catalog, "A-03-02")
+                }
+                blocked("f1-a2-l01-0\r\n", InboundClientError.RescanLocation)
+                assertEquals("", dao.run(run.id)?.location)
+            }
+            reopen { db, repo ->
+                val dao = db.containerInbound()
+                val stale = run.copy(location = "A-03-02")
+                assertTrue(runCatching { repo.capture(stale, catalog, catalog.boxes.first().label) }.isFailure)
+                assertTrue(runCatching { repo.capture(stale, catalog, "ABCDEF123456") }.isFailure)
+                assertTrue(dao.snapshot(run.id).isEmpty())
+                assertEquals("", dao.run(run.id)?.location)
+                repo.capture(run, catalog, "A-03-02")
+                val separate = run.copy(id = UUID.randomUUID().toString(), containerId = 6, location = "A-05-03")
+                dao.create(separate)
+                val review = requireNotNull(repo.capture(separate, catalog, "ABCDEF123456"))
+                assertEquals("review", review.status)
+                assertEquals("ABCDEF123456", review.raw)
+                assertEquals("A-05-03", review.location)
+                val repeated = runCatching { repo.capture(separate, catalog, "ABCDEF123456\n") }.exceptionOrNull()
+                assertEquals(InboundClientError.RepeatedUnrecognizedBox, (repeated as? InboundClientException)?.reason)
+                assertEquals(listOf(review), dao.pending(separate.id))
+                assertEquals(1L, dao.run(separate.id)?.lastSeq)
+                repo.capture(separate, catalog, "A-06-01")
+                assertEquals(2L, repo.capture(separate, catalog, "ABCDEF123456")?.seq)
+                assertEquals("review", repo.capture(separate, catalog, "760255549871")?.status)
+                assertTrue(runCatching { repo.moveTarget(separate, "BAD-BIN") }.isFailure)
+                assertEquals("", dao.run(separate.id)?.location)
+                assertTrue(runCatching { repo.capture(separate, catalog, catalog.boxes.first().label) }.isFailure)
+                assertEquals(listOf(1L, 2L, 3L), dao.pending(separate.id).map { it.seq })
                 // Exercise a live workbench reader and an upload queue while writing.
                 val pressure = InstrumentationRegistry.getArguments().getString("pressure") == "1"
                 val readers = if (pressure) {
@@ -329,6 +387,11 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(app.getString(R.string.cw_end_search)).performClick()
                     assertEquals(100L, vm.state.value.run?.lastSeq)
                     assertEquals(ContainerTab.Missing, vm.state.value.tab)
+                    scan("TX204-Pink", KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.error != null }
+                    compose.onNodeWithText(app.getString(R.string.cw_product_instead_of_box)).assertIsDisplayed()
+                    assertEquals(100L, dao.run(run.id)?.lastSeq)
+                    assertEquals("A-03-02", dao.run(run.id)?.location)
                     scan(catalog.boxes[101].label, KeyEvent.KEYCODE_UNKNOWN)
                     compose.waitUntil(10000) {
                         vm.state.value.tab == ContainerTab.Scan && vm.state.value.latest?.plan == 102L && vm.state.value.progress.collected.size == 101
@@ -394,8 +457,14 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(change(2)).performClick()
                     compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Scan && vm.state.value.progress.locationCounts["A-03-02"] == 101 }
                     assertEquals(101, vm.state.value.progress.collected.size)
+                    val beforeInvalid = dao.run(run.id)?.lastSeq
+                    scan("K2-04-3", KeyEvent.KEYCODE_ENTER)
+                    vm.scan(catalog.boxes[100].label)
+                    compose.waitUntil(10000) { vm.state.value.run?.location == "" && vm.state.value.error != null }
+                    compose.onNodeWithText(app.getString(R.string.cw_rescan_location)).assertIsDisplayed()
                     scan("A-05-03", KeyEvent.KEYCODE_TAB)
-                    compose.waitUntil(10000) { vm.state.value.run?.location == "A-05-03" && vm.state.value.latest == null }
+                    compose.waitUntil(10000) { vm.state.value.run?.location == "A-05-03" && vm.state.value.latest == null && vm.state.value.error == null }
+                    assertEquals(beforeInvalid, dao.run(run.id)?.lastSeq)
                     compose.onNodeWithText("A-05-03").assertIsDisplayed()
                     compose.onNodeWithText(pieces).assertDoesNotExist()
                     snapshot("location")
@@ -456,12 +525,12 @@ class ContainerInboundDeviceTest {
                     awaitStep(ExceptionStep.Location)
                     snapshot("locate")
                     scan("BAD-BIN", KeyEvent.KEYCODE_ENTER)
-                    compose.waitUntil(5000) { vm.state.value.error != null }
+                    compose.waitUntil(5000) { vm.state.value.error != null && vm.state.value.run?.location == "" }
                     awaitStep(ExceptionStep.Location)
                     scan("A-06-01", KeyEvent.KEYCODE_TAB)
                     awaitStep(ExceptionStep.Confirm)
                     compose.onNodeWithText(app.getString(R.string.cw_target_location, "A-06-01")).assertIsDisplayed()
-                    assertEquals("A-05-03", vm.state.value.run?.location)
+                    assertEquals("", vm.state.value.run?.location)
                     compose.onNodeWithText(app.getString(R.string.cw_confirm)).assertIsEnabled()
                     snapshot("confirm")
                     compose.onNodeWithText(app.getString(R.string.common_more)).performClick()

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="cw_rescan_location">Location not set. Scan a valid location before continuing.</string>
+    <string name="cw_product_instead_of_box">This is a product SKU. Scan the carton label instead.</string>
+    <string name="cw_already_under_review">This label is already awaiting review. No new scan was saved.</string>
     <string name="cw_failed">Could not save. Check the location, access and available space.</string>
     <string name="cw_choose">Select a container</string>
     <string name="cw_container">Container %1$s</string>

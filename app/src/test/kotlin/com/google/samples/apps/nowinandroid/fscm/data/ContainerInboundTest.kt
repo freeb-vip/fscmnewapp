@@ -45,6 +45,17 @@ class ContainerInboundTest {
     private val first = ContainerBox(1, uid = "uid", label = "A", number = "N", sku = "S", supplier = "Alpha", quantity = 5, planned = true, eligible = true)
 
     @Test
+    fun unknownBinShapesRequireANewLocationAndDoNotMatchBoxOrProductCodes() {
+        for (code in listOf("F1-A2-L01-0", "F1-A2-L01-X", "K2-04-3", "A-03-02", "A01", "A/01", "FSCM-VIRTUAL-INBOUND")) {
+            assertTrue(looksLikeContainerLocation(code), code)
+        }
+        for (code in listOf("TX200-4-white", "TB48-12-grid", "760255549871", "AB12CD34EF56", "AB12CD34EF56,S=1")) {
+            assertFalse(looksLikeContainerLocation(foldCatalogCode(code)), code)
+        }
+        assertTrue(ContainerCatalog(listOf(first)).hasSku("s"))
+    }
+
+    @Test
     fun identitiesAreUniqueAcrossAliasesAndSkuIsNeverABox() {
         val catalog = ContainerCatalog(listOf(first, ContainerBox(2, label = "B", number = "N")))
         assertEquals(first, catalog.lookup(listOf("UID", "a"), listOf(1)))

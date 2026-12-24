@@ -36,6 +36,14 @@ import javax.inject.Singleton
 internal fun ContainerBox.checkedLabel(parsed: BoxLabelQrPayload?, skuMatches: Boolean, receivedLocally: Boolean): ContainerBox? =
     takeIf { receivedLocally || received || parsed == null || parsed.items.isEmpty() || (skuMatches && quantity > 0 && parsed.totalQuantity == quantity) }
 
+// Only used for a cache miss. Actual locations must match an active entry for this warehouse.
+private val containerLocationPattern = Regex(
+    """(?:[A-Z]{1,3}[0-9]{1,5}|[A-Z]{1,4}[0-9]{0,4}[-_/][A-Z]{0,3}[0-9]{1,5}(?:[-_/][A-Z]{0,3}[0-9]{0,5}){0,8}|(?:LOC|BIN|LOCATION)[-_/].+)""",
+)
+
+internal fun looksLikeContainerLocation(code: String): Boolean =
+    code == "FSCM-VIRTUAL-INBOUND" || containerLocationPattern.matches(code)
+
 internal fun containerCodeIndex(boxes: List<ContainerBox>): Map<String, Long> = buildMap(boxes.size * 2) {
     fun index(code: String, plan: Long) {
         val key = code.trim().uppercase()
@@ -58,6 +66,11 @@ class ContainerCatalog internal constructor(val boxes: List<ContainerBox>, priva
     constructor(boxes: List<ContainerBox>) : this(boxes, containerCodeIndex(boxes))
 
     val plans = boxes.associateBy { it.plan }
+    private val skuCodes by lazy {
+        boxes.asSequence().map { foldCatalogCode(it.sku) }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun hasSku(code: String): Boolean = foldCatalogCode(code) in skuCodes
 
     init {
         require(plans.size == boxes.size && boxes.all { it.plan > 0 })
@@ -206,8 +219,22 @@ class ContainerInboundRepository @Inject constructor(
 
     private suspend fun validLocation(run: ContainerRun, raw: String): Boolean {
         val code = raw.trimScannerSuffix().uppercase()
-        return code.isNotBlank() && code != "FSCM-VIRTUAL-INBOUND" &&
+        return isValidInboundLocation(code) && code != "FSCM-VIRTUAL-INBOUND" &&
             db.warehouseLocationDao().findActive(run.userId, run.namespaceId, run.warehouse.uppercase(), code) != null
+    }
+
+    // Commit the reset before reporting the error. Otherwise a rollback or reopening the
+    // workbench could silently put the next carton in the previous bin.
+    private suspend fun requireNewLocation(run: ContainerRun): Nothing {
+        db.withTransaction {
+            val current = requireNotNull(dao.run(run.id))
+            check(!current.ending && !current.settled && !current.finished)
+            dao.locate(current.id, "")
+            current.draft?.takeIf { it.location.isNotBlank() }?.let {
+                dao.draft(current.id, Json.encodeToString(it.copy(location = "")))
+            }
+        }
+        throw InboundClientException(InboundClientError.RescanLocation)
     }
 
     private suspend fun lookup(run: ContainerRun, catalog: ContainerCatalog, code: String, parsed: BoxLabelQrPayload?): ContainerBox? {
@@ -217,7 +244,21 @@ class ContainerInboundRepository @Inject constructor(
         if (alias?.targetPlan != null && matches.all { it.supplierOrderBoxPlanId in setOf(alias.sourcePlan, alias.targetPlan) }) {
             return catalog.plans[alias.targetPlan]
         }
-        return catalog.lookup(codes, matches.map { it.supplierOrderBoxPlanId })
+        val box = catalog.lookup(codes, matches.map { it.supplierOrderBoxPlanId })
+        // Exact box numbers, UIDs and mapped supplier labels need not use the QR syntax.
+        if (box != null || matches.isNotEmpty()) return box
+
+        val folded = foldCatalogCode(code)
+        if (catalog.hasSku(code) || db.localSkuCatalogDao().candidates(run.userId, run.namespaceId, listOf(folded)).isNotEmpty()) {
+            throw InboundClientException(InboundClientError.ProductInsteadOfBox)
+        }
+        if (db.warehouseLocationDao().containsCode(run.userId, run.namespaceId, folded) ||
+            (parsed == null && looksLikeContainerLocation(folded))
+        ) {
+            requireNewLocation(run)
+        }
+        if (parsed == null) throw InboundClientException(InboundClientError.InvalidBoxLabel)
+        return null
     }
 
     private suspend fun matchesSku(run: ContainerRun, box: ContainerBox, parsed: BoxLabelQrPayload): Boolean {
@@ -238,7 +279,8 @@ class ContainerInboundRepository @Inject constructor(
         return requireNotNull(dao.run(run.id)).also { check(!it.ending && !it.settled && !it.finished) }
     }
 
-    // A bin scan changes only this draft. No receipt or worker is needed until confirmation.
+    // A valid bin belongs to this draft until confirmation. An invalid one must
+    // also disarm normal capture if the operator leaves the draft.
     suspend fun scanDraftLocation(run: ContainerRun, input: String): String {
         val code = input.trimScannerSuffix().uppercase()
         checkRun(run)
@@ -247,11 +289,11 @@ class ContainerInboundRepository @Inject constructor(
             check(!current.ending && !current.settled && !current.finished)
             val draft = requireNotNull(current.draft)
             check(draft.step == ExceptionStep.Location)
-            if (!validLocation(current, code)) throw InboundClientException(InboundClientError.LocationNotFound)
+            if (!validLocation(current, code)) return@withTransaction null
             val saved = Json.encodeToString(draft.copy(location = code))
             dao.draft(current.id, saved)
             saved
-        }
+        } ?: requireNewLocation(run)
     }
 
     // All foreground commands share one FIFO. No remote requests or catalog downloads under this transaction.
@@ -272,19 +314,17 @@ class ContainerInboundRepository @Inject constructor(
         val draft = current.draft
         if (reference) check(draft?.step == ExceptionStep.Link)
         if (!confirm && validLocation(current, raw)) {
-            check(!reference)
+            check(!reference || current.location.isBlank())
             dao.locate(run.id, raw.uppercase())
             scheduler.kick()
             return null
         }
         val exception = if (confirm) requireNotNull(draft) else null
-        val location = exception?.location ?: if (reference) current.location.ifBlank { draft?.location.orEmpty() } else current.location
-        if (exception != null) {
-            check(exception.complete && validLocation(current, location))
-            check(exception.photos.all { photoFile(run, it.id).length() == it.size })
-        } else {
-            if (location.isBlank() && !reference) throw InboundClientException(InboundClientError.LocationNotFound)
-        }
+        val location = exception?.location ?: current.location
+        if (exception != null) check(exception.complete)
+        if (location.isBlank()) throw InboundClientException(InboundClientError.RescanLocation)
+        if (!validLocation(current, location)) requireNewLocation(current)
+        if (exception != null) check(exception.photos.all { photoFile(run, it.id).length() == it.size })
         if (exception == null && (raw.isEmpty() || raw.encodeToByteArray().size > 4096 || raw.contains(0.toChar()))) {
             throw InboundClientException(InboundClientError.InvalidBoxLabel)
         }
@@ -294,7 +334,8 @@ class ContainerInboundRepository @Inject constructor(
         } else {
             try {
                 lookup(run, catalog, raw, parsed)
-            } catch (_: InboundClientException) {
+            } catch (error: InboundClientException) {
+                if (error.reason != InboundClientError.BoxOwnershipConflict) throw error
                 null
             }
         }
@@ -328,14 +369,17 @@ class ContainerInboundRepository @Inject constructor(
                 box == null || !box.eligible -> "review"
                 else -> "local"
             }
-            val scannedLocation = location.ifBlank { previous?.location ?: box?.location.orEmpty() }
+            if (box == null && !reference && latest.lastSeq > latest.batchAfter &&
+                dao.sameUnrecognizedScan(latest.id, latest.lastSeq, raw, location)
+            ) {
+                throw InboundClientException(InboundClientError.RepeatedUnrecognizedBox)
+            }
             if (reference) {
                 check(status == "duplicate" && draft?.reason == "duplicate" && draft.plan != box?.plan)
-                if (scannedLocation.isBlank()) throw InboundClientException(InboundClientError.LocationNotFound)
             }
             val row = ContainerEvent(
                 runId = run.id, userId = run.userId, namespaceId = run.namespaceId, seq = latest.lastSeq + 1,
-                raw = exception?.raw ?: raw, plan = box?.plan ?: 0, location = scannedLocation,
+                raw = exception?.raw ?: raw, plan = box?.plan ?: 0, location = location,
                 at = Instant.now().toString(), operator = user.name.ifBlank { user.username }, status = status,
                 unplanned = box != null && !box.planned, reason = exception?.reason.orEmpty(), source = exception?.source.orEmpty(),
                 photosJson = exception?.let { Json.encodeToString(it.photos) }.orEmpty(), photoPending = exception != null,
@@ -349,7 +393,7 @@ class ContainerInboundRepository @Inject constructor(
             if (reference) dao.draft(run.id, Json.encodeToString(requireNotNull(draft).copy(source = row.id, raw = raw)))
             if (confirm) {
                 dao.draft(run.id, "")
-                dao.locate(run.id, scannedLocation)
+                dao.locate(run.id, location)
             }
             dao.advance(run.id, row.seq)
             row
@@ -360,7 +404,8 @@ class ContainerInboundRepository @Inject constructor(
 
     suspend fun moveTarget(run: ContainerRun, raw: String): String {
         val target = raw.trimScannerSuffix().uppercase()
-        if (!validLocation(run, target) || target.equals(run.location, ignoreCase = true)) {
+        if (!validLocation(run, target)) requireNewLocation(active(run))
+        if (target.equals(run.location, ignoreCase = true)) {
             throw InboundClientException(InboundClientError.LocationNotFound)
         }
         return target

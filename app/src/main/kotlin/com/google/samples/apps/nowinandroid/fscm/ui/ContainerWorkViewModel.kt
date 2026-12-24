@@ -28,6 +28,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.ContainerInboundRepository
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerRun
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerScope
 import com.google.samples.apps.nowinandroid.fscm.data.ExceptionStep
+import com.google.samples.apps.nowinandroid.fscm.data.InboundClientError
 import com.google.samples.apps.nowinandroid.fscm.data.InboundClientException
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainer
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainers
@@ -202,7 +203,9 @@ class ContainerWorkViewModel @Inject constructor(
                 } catch (error: Exception) {
                     feedback.failure()
                     mutable.update {
-                        it.copy(savingMove = false, error = if (error is InboundClientException) error.inboundUiText() else UiText.Resource(R.string.cw_failed))
+                        val reset = error is InboundClientException && error.reason == InboundClientError.RescanLocation
+                        val current = if (reset && !it.editing) it.toScanner().copy(latest = null) else it
+                        current.copy(savingMove = false, error = if (error is InboundClientException) error.inboundUiText() else UiText.Resource(R.string.cw_failed))
                     }
                 } finally {
                     queued.update { it - 1 }
@@ -292,8 +295,8 @@ class ContainerWorkViewModel @Inject constructor(
                         if (active.lastSeq != (events.firstOrNull()?.seq ?: 0L)) return@collect
                         val before = state.value
                         val lost = if (active.lastSeq >= (before.run?.lastSeq ?: 0L) && events != before.events) {
-                            val provisional = before.events.filter { it.pending && it.status != "duplicate" }.mapTo(mutableSetOf()) { it.id }
-                            events.firstOrNull { row -> !row.pending && row.status == "duplicate" && row.id in provisional }
+                            val provisional = before.events.filter { it.pending && it.accepted }.mapTo(mutableSetOf()) { it.id }
+                            events.firstOrNull { row -> !row.pending && (row.status == "duplicate" || row.status == "review") && row.id in provisional }
                         } else {
                             null
                         }
@@ -388,7 +391,7 @@ class ContainerWorkViewModel @Inject constructor(
                 val next = if (row?.accepted == true) current.withReceipt(row) else current
                 next.copy(latest = latest, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
             }
-            if (row?.status == "duplicate") feedback.failure() else feedback.success()
+            if (row != null && !row.accepted) feedback.failure() else feedback.success()
         }
     }
 

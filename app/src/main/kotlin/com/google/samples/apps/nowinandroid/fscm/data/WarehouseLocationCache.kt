@@ -70,6 +70,9 @@ data class WarehouseLocationCacheMetaEntity(
 
 @Dao
 interface WarehouseLocationDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM local_warehouse_locations WHERE userId = :user AND namespaceId = :namespace AND code = :code)")
+    suspend fun containsCode(user: Long, namespace: Long, code: String): Boolean
+
     @Query("SELECT code, GROUP_CONCAT(DISTINCT warehouseName) AS description FROM local_warehouse_locations WHERE userId = :user AND namespaceId = :namespace AND isActive = 1 AND code LIKE :pattern ESCAPE '\\' GROUP BY code ORDER BY code COLLATE NOCASE, code LIMIT :limit")
     suspend fun prefixCandidates(user: Long, namespace: Long, pattern: String, limit: Int): List<OfflineCodeOption>
 

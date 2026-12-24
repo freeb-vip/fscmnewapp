@@ -169,7 +169,7 @@ fun InboundSessionScreen(
     val list = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(state.tab, state.savingMove, state.editing, step) { keyboard?.hide() }
-    LaunchedEffect(state.tab, state.editing, step, state.latest?.id, run?.id) { list.scrollToItem(0) }
+    LaunchedEffect(state.tab, state.editing, step, state.latest?.id, run?.id, state.error) { list.scrollToItem(0) }
     ScanAwareBackHandler(working && !scanning) {
         if (search != null) {
             keyboard?.hide()
@@ -312,7 +312,7 @@ fun InboundSessionScreen(
                 if (showScanner) {
                     val title = when {
                         moving -> R.string.inbound_new_location
-                        step == ExceptionStep.Link -> R.string.cw_link
+                        step == ExceptionStep.Link && run.location.isNotBlank() -> R.string.cw_link
                         draft != null || run.location.isBlank() -> R.string.inbound_scan_location
                         else -> R.string.cw_scan
                     }

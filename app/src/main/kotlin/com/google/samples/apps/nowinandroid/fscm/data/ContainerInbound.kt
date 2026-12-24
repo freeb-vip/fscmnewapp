@@ -228,6 +228,9 @@ interface ContainerInboundDao {
     @Query("SELECT * FROM container_events WHERE id=:id")
     suspend fun event(id: String): ContainerEvent?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE runId=:id AND seq=:seq AND status='review' AND plan=0 AND reason='' AND raw=:raw AND location=:location)")
+    suspend fun sameUnrecognizedScan(id: String, seq: Long, raw: String, location: String): Boolean
+
     @Query("SELECT e.* FROM container_events e JOIN container_runs r ON e.runId=r.id WHERE e.userId=:user AND e.namespaceId=:ns AND e.plan=:plan AND e.status IN ('local','received') AND (r.sessionId<>:session OR r.cycle=:cycle) ORDER BY e.at LIMIT 1")
     suspend fun first(user: Long, ns: Long, plan: Long, session: Long = 0, cycle: Long = 0): ContainerEvent?
 

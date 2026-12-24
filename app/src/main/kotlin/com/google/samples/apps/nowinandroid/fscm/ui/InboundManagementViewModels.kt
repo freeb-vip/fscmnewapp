@@ -706,6 +706,9 @@ internal fun Throwable.inboundUiText(): UiText = when (this) {
     is InboundClientException -> UiText.Resource(
         when (reason) {
             InboundClientError.SnapshotUnavailable -> R.string.inbound_snapshot_required
+            InboundClientError.RescanLocation -> R.string.cw_rescan_location
+            InboundClientError.ProductInsteadOfBox -> R.string.cw_product_instead_of_box
+            InboundClientError.RepeatedUnrecognizedBox -> R.string.cw_already_under_review
             InboundClientError.InvalidLocation -> R.string.inbound_invalid_location
             InboundClientError.LocationCacheUnavailable -> R.string.inbound_location_cache_unavailable
             InboundClientError.LocationNotFound -> R.string.inbound_location_not_found

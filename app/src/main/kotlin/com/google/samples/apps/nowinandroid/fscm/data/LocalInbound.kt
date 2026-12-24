@@ -1249,6 +1249,9 @@ class InboundClientException(
 
 enum class InboundClientError {
     SnapshotUnavailable,
+    RescanLocation,
+    ProductInsteadOfBox,
+    RepeatedUnrecognizedBox,
     InvalidLocation,
     LocationCacheUnavailable,
     LocationNotFound,
