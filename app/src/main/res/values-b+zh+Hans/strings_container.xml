@@ -2,7 +2,7 @@
 <resources>
     <string name="cw_rescan_location">当前库位未设置，请重新扫描有效库位后再继续</string>
     <string name="cw_product_instead_of_box">扫到的是商品 SKU，请扫描外箱箱唛</string>
-    <string name="cw_already_under_review">该箱唛已待核实，本次未重复记录</string>
+    <string name="cw_already_under_review">该箱唛已待核实，本次未新增核实任务</string>
     <string name="cw_failed">未能保存，请检查库位、权限和剩余空间</string>
     <string name="cw_choose">选择本次作业货柜</string>
     <string name="cw_container">货柜 %1$s</string>

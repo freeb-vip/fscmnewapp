@@ -2,7 +2,7 @@
 <resources>
     <string name="cw_rescan_location">ยังไม่ได้ระบุตำแหน่ง โปรดสแกนตำแหน่งที่ถูกต้องก่อนดำเนินการต่อ</string>
     <string name="cw_product_instead_of_box">รหัสนี้เป็น SKU สินค้า โปรดสแกนฉลากกล่อง</string>
-    <string name="cw_already_under_review">ฉลากนี้รอตรวจสอบอยู่แล้ว จึงไม่ได้บันทึกซ้ำ</string>
+    <string name="cw_already_under_review">ฉลากนี้รอตรวจสอบอยู่แล้ว จึงไม่เพิ่มงานตรวจสอบซ้ำ</string>
     <string name="cw_failed">บันทึกไม่ได้ ตรวจสอบตำแหน่ง สิทธิ์ และพื้นที่ว่าง</string>
     <string name="cw_choose">เลือกตู้ที่จะรับสินค้า</string>
     <string name="cw_container">ตู้ %1$s</string>

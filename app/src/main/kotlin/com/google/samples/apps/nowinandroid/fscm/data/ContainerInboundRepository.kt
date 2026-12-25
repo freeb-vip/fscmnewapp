@@ -370,10 +370,12 @@ class ContainerInboundRepository @Inject constructor(
                 box == null || !box.eligible -> "review"
                 else -> "local"
             }
-            if (box == null && !reference && latest.lastSeq > latest.batchAfter &&
-                dao.sameUnrecognizedScan(latest.id, latest.lastSeq, raw, location)
-            ) {
-                throw InboundClientException(InboundClientError.RepeatedUnrecognizedBox)
+            if (box == null && !reference && latest.lastSeq > latest.batchAfter) {
+                val source = dao.unrecognizedSource(latest.id, latest.lastSeq, raw, location)
+                if (source != null) {
+                    dao.saveRepeat(ContainerScanRepeat(runId = latest.id, source = source, at = Instant.now().toString()))
+                    return@withTransaction null
+                }
             }
             if (reference) {
                 check(status == "duplicate" && draft?.reason == "duplicate" && draft.plan != box?.plan)
@@ -400,7 +402,8 @@ class ContainerInboundRepository @Inject constructor(
             row
         }
         scheduler.kick()
-        return event
+        // Report the warning only after the repeat is durable.
+        return event ?: throw InboundClientException(InboundClientError.RepeatedUnrecognizedBox)
     }
 
     suspend fun moveTarget(run: ContainerRun, raw: String): String {

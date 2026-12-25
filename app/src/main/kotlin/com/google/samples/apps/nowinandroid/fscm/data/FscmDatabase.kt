@@ -355,6 +355,7 @@ interface LocalReceivingDao {
         AutoReceiptSubmissionEntity::class,
         ContainerRun::class,
         ContainerEvent::class,
+        ContainerScanRepeat::class,
         OfflineCacheEntity::class,
         ReceivingSessionEntity::class,
         PendingSyncOperationEntity::class,
@@ -381,7 +382,7 @@ interface LocalReceivingDao {
         LocalSkuCodeAlias::class,
         ReferenceCacheMeta::class,
     ],
-    version = 27,
+    version = 28,
     exportSchema = false,
 )
 abstract class FscmDatabase : RoomDatabase() {
@@ -464,6 +465,7 @@ object FscmDatabaseModule {
                     CONTAINER_MIGRATION_24_25,
                     CONTAINER_MIGRATION_25_26,
                     CONTAINER_MIGRATION_26_27,
+                    CONTAINER_MIGRATION_27_28,
                 )
                 .build()
         } finally {

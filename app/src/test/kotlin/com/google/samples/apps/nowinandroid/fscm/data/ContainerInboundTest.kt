@@ -407,11 +407,61 @@ class ContainerInboundTest {
 @RunWith(RobolectricTestRunner::class)
 class ContainerQueueTest {
     @Test
+    fun repeatQueueSurvivesRestartAndOnlyClearsOnCompleteReceipt() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "repeat-" + java.util.UUID.randomUUID()
+        fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name)
+            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_27_28).build()
+        suspend fun withDatabase(action: suspend (FscmDatabase) -> Unit) {
+            val db = open()
+            try {
+                action(db)
+            } finally {
+                db.close()
+            }
+        }
+        val run = ContainerRun("run", 7, 9, 11, 2, "device", "W", lastSeq = 1)
+        val rows = listOf("a", "b").map { ContainerScanRepeat(it, run.id, "e1", "2026-12-17T05:01:00Z") }
+        try {
+            withDatabase { db ->
+                val dao = db.containerInbound()
+                dao.create(run)
+                dao.add(row(1, 0, "review"))
+                val sql = db.openHelper.writableDatabase
+                sql.execSQL("DROP TABLE container_scan_repeats")
+                sql.version = 27
+            }
+            withDatabase { db ->
+                val dao = db.containerInbound()
+                for (repeat in rows) dao.saveRepeat(repeat)
+                assertTrue(dao.readyRepeats(run.id).isEmpty())
+                assertEquals(1, dao.pending(run.id).size)
+                dao.ack("e1", "received", 77, "", "", "", false, "")
+                dao.finish(run.id, true)
+                assertTrue(runCatching { dao.deliverRepeats(run) { listOf("a") } }.exceptionOrNull() is IOException)
+            }
+            withDatabase { db ->
+                val dao = db.containerInbound()
+                val closed = requireNotNull(dao.run(run.id))
+                assertFalse(closed.needsSync())
+                assertEquals(1L, closed.lastSeq)
+                assertEquals(rows, dao.readyRepeats(run.id))
+                assertTrue(dao.readyRepeats("other").isEmpty())
+                dao.deliverRepeats(closed) { it.map { item -> item.id }.reversed() }
+                assertTrue(dao.readyRepeats(run.id).isEmpty())
+                assertEquals(1, dao.snapshot(run.id).size)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun savedOnCenterStillAwaitsBusinessResultAndPhotoAfterRestart() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val name = "inbox-" + java.util.UUID.randomUUID()
         fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_26_27).build()
+            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_26_27, CONTAINER_MIGRATION_27_28).build()
         suspend fun withOpenDatabase(action: suspend (FscmDatabase) -> Unit) {
             val database = open()
             try {
@@ -467,7 +517,7 @@ class ContainerQueueTest {
         val context = RuntimeEnvironment.getApplication()
         val name = "container-${java.util.UUID.randomUUID()}"
         fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries()
-            .addMigrations(CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26, CONTAINER_MIGRATION_26_27).build()
+            .addMigrations(CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26, CONTAINER_MIGRATION_26_27, CONTAINER_MIGRATION_27_28).build()
         suspend fun withDatabase(action: suspend (FscmDatabase) -> Unit) {
             val database = open()
             try {

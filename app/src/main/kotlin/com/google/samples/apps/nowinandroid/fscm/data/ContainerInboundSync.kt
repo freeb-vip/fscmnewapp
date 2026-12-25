@@ -73,6 +73,22 @@ internal data class ContainerAck(
 private data class ContainerAcks(val items: List<ContainerAck> = emptyList())
 
 @Serializable
+private data class RepeatReceipt(@SerialName("event_ids") val ids: List<String>)
+
+internal suspend fun ContainerInboundDao.deliverRepeats(
+    run: ContainerRun,
+    send: suspend (List<ContainerScanRepeat>) -> List<String>,
+) {
+    while (true) {
+        val rows = readyRepeats(run.id)
+        if (rows.isEmpty()) return
+        val ids = send(rows)
+        if (ids.size != rows.size || ids.toSet() != rows.map { it.id }.toSet()) throw IOException("Incomplete repeat receipt")
+        acknowledgeRepeats(run.id, ids)
+    }
+}
+
+@Serializable
 private data class RunAck(val token: String = "", val finished: Boolean = false, val settled: Boolean = false)
 
 @Serializable
@@ -271,6 +287,10 @@ class ContainerSyncWorker @AssistedInject constructor(
                     }
                 } else {
                     if (run.needsSync()) sync(run)
+                    // The source receipt can become final in the same pass that seals a run.
+                    // This queue also drains after a restart with an already finished run.
+                    val current = dao.run(run.id) ?: continue
+                    if (current.token.isNotBlank()) uploadRepeats(current)
                     if (inputData.getBoolean("manual", false)) scheduler.review(run.id)
                 }
             } catch (error: CancellationException) {
@@ -396,6 +416,28 @@ class ContainerSyncWorker @AssistedInject constructor(
             verify(run)
             check(ack.finished)
             dao.finish(run.id, ack.settled)
+        }
+    }
+
+    private suspend fun uploadRepeats(run: ContainerRun) {
+        dao.deliverRepeats(run) { rows ->
+            verify(run)
+            val body = buildJsonObject {
+                put("run_id", run.id)
+                put("device_id", run.device)
+                put("token", run.token)
+                val items = rows.map { row ->
+                    buildJsonObject {
+                        put("event_id", row.id)
+                        put("source_event_id", row.source)
+                        put("scanned_at", row.at)
+                    }
+                }
+                put("items", Json.encodeToJsonElement(items))
+            }
+            val reply = api.post<RepeatReceipt>("${run.path}/scan-repeats", run.headers, body)
+            verify(run)
+            reply.ids
         }
     }
 

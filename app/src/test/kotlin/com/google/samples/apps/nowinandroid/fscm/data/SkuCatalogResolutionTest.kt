@@ -261,7 +261,7 @@ class SkuCatalogResolutionTest {
             old.openHelper.writableDatabase.execSQL("DROP TABLE pda_scans")
             old.openHelper.writableDatabase.version = 20
             old.close()
-            val migrated = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries().addMigrations(FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23, PDA_MIGRATION_23_24, CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26, CONTAINER_MIGRATION_26_27).build()
+            val migrated = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries().addMigrations(FscmDatabaseModule.MIGRATION_20_21, FscmDatabaseModule.MIGRATION_21_22, FscmDatabaseModule.MIGRATION_22_23, PDA_MIGRATION_23_24, CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26, CONTAINER_MIGRATION_26_27, CONTAINER_MIGRATION_27_28).build()
             try {
                 val dao = migrated.localSkuCatalogDao()
                 assertTrue(dao.find(1, 2, listOf(brown.code)).isEmpty())

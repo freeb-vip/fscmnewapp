@@ -204,6 +204,16 @@ data class ContainerSummary(
     val ready: Boolean,
 )
 
+// The source is an immutable scan from this run, with the same raw code, operator
+// and location. A repeat has its own time and identity, never a receipt sequence.
+@Entity(tableName = "container_scan_repeats", indices = [Index(value = ["runId"])])
+data class ContainerScanRepeat(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val runId: String,
+    val source: String,
+    val at: String,
+)
+
 @Dao
 interface ContainerInboundDao {
     @Insert suspend fun create(run: ContainerRun)
@@ -234,8 +244,16 @@ interface ContainerInboundDao {
     @Query("SELECT * FROM container_events WHERE id=:id")
     suspend fun event(id: String): ContainerEvent?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE runId=:id AND seq=:seq AND status='review' AND plan=0 AND reason='' AND raw=:raw AND location=:location)")
-    suspend fun sameUnrecognizedScan(id: String, seq: Long, raw: String, location: String): Boolean
+    @Query("SELECT id FROM container_events WHERE runId=:id AND seq=:seq AND status='review' AND plan=0 AND reason='' AND raw=:raw AND location=:location")
+    suspend fun unrecognizedSource(id: String, seq: Long, raw: String, location: String): String?
+
+    @Insert suspend fun saveRepeat(row: ContainerScanRepeat)
+
+    @Query("SELECT r.* FROM container_scan_repeats r JOIN container_events e ON e.id=r.source AND e.runId=r.runId WHERE r.runId=:run AND e.pending=0 ORDER BY r.rowid LIMIT 100")
+    suspend fun readyRepeats(run: String): List<ContainerScanRepeat>
+
+    @Query("DELETE FROM container_scan_repeats WHERE runId=:run AND id IN (:ids)")
+    suspend fun acknowledgeRepeats(run: String, ids: List<String>)
 
     @Query("SELECT e.* FROM container_events e JOIN container_runs r ON e.runId=r.id WHERE e.userId=:user AND e.namespaceId=:ns AND e.plan=:plan AND e.status IN ('local','received') AND (r.sessionId<>:session OR r.cycle=:cycle) ORDER BY e.at LIMIT 1")
     suspend fun first(user: Long, ns: Long, plan: Long, session: Long = 0, cycle: Long = 0): ContainerEvent?
@@ -318,5 +336,12 @@ internal val CONTAINER_MIGRATION_25_26 = object : Migration(25, 26) {
 internal val CONTAINER_MIGRATION_26_27 = object : Migration(26, 27) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE container_events ADD COLUMN delivery TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+internal val CONTAINER_MIGRATION_27_28 = object : Migration(27, 28) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS container_scan_repeats (id TEXT NOT NULL PRIMARY KEY, runId TEXT NOT NULL, source TEXT NOT NULL, at TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_container_scan_repeats_runId ON container_scan_repeats(runId)")
     }
 }

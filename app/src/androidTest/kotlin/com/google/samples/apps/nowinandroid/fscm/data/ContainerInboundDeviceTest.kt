@@ -37,10 +37,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -182,13 +184,13 @@ class ContainerInboundDeviceTest {
                 db.close()
             }
         }
-        suspend fun photo(repo: ContainerInboundRepository, role: String, color: Int) {
+        suspend fun photo(repo: ContainerInboundRepository, db: FscmDatabase, role: String, color: Int) {
             val file = repo.cameraFile(run)
             val image = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
             image.eraseColor(color)
             file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
             image.recycle()
-            repo.attach(run, role, file)
+            repo.attach(requireNotNull(db.containerInbound().run(run.id)), role, file)
         }
         try {
             reopen { db, repo ->
@@ -243,6 +245,9 @@ class ContainerInboundDeviceTest {
                 assertEquals("A-05-03", review.location)
                 val repeated = runCatching { repo.capture(separate, catalog, "ABCDEF123456\n") }.exceptionOrNull()
                 assertEquals(InboundClientError.RepeatedUnrecognizedBox, (repeated as? InboundClientException)?.reason)
+                val third = runCatching { repo.capture(separate, catalog, review.raw) }.exceptionOrNull()
+                assertEquals(InboundClientError.RepeatedUnrecognizedBox, (third as? InboundClientException)?.reason)
+                assertTrue(dao.readyRepeats(separate.id).isEmpty())
                 assertEquals(listOf(review), dao.pending(separate.id))
                 assertEquals(1L, dao.run(separate.id)?.lastSeq)
                 repo.capture(separate, catalog, "A-06-01")
@@ -252,6 +257,10 @@ class ContainerInboundDeviceTest {
                 assertEquals("", dao.run(separate.id)?.location)
                 assertTrue(runCatching { repo.capture(separate, catalog, catalog.boxes.first().label) }.isFailure)
                 assertEquals(listOf(1L, 2L, 3L), dao.pending(separate.id).map { it.seq })
+                dao.ack(review.id, "received", 800, "", "", "", false, "")
+                val observations = dao.readyRepeats(separate.id)
+                assertEquals(2, observations.map { it.id }.distinct().size)
+                assertTrue(observations.all { it.source == review.id && it.at.isNotBlank() })
                 // Exercise a live workbench reader and an upload queue while writing.
                 val pressure = InstrumentationRegistry.getArguments().getString("pressure") == "1"
                 val readers = if (pressure) {
@@ -496,7 +505,12 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(app.getString(R.string.cw_current)).assertDoesNotExist()
                     snapshot("reason")
                     compose.onNodeWithText(app.getString(R.string.cw_discard)).assertIsDisplayed().performClick()
-                    compose.waitUntil(5000) { !vm.state.value.editing && vm.state.value.tab == ContainerTab.Scan && vm.state.value.run?.draft == null }
+                    compose.onNode(hasText(app.getString(R.string.cw_discard)) and hasAnyAncestor(isDialog())).performClick()
+                    compose.waitUntil(5000) { !vm.state.value.editing && vm.state.value.run?.draft == null }
+                    // Discard returns to the list that opened the draft.
+                    assertEquals(ContainerTab.Missing, vm.state.value.tab)
+                    assertTrue(vm.returnToScan())
+                    assertEquals(ContainerTab.Scan, vm.state.value.tab)
                     progress(101, 9)
                     compose.onNodeWithText(app.getString(R.string.cw_stat_missing)).performClick()
                     tap(R.string.cw_exception)
@@ -516,12 +530,12 @@ class ContainerInboundDeviceTest {
                     awaitStep(ExceptionStep.First)
                     vm.scan("A-06-01")
                     assertTrue(runCatching { repo.capture(run, catalog, "A-06-01", editing = true) }.isFailure)
-                    photo(repo, "first", Color.BLUE)
+                    photo(repo, db, "first", Color.BLUE)
                     awaitStep(ExceptionStep.Current)
                     compose.onNodeWithText(app.getString(R.string.cw_first)).assertDoesNotExist()
                     compose.onNodeWithText(app.getString(R.string.cw_current)).assertIsEnabled()
                     snapshot("second")
-                    photo(repo, "current", Color.RED)
+                    photo(repo, db, "current", Color.RED)
                     awaitStep(ExceptionStep.Location)
                     snapshot("locate")
                     scan("BAD-BIN", KeyEvent.KEYCODE_ENTER)
@@ -538,14 +552,16 @@ class ContainerInboundDeviceTest {
                     awaitStep(ExceptionStep.Location)
                     assertEquals(2, vm.state.value.run?.draft?.photos?.size)
                     for ((reason, screen) in listOf(R.string.cw_damaged to "damage", R.string.cw_unknown to "unknown")) {
-                        repo.saveDraft(run, ContainerDraft(103, "", repeat.raw, repeat.id))
+                        vm.draft(null)
+                        compose.waitUntil(5000) { !vm.state.value.editing && vm.state.value.run?.draft == null }
+                        vm.draft(ContainerDraft(103, "", repeat.raw, repeat.id))
                         awaitStep(ExceptionStep.Reason)
                         tap(reason)
                         awaitStep(ExceptionStep.Current)
                         assertEquals("", vm.state.value.run?.draft?.source)
                         compose.onNodeWithText(app.getString(R.string.cw_first)).assertDoesNotExist()
                         snapshot(screen)
-                        photo(repo, "current", Color.BLUE)
+                        photo(repo, db, "current", Color.BLUE)
                         awaitStep(ExceptionStep.Location)
                         if (reason == R.string.cw_damaged) {
                             scan("A-06-01", KeyEvent.KEYCODE_ENTER)
@@ -638,18 +654,18 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(app.getString(R.string.cw_exception_count, 1)).performClick()
                     compose.waitUntil(5000) { vm.state.value.tab == ContainerTab.Exceptions }
                     compose.onNodeWithText(app.getString(R.string.cw_back_scan)).performClick()
-                    repo.saveDraft(run, unlocated)
+                    repo.saveDraft(requireNotNull(dao.run(run.id)), unlocated)
                 } finally {
                     vm.viewModelScope.cancel()
                 }
-                photo(repo, "first", Color.BLUE)
+                photo(repo, db, "first", Color.BLUE)
                 assertEquals(0, dao.end(run.id))
                 assertTrue(runCatching { repo.capture(run, catalog, "", confirm = true) }.isFailure)
             }
             reopen { db, repo ->
                 val draft = requireNotNull(db.containerInbound().run(run.id)?.draft)
                 assertEquals("first", draft.photos.single().role)
-                photo(repo, "current", Color.RED)
+                photo(repo, db, "current", Color.RED)
                 assertTrue(runCatching { repo.capture(run, catalog, "", confirm = true) }.isFailure)
                 repo.capture(run, catalog, "A-05-03", editing = true)
                 val receipt = requireNotNull(repo.capture(run, catalog, "", confirm = true))
