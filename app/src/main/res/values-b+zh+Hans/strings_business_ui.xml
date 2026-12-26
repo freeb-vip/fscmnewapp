@@ -32,6 +32,7 @@
     <string name="mb_discard">放弃</string>
     <string name="mb_edit">继续编辑</string>
     <string name="mb_blocked">当前账单不能执行付款</string>
+    <string name="mb_review_denied">请核对本地审核权限和本单指定审批人。</string>
     <string name="mb_wecom">企业微信审批，App 内仅可查看</string>
     <string name="mb_web">请在网页端处理诚意赊兑付</string>
     <string name="mb_products">产品明细</string>

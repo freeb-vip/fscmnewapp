@@ -32,6 +32,7 @@
     <string name="mb_discard">ละทิ้ง</string>
     <string name="mb_edit">แก้ไขต่อ</string>
     <string name="mb_blocked">ไม่สามารถชำระบิลนี้ได้</string>
+    <string name="mb_review_denied">โปรดตรวจสอบสิทธิ์การอนุมัติและรายชื่อผู้อนุมัติของรายการนี้</string>
     <string name="mb_wecom">ดูได้เท่านั้น กรุณาอนุมัติใน WeCom</string>
     <string name="mb_web">ชำระ Chengyishe บนเว็บ</string>
     <string name="mb_products">รายละเอียดสินค้า</string>

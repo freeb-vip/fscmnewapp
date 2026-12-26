@@ -455,6 +455,9 @@ fun ManufacturerPaymentBillDetailScreen(
             if (state.loading && bill == null) item { BillLoading(stringResource(R.string.loading)) }
             bill?.let { current ->
                 item { BillAmountCard(current, detail.counterparty.manufacturer?.name.orEmpty()) }
+                if (current.status == "submitted" && current.approvalProvider == "local" && !current.canReview) {
+                    item { BillNotice(current.reviewReason.ifBlank { stringResource(R.string.mb_review_denied) }, FscmWarningInk) }
+                }
                 detail.paymentExecution?.takeIf { !it.canExecute }?.let { execution ->
                     item { BillNotice(execution.blockedReason.ifBlank { stringResource(R.string.mb_blocked) }, FscmDangerInk) }
                 }
@@ -524,6 +527,7 @@ internal fun ManufacturerBillPaymentActions(
 ) {
     if (bill.approvalProvider != "local") return
     val approve = bill.status == "submitted"
+    if (approve && !bill.canReview) return
     if (!approve && !(canExecute && bill.status == "partial_paid" && bill.paymentStrategy == "deposit_payment")) return
     BusinessFooter {
         FlowRow(

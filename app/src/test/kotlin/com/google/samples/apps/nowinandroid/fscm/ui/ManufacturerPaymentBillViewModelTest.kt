@@ -128,6 +128,18 @@ class ManufacturerPaymentBillViewModelTest {
     }
 
     @Test
+    fun revokedReviewBlocksApprovalAndRejection() {
+        val assigned = detail(status = "submitted", remainingAmount = 100.0)
+        val revoked = assigned.copy(bill = assigned.bill.copy(canReview = false))
+        for (action in listOf(ManufacturerBillAction.Approve, ManufacturerBillAction.Reject)) {
+            assertEquals(
+                UiText.Resource(R.string.mb_review_denied),
+                validateManufacturerBillAction(approveState(amount = "100.00").copy(action = action), revoked),
+            )
+        }
+    }
+
+    @Test
     fun nonLocalBill_isNeverActionable() {
         val detail = detail(status = "submitted", remainingAmount = 100.0, approvalProvider = "wecom")
 
@@ -158,6 +170,7 @@ class ManufacturerPaymentBillViewModelTest {
             remainingAmount = remainingAmount,
             paymentStrategy = strategy,
             approvalProvider = approvalProvider,
+            canReview = true,
         ),
     )
 }

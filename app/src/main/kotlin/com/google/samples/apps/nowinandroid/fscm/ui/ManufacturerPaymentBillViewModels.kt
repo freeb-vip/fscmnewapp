@@ -253,7 +253,7 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
     fun openApprove() {
         val detail = _state.value.detail ?: return
         val bill = detail.bill
-        if (bill.status != "submitted" || bill.approvalProvider != "local" || detail.paymentExecution?.canExecute == false) return
+        if (!bill.canReview || bill.status != "submitted" || bill.approvalProvider != "local" || detail.paymentExecution?.canExecute == false) return
         _state.update { state ->
             val creditBill = bill.paymentMethod == CREDIT_PAYMENT_METHOD || bill.paymentInfoType == CREDIT_PAYMENT_INFO_TYPE ||
                 bill.paymentStrategy == "chengyishe_credit"
@@ -274,7 +274,7 @@ class ManufacturerPaymentBillDetailViewModel @Inject constructor(
 
     fun openReject() {
         val bill = _state.value.detail?.bill ?: return
-        if (bill.status != "submitted" || bill.approvalProvider != "local") return
+        if (!bill.canReview || bill.status != "submitted" || bill.approvalProvider != "local") return
         _state.update {
             it.copy(
                 action = ManufacturerBillAction.Reject,
@@ -520,6 +520,7 @@ internal fun validateManufacturerBillAction(
     val bill = detail.bill
     // The confirmation dialog may outlive a refresh, so re-check server-owned state before submission.
     if (bill.approvalProvider != "local") return UiText.Resource(R.string.mb_wecom)
+    if (bill.status == "submitted" && !bill.canReview) return UiText.Resource(R.string.mb_review_denied)
     if (action == ManufacturerBillAction.Reject) {
         if (bill.status != "submitted") return UiText.Resource(R.string.mb_not_rejectable)
         return if (state.remark.isBlank()) UiText.Resource(R.string.mb_reason_required) else null

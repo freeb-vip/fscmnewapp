@@ -32,6 +32,7 @@
     <string name="mb_discard">ပယ်ရန်</string>
     <string name="mb_edit">ဆက်ပြင်ရန်</string>
     <string name="mb_blocked">ငွေပေးချေ၍မရပါ</string>
+    <string name="mb_review_denied">ဤဘေလ်အတွက် အတည်ပြုခွင့်နှင့် တာဝန်ပေးထားသူများကို စစ်ဆေးပါ။</string>
     <string name="mb_wecom">ကြည့်ရန်သာ။ WeCom တွင် စစ်ဆေးပါ</string>
     <string name="mb_web">Chengyishe ကို ဝဘ်တွင် ဖြေရှင်းပါ</string>
     <string name="mb_products">ပစ္စည်းများ</string>

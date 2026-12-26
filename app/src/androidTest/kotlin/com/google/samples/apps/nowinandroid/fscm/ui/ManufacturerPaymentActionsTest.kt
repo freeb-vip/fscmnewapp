@@ -63,7 +63,7 @@ class ManufacturerPaymentActionsTest {
     @Test
     fun paymentActionIsVisibleAndOpensReviewInAllFourLanguages() {
         val language = mutableStateOf("zh-Hans")
-        val bill = ManufacturerPaymentBill(id = 1, status = "submitted", approvalProvider = "local")
+        val bill = ManufacturerPaymentBill(id = 1, status = "submitted", approvalProvider = "local", canReview = true)
         fun resources(tag: String) = context.createConfigurationContext(
             Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) },
         ).resources

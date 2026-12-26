@@ -32,6 +32,7 @@
     <string name="mb_discard">Discard</string>
     <string name="mb_edit">Keep editing</string>
     <string name="mb_blocked">Payment unavailable</string>
+    <string name="mb_review_denied">Check your local review permission and the reviewers assigned to this bill.</string>
     <string name="mb_wecom">Read only. Review in WeCom.</string>
     <string name="mb_web">Settle Chengyishe on the web</string>
     <string name="mb_products">Products</string>
