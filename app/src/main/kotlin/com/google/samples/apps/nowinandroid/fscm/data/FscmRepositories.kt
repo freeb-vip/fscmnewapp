@@ -1575,7 +1575,7 @@ class ReceivingRepository @Inject constructor(
                 payload = api.get("receiving-sessions", mapOf("page" to "1", "page_size" to "100", "inbound_status" to "completed")),
                 json = json,
             )
-            (active + completed).distinctBy { it.id }
+            mergeReceivingSessionPages(active, completed)
         }.getOrElse { error ->
             cachedSessions(userId, namespaceId).takeIf { it.isNotEmpty() && error !is FscmApiException } ?: throw error
         }
@@ -2347,6 +2347,12 @@ private fun ReceivingSession.toEntity(
 
 private fun ReceivingSessionEntity.toModel(json: Json): ReceivingSession? =
     runCatching { json.decodeFromString<ReceivingSession>(payload) }.getOrNull()
+
+// The completed page is fetched second. A session can close between the two reads.
+internal fun mergeReceivingSessionPages(
+    active: List<ReceivingSession>,
+    completed: List<ReceivingSession>,
+): List<ReceivingSession> = (active + completed).associateBy { it.id }.values.toList()
 
 internal fun decodeReceivingSessionsPayload(
     payload: JsonElement,

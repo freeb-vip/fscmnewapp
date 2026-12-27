@@ -1210,10 +1210,12 @@ internal fun mergeInboundSessionIds(
 // A cabinet can contain cartons from several shipping orders. Pending work is
 // supplied by the server separately from the frozen plan and local upload queue.
 internal fun InboundSessionSummary.withFieldProgress(remote: ReceivingSession?, field: ContainerSummary?): InboundSessionSummary {
-    val pending = remote?.inboundPendingCount
-    val received = remote?.inboundedBoxCount
-    if (pending == null || received == null) return field?.let { withContainerCounts(it) } ?: this
+    val ended = remote?.inboundStatus == "completed" && remote.inboundCompletionOutcome == "deferred"
+    val pending = if (ended) 0 else remote?.inboundPendingCount
+    val received = remote?.inboundedBoxCount ?: inboundedCount.takeIf { ended }
+    if (remote == null || pending == null || received == null) return field?.let { withContainerCounts(it) } ?: this
     return copy(
+        status = if (ended) InboundSessionStatus.Complete.value else status,
         totalCount = remote.expectedBoxCount,
         inboundedCount = received,
         localAssignedCount = 0,
@@ -1223,7 +1225,7 @@ internal fun InboundSessionSummary.withFieldProgress(remote: ReceivingSession?, 
         snapshotComplete = field?.ready ?: snapshotComplete,
         containerSummary = field,
         deferredCount = remote.deferredBoxCount,
-        endedWithDeferrals = remote.inboundStatus == "completed" && remote.inboundCompletionOutcome == "deferred",
+        endedWithDeferrals = ended,
     )
 }
 

@@ -22,6 +22,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionSummary
 import com.google.samples.apps.nowinandroid.fscm.data.InboundWorkspace
 import com.google.samples.apps.nowinandroid.fscm.data.LocalInboundBatchEntity
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingSession
+import com.google.samples.apps.nowinandroid.fscm.data.mergeReceivingSessionPages
 import com.google.samples.apps.nowinandroid.fscm.data.withContainerCounts
 import com.google.samples.apps.nowinandroid.fscm.data.withFieldProgress
 import kotlinx.serialization.json.Json
@@ -115,6 +116,26 @@ class InboundSessionFilterTest {
         assertEquals(2, pending.localAssignedCount)
         assertEquals(2, pending.pendingCount)
         assertEquals(22, order.withContainerCounts(extra.copy(collected = 521)).remainingCount)
+    }
+
+    @Test
+    fun deferredClosureBetweenPageRequestsWinsOverActiveAndLocalProgress() {
+        val active = ReceivingSession(id = 25, inboundStatus = "pending", expectedBoxCount = 479, inboundPendingCount = 0, inboundedBoxCount = 478, deferredBoxCount = 2)
+        val closed = active.copy(inboundStatus = "completed", inboundCompletionOutcome = "deferred")
+        val other = active.copy(id = 24, expectedBoxCount = 773, inboundedBoxCount = 790, deferredBoxCount = 1)
+        val rows = mergeReceivingSessionPages(listOf(active, other), listOf(closed))
+        assertEquals(listOf(closed, other), rows)
+        val summaries = rows.map { session(it.id, InboundSessionStatus.Active).withFieldProgress(it, null) }
+        assertEquals(listOf(25L), filterInboundSessions(summaries, InboundSessionFilter.Complete).map { it.sessionId })
+        assertEquals(listOf(24L), filterInboundSessions(summaries, InboundSessionFilter.Active).map { it.sessionId })
+        val cached = closed.copy(inboundPendingCount = null, inboundedBoxCount = null)
+        val field = ContainerSummary(25, 1, 0, 1, 1, 0, true)
+        val result = session(25, InboundSessionStatus.Active).withFieldProgress(cached, field)
+        assertTrue(result.isEffectivelyComplete())
+        assertTrue(result.endedWithDeferrals)
+        assertEquals(0, result.remainingCount)
+        assertEquals(1, result.pendingCount)
+        assertEquals(2, result.deferredCount)
     }
 
     @Test
