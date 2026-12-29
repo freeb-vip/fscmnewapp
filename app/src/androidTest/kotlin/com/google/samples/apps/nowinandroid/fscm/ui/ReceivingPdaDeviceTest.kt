@@ -16,8 +16,10 @@
 
 package com.google.samples.apps.nowinandroid.fscm.ui
 
+import android.os.Build
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -66,15 +68,27 @@ class ReceivingPdaDeviceTest {
             }
         }
         val input = compose.onNode(hasSetTextAction())
+        val pda = Build.MODEL.equals("i6310", ignoreCase = true)
         fun scan(code: String, suffix: Int) {
-            input.assertIsFocused().assertIsDisplayed()
+            if (pda) {
+                input.assertDoesNotExist()
+                compose.waitUntil(5_000) { compose.activity.currentFocus is EditText }
+                compose.runOnIdle {
+                    val receiver = compose.activity.currentFocus as EditText
+                    assertEquals(false, receiver.showSoftInputOnFocus)
+                    assertEquals(false, receiver.isClickable)
+                }
+            } else {
+                input.assertIsFocused().assertIsDisplayed()
+            }
             instrumentation.sendStringSync(code)
             instrumentation.sendKeyDownUpSync(suffix)
             compose.waitForIdle()
         }
         scan("000812", KeyEvent.KEYCODE_TAB)
         compose.runOnIdle { busy.value = true }
-        compose.onNodeWithText(instrumentation.targetContext.getString(R.string.rcv_scan)).assertIsNotEnabled()
+        val prompt = compose.onNodeWithText(instrumentation.targetContext.getString(R.string.rcv_scan))
+        if (pda) prompt.assertIsDisplayed() else prompt.assertIsNotEnabled()
         instrumentation.sendStringSync("99999")
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
         compose.runOnIdle { busy.value = false }

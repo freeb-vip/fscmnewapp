@@ -37,7 +37,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -170,9 +173,29 @@ internal suspend fun deliverContainerBatch(
     return result
 }
 
+enum class ContainerUploadFailure { SignIn, Permission, Connection, Rejected }
+
+// A failed business response can also arrive over HTTP 200. It may need receipt
+// reconciliation, but must not trigger a center connectivity warning.
+internal fun Exception.connectionFailure(): Boolean = this is IOException ||
+    this is SessionRefreshUnavailableException || this is FscmApiException && statusCode in setOf(408, 502, 503, 504)
+
+internal fun Exception.uploadFailure(): ContainerUploadFailure = when {
+    this is SessionExpiredException || this is FscmApiException && statusCode == 401 -> ContainerUploadFailure.SignIn
+    this is FscmApiException && statusCode == 403 -> ContainerUploadFailure.Permission
+    connectionFailure() -> ContainerUploadFailure.Connection
+    else -> ContainerUploadFailure.Rejected
+}
+
 @Singleton
 class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Context) {
     private val workManager by lazy { WorkManager.getInstance(context) }
+    private val failed = MutableStateFlow<Map<String, ContainerUploadFailure>>(emptyMap())
+    internal val failures = failed.asStateFlow()
+    internal fun report(id: String, error: Exception?) {
+        failed.update { if (error == null) it - id else it + (id to error.uploadFailure()) }
+    }
+
     private val dataLock = Mutex()
     private val photoLock = Mutex()
 
@@ -209,6 +232,18 @@ class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Co
         workManager.enqueueUniqueWork("inbound-inbox-poll-" + !second, ExistingWorkPolicy.KEEP, task)
     }
 
+    // Backoff belongs to the durable retry, never to a new scan, login or reconnect.
+    // The two workers share the same mutex and always reread the Room queue.
+    internal suspend fun retryLater(photo: Boolean) {
+        val task = OneTimeWorkRequestBuilder<ContainerSyncWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInitialDelay(30, TimeUnit.SECONDS)
+            .setInputData(workDataOf("photos" to photo))
+            .build()
+        val op = workManager.enqueueUniqueWork("inbound-container-$photo", ExistingWorkPolicy.KEEP, task)
+        kotlinx.coroutines.withContext(Dispatchers.IO) { op.result.get() }
+    }
+
     private val requests = Channel<Unit>(Channel.CONFLATED)
     private val photos = Channel<Unit>(Channel.CONFLATED)
 
@@ -218,13 +253,13 @@ class ContainerSyncScheduler @Inject constructor(@ApplicationContext context: Co
                 for (ignored in queue) {
                     runCatching {
                         val work = workManager
-                        val name = "inbound-container-$isPhoto"
+                        val name = "inbound-capture-$isPhoto"
                         // One running worker plus one successor is sufficient even after a long outage.
                         val queued = work.getWorkInfosForUniqueWorkFlow(name).first()
                         if (queued.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }) return@runCatching
                         val task = OneTimeWorkRequestBuilder<ContainerSyncWorker>()
                             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                            .setInputData(workDataOf("photos" to isPhoto))
+                            .setInputData(workDataOf("photos" to isPhoto, "capture" to true))
                             .build()
                         work.enqueueUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, task)
                     }
@@ -291,6 +326,7 @@ class ContainerSyncWorker @AssistedInject constructor(
                     // This queue also drains after a restart with an already finished run.
                     val current = dao.run(run.id) ?: continue
                     if (current.token.isNotBlank()) uploadRepeats(current)
+                    scheduler.report(run.id, null)
                     if (inputData.getBoolean("manual", false)) scheduler.review(run.id)
                 }
             } catch (error: CancellationException) {
@@ -300,16 +336,23 @@ class ContainerSyncWorker @AssistedInject constructor(
                     if (error.retryInbox() && runAttemptCount < 2) retry = true
                     continue
                 }
-                if (error.retryInbox()) api.centerRouting.inboxUnavailable(scheduler::uploadNow)
+                if (!inputData.getBoolean("photos", false)) scheduler.report(run.id, error)
+                if (error.connectionFailure()) api.centerRouting.inboxUnavailable(scheduler::uploadNow)
                 // Registration conflicts are not authoritative settlement acknowledgements.
                 retry = true
             }
         }
         // The ordinary worker owns durable retries. A manual pass never blocks the next one.
         if (!retry) return Result.success()
-        if (!inputData.getBoolean("manual", false)) return Result.retry()
-        if (inputData.getBoolean("photos", false)) scheduler.pictures() else scheduler.kick()
-        return Result.success()
+        if (!inputData.getBoolean("manual", false) && !inputData.getBoolean("capture", false)) return Result.retry()
+        return try {
+            scheduler.retryLater(inputData.getBoolean("photos", false))
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Result.retry()
+        }
     }
 
     private suspend fun verify(run: ContainerRun) {

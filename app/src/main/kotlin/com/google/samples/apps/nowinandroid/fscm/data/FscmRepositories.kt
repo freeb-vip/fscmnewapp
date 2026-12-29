@@ -2345,7 +2345,7 @@ private fun ReceivingSession.toEntity(
         remoteSyncedAt = remoteSyncedAt,
     )
 
-private fun ReceivingSessionEntity.toModel(json: Json): ReceivingSession? =
+internal fun ReceivingSessionEntity.toModel(json: Json): ReceivingSession? =
     runCatching { json.decodeFromString<ReceivingSession>(payload) }.getOrNull()
 
 // The completed page is fetched second. A session can close between the two reads.

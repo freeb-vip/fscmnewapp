@@ -104,4 +104,17 @@
     <string name="cw_products">产品明细</string>
     <string name="cw_processing">中心处理中</string>
     <string name="cw_delivery_issue">同步受阻，请保留本机记录并联系管理员</string>
+    <string name="cw_other_order_title">箱唛属于另一张进行中的收货单</string>
+    <string name="cw_current_order">当前订单 %1$s</string>
+    <string name="cw_other_order">箱唛所属订单 %1$s</string>
+    <string name="cw_other_order_hint">本次扫码尚未保存。切换后请核对库位并重扫此箱。继续会按跨单收货记录，退出本次作业前不再提醒这两张单之间的跨单收货。</string>
+    <string name="cw_switch_order">切换订单</string>
+    <string name="cw_keep_order">继续，不再提示</string>
+    <string name="cw_upload_login">请用原账号重新登录，已保存的扫描会自动补传。</string>
+    <string name="cw_upload_denied">上传被拒绝，请核对入库权限和设备登录状态。扫描已保留。</string>
+    <string name="cw_upload_network">暂时无法连接中心，扫描已保留，将自动重试。</string>
+    <string name="cw_upload_rejected">上传未获确认，扫描已保留，请核对订单状态。</string>
+    <string name="cw_unverified_title">暂时无法核实箱唛归属</string>
+    <string name="cw_unverified_hint">同仓有多张进行中的收货单，此箱不在本柜计划中，尚未保存。请刷新后重扫，或仅将此箱记在当前单。</string>
+    <string name="cw_keep_one">仅继续本箱</string>
 </resources>

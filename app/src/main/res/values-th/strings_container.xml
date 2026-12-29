@@ -104,4 +104,17 @@
     <string name="cw_products">สินค้า</string>
     <string name="cw_processing">ศูนย์กำลังประมวลผล</string>
     <string name="cw_delivery_issue">ซิงค์ไม่ได้ โปรดเก็บข้อมูลในเครื่องและติดต่อผู้ดูแลระบบ</string>
+    <string name="cw_other_order_title">กล่องนี้อยู่ในใบรับสินค้าอื่นที่ยังเปิดอยู่</string>
+    <string name="cw_current_order">ใบปัจจุบัน %1$s</string>
+    <string name="cw_other_order">ใบของกล่องนี้ %1$s</string>
+    <string name="cw_other_order_hint">ยังไม่ได้บันทึก หลังเปลี่ยนใบให้ตรวจช่องเก็บและสแกนกล่องอีกครั้ง หากทำต่อจะรับข้ามใบและไม่เตือนซ้ำสำหรับคู่นี้จนกว่าจะออก</string>
+    <string name="cw_switch_order">เปลี่ยนใบ</string>
+    <string name="cw_keep_order">ทำต่อ ไม่เตือนอีก</string>
+    <string name="cw_upload_login">เข้าสู่ระบบด้วยบัญชีเดิมเพื่อส่งข้อมูลที่บันทึกไว้</string>
+    <string name="cw_upload_denied">ส่งไม่ได้ โปรดตรวจสิทธิ์รับสินค้าและการเข้าสู่ระบบ ข้อมูลยังอยู่</string>
+    <string name="cw_upload_network">ติดต่อศูนย์ไม่ได้ จะลองส่งข้อมูลที่บันทึกไว้อีกครั้งโดยอัตโนมัติ</string>
+    <string name="cw_upload_rejected">ยังไม่ยืนยันการส่ง บันทึกไว้แล้ว โปรดตรวจสถานะใบรับ</string>
+    <string name="cw_unverified_title">ยังตรวจสอบใบรับสินค้าไม่ได้</string>
+    <string name="cw_unverified_hint">คลังนี้มีใบรับสินค้าที่กำลังดำเนินการหลายใบ กล่องนี้อยู่นอกแผนและยังไม่ได้บันทึก โปรดรีเฟรชแล้วสแกนใหม่ หรือรับเฉพาะกล่องนี้ในใบปัจจุบัน</string>
+    <string name="cw_keep_one">รับเฉพาะกล่องนี้</string>
 </resources>

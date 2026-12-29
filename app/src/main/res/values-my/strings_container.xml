@@ -104,4 +104,17 @@
     <string name="cw_products">ကုန်ပစ္စည်း</string>
     <string name="cw_processing">ဗဟိုတွင် လုပ်ဆောင်နေသည်</string>
     <string name="cw_delivery_issue">ဒေတာပို့၍ မရပါ။ စက်ရှိမှတ်တမ်းကို သိမ်းထားပြီး စီမံသူထံ ဆက်သွယ်ပါ။</string>
+    <string name="cw_other_order_title">ဤပုံးသည် မပြီးသေးသော အခြားအမှာစာမှ ဖြစ်သည်</string>
+    <string name="cw_current_order">လက်ရှိအမှာစာ %1$s</string>
+    <string name="cw_other_order">ပုံး၏ မူလအမှာစာ %1$s</string>
+    <string name="cw_other_order_hint">မသိမ်းရသေးပါ။ ပြောင်းပြီးပါက နေရာစစ်၍ ပုံးကို ထပ်စကင်ဖတ်ပါ။ ဆက်လုပ်လျှင် အမှာစာကျော် လက်ခံပြီး ယခုစာနှစ်စောင်အတွက် ထွက်ချိန်အထိ ထပ်မသတိပေးပါ။</string>
+    <string name="cw_switch_order">အမှာစာပြောင်းမည်</string>
+    <string name="cw_keep_order">ဆက်လုပ်ပြီး ထပ်မပြပါနှင့်</string>
+    <string name="cw_upload_login">သိမ်းထားသည်များ ပို့ရန် မူလအကောင့်ဖြင့် ပြန်ဝင်ပါ။</string>
+    <string name="cw_upload_denied">ပို့ခွင့်မရပါ။ သွင်းခွင့်နှင့် အကောင့်ကို စစ်ပါ။ စကင်များ သိမ်းထားသည်။</string>
+    <string name="cw_upload_network">ဗဟိုသို့ မချိတ်နိုင်ပါ။ သိမ်းထားသည်များ အလိုအလျောက် ပြန်ပို့မည်။</string>
+    <string name="cw_upload_rejected">ပို့ခြင်း အတည်မပြုရသေးပါ။ သိမ်းထားပြီး အမှာစာအခြေအနေ စစ်ပါ။</string>
+    <string name="cw_unverified_title">ကုန်လက်ခံလွှာကို မစစ်ဆေးနိုင်သေးပါ</string>
+    <string name="cw_unverified_hint">ဤဂိုဒေါင်တွင် လုပ်ဆောင်ဆဲ လက်ခံလွှာများစွာ ရှိသည်။ အစီအစဉ်ပြင်ပ ဤပုံးကို မသိမ်းရသေးပါ။ ပြန်လည်ရယူပြီး ထပ်စကင်ဖတ်ပါ သို့မဟုတ် ဤပုံးကိုသာ လက်ရှိလွှာတွင် လက်ခံပါ။</string>
+    <string name="cw_keep_one">ဤပုံးကိုသာ လက်ခံမည်</string>
 </resources>

@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
@@ -87,6 +88,15 @@ data class ContainerScope(val user: Long, val ns: Long, val session: Long) {
     val path get() = "mobile/app/inbound/sessions/$session"
 }
 
+data class OtherInboundOrder(val sessionId: Long, val code: String)
+
+internal class OtherOrderScan(val order: OtherInboundOrder?, val plan: Long, val location: String) : Exception()
+
+internal fun ReceivingSession.activeIn(warehouse: String): Boolean =
+    id > 0 && warehouse.isNotBlank() && warehouseCode.equals(warehouse, ignoreCase = true) &&
+        inboundStatus in setOf("pending", "in_progress", "processing") &&
+        status !in setOf("cancelled", "canceled", "archived") && inboundCompletionOutcome != "deferred"
+
 @Singleton
 class ContainerInboundRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -95,6 +105,7 @@ class ContainerInboundRepository @Inject constructor(
     private val sessions: SessionStore,
     private val identity: DeviceIdentityManager,
     private val scheduler: ContainerSyncScheduler,
+    private val crossOrders: CrossOrderReceivingRepository,
     private val locations: WarehouseLocationRepository,
     private val skus: LocalSkuCatalogRepository,
     private val mappings: BoxLabelMappingRepository,
@@ -209,6 +220,45 @@ class ContainerInboundRepository @Inject constructor(
         return run
     }
 
+    internal val uploadFailures get() = scheduler.failures
+
+    // Prepare the existing warehouse index away from the scan FIFO. Never infer ownership from a SKU.
+    private suspend fun multipleOrders(key: ContainerScope, warehouse: String): Boolean {
+        val active = db.receivingDao().sessions(key.user, key.ns).mapNotNull { it.toModel(json) }
+            .filter { it.activeIn(warehouse) }
+        return active.any { it.id == key.session } && active.any { it.id != key.session }
+    }
+
+    internal suspend fun prepareOwners(key: ContainerScope, warehouse: String, force: Boolean) {
+        if (sessions.current().isOffline || scope(key.session) != key) return
+        if (multipleOrders(key, warehouse)) crossOrders.prepare(key.session, force)
+    }
+
+    private suspend fun otherOrder(run: ContainerRun, box: ContainerBox, confirmed: Boolean): OtherInboundOrder? {
+        if (box.inContainer || box.planned || !box.eligible || box.received || box.receivedHere) return null
+        val user = run.userId
+        val ns = run.namespaceId
+        val header = cache.find(user, ns, "cross-order:${run.sessionId}")?.let { json.parseToJsonElement(it.payload).jsonObject }
+        if (header == null || header.crossID("source_session_id") != run.sessionId || !header.crossText("warehouse_code").equals(run.warehouse, true)) {
+            // The first scan can beat the directory download. Keep offline capture possible
+            // but require an explicit decision before accepting an unverified extra carton.
+            if (!confirmed && multipleOrders(ContainerScope(user, ns, run.sessionId), run.warehouse)) {
+                throw OtherOrderScan(null, box.plan, run.location)
+            }
+            return null
+        }
+        val row = db.crossOrderCatalogDao().byPlan(user, ns, header.crossID("warehouse_id"), box.plan) ?: return null
+        val owner = json.parseToJsonElement(row.payload).jsonObject
+        val targetId = owner.crossID("target_session_id")
+        val orderId = owner.crossID("target_order_id")
+        if (targetId <= 0 || targetId == run.sessionId || orderId <= 0 || orderId == header.crossID("source_order_id")) return null
+        val source = db.receivingDao().session(user, ns, run.sessionId)?.toModel(json) ?: return null
+        val target = db.receivingDao().session(user, ns, targetId)?.toModel(json) ?: return null
+        if (!source.activeIn(run.warehouse) || !target.activeIn(run.warehouse)) return null
+        if (target.consolidationOrder?.id != orderId || source.consolidationOrder?.id != header.crossID("source_order_id")) return null
+        return OtherInboundOrder(target.id, target.consolidationOrder.code.ifBlank { target.code })
+    }
+
     fun watch(id: String) = dao.watch(id)
     fun events(id: String) = dao.events(id)
     fun uploadNow() = scheduler.uploadNow()
@@ -305,6 +355,9 @@ class ContainerInboundRepository @Inject constructor(
         editing: Boolean = false,
         reference: Boolean = false,
         confirm: Boolean = false,
+        acceptedOrders: Set<Long> = emptySet(),
+        expectedPlan: Long? = null,
+        expectedLocation: String? = null,
     ): ContainerEvent? {
         if (editing && !reference) {
             scanDraftLocation(run, input)
@@ -314,7 +367,7 @@ class ContainerInboundRepository @Inject constructor(
         val current = active(run)
         val draft = current.draft
         if (reference) check(draft?.step == ExceptionStep.Link)
-        if (!confirm && validLocation(current, raw)) {
+        if (expectedPlan == null && !confirm && validLocation(current, raw)) {
             check(!reference || current.location.isBlank())
             dao.locate(run.id, raw.uppercase())
             scheduler.kick()
@@ -353,6 +406,11 @@ class ContainerInboundRepository @Inject constructor(
             val previous = candidate?.let { dao.first(run.userId, run.namespaceId, it.plan, run.sessionId, run.cycle) }
             val box = candidate?.checkedLabel(parsed, skuMatches, previous != null)
             val repeated = previous != null || box?.received == true
+            if (expectedPlan != null) check(box?.plan == expectedPlan && location == expectedLocation)
+            if (exception == null && !reference && !repeated && box != null) {
+                val owner = otherOrder(latest, box, expectedPlan != null)
+                if (owner != null && owner.sessionId !in acceptedOrders) throw OtherOrderScan(owner, box.plan, location)
+            }
             if (exception != null) {
                 check(box != null && box.planned && box.inContainer && box.eligible && box.exceptionEligible && !repeated)
                 if (exception.source.isNotBlank()) {

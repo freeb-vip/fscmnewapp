@@ -46,6 +46,28 @@ private fun row(seq: Long, plan: Long, status: String = "local") =
 
 class ContainerInboundTest {
     @Test
+    fun permissionAndBusinessDenialsDoNotShowNetworkFailures() {
+        assertEquals(ContainerUploadFailure.SignIn, SessionExpiredException().uploadFailure())
+        assertEquals(ContainerUploadFailure.Permission, FscmApiException("permission", 403).uploadFailure())
+        for (status in listOf(200, 400, 403, 409)) {
+            assertFalse(FscmApiException("rejected", status).connectionFailure())
+        }
+        assertEquals(ContainerUploadFailure.Rejected, FscmApiException("conflict", 409).uploadFailure())
+        assertEquals(ContainerUploadFailure.Connection, IOException().uploadFailure())
+        assertEquals(ContainerUploadFailure.Connection, FscmApiException("gateway", 504).uploadFailure())
+    }
+
+    @Test
+    fun onlyOpenOrdersAtTheSameWarehouseCanPrompt() {
+        val session = ReceivingSession(id = 27, warehouseCode = "WH", inboundStatus = "pending", status = "draft")
+        assertTrue(session.activeIn("wh"))
+        assertFalse(session.activeIn("other"))
+        assertFalse(session.copy(inboundStatus = "completed").activeIn("WH"))
+        assertFalse(session.copy(status = "cancelled").activeIn("WH"))
+        assertFalse(session.copy(inboundCompletionOutcome = "deferred").activeIn("WH"))
+    }
+
+    @Test
     fun repeatedReviewEvidenceStaysSelectableWithoutRelabellingRecognizedCartons() {
         val known = row(1, 9, "review").copy(pending = false)
         val unknown = row(2, 0, "review").copy(pending = false)

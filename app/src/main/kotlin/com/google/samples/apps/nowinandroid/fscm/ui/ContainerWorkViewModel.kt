@@ -27,11 +27,14 @@ import com.google.samples.apps.nowinandroid.fscm.data.ContainerEvent
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerInboundRepository
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerRun
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerScope
+import com.google.samples.apps.nowinandroid.fscm.data.ContainerUploadFailure
 import com.google.samples.apps.nowinandroid.fscm.data.ExceptionStep
 import com.google.samples.apps.nowinandroid.fscm.data.InboundClientError
 import com.google.samples.apps.nowinandroid.fscm.data.InboundClientException
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainer
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainers
+import com.google.samples.apps.nowinandroid.fscm.data.OtherInboundOrder
+import com.google.samples.apps.nowinandroid.fscm.data.OtherOrderScan
 import com.google.samples.apps.nowinandroid.fscm.data.currentReceipts
 import com.google.samples.apps.nowinandroid.fscm.device.ReceivingScanFeedback
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerManager
@@ -95,7 +98,18 @@ internal fun containerProgress(catalog: ContainerCatalog, events: List<Container
     )
 }
 
+data class OrderChoice(
+    val runId: String,
+    val order: OtherInboundOrder?,
+    val raw: String,
+    val plan: Long,
+    val location: String,
+)
+
 data class ContainerWorkState(
+    val orderChoice: OrderChoice? = null,
+    val acceptedOrders: Set<Long> = emptySet(),
+    val uploadFailure: ContainerUploadFailure? = null,
     val info: InboundContainers? = null,
     val selected: InboundContainer? = null,
     val catalog: ContainerCatalog? = null,
@@ -200,6 +214,11 @@ class ContainerWorkViewModel @Inject constructor(
     @Volatile private var generation = 0L
 
     init {
+        viewModelScope.launch {
+            repository.uploadFailures.collect { failures ->
+                mutable.update { it.copy(uploadFailure = failures[it.run?.id]) }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             for (action in commands) {
                 try {
@@ -238,9 +257,11 @@ class ContainerWorkViewModel @Inject constructor(
                 val wasOpen = state.value.selected != null
                 mutable.update { it.copy(oldDraft = oldDraft, info = cached ?: it.info) }
                 launch { runCatching { repository.references(force) }.onFailure { if (key == scope) mutable.update { it.copy(stale = true) } } }
+                (cached ?: state.value.info)?.let { info -> launch { prepareOwners(scope, info.warehouse, force) } }
                 cached?.items?.singleOrNull()?.let { if (state.value.selected == null) select(it) }
                 val fresh = repository.containers(scope, true)
                 if (sessionId != id || fresh == null) return@launch
+                if (cached?.warehouse != fresh.warehouse) launch { prepareOwners(scope, fresh.warehouse, force) }
                 val changed = state.value.info?.cycle != fresh.cycle
                 mutable.update { it.copy(info = fresh, legacy = fresh.items.isEmpty()) }
                 val current = state.value.selected
@@ -271,6 +292,16 @@ class ContainerWorkViewModel @Inject constructor(
         }
     }
 
+    private suspend fun prepareOwners(scope: ContainerScope, warehouse: String, force: Boolean) {
+        try {
+            repository.prepareOwners(scope, warehouse, force)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (key == scope) mutable.update { it.copy(stale = true) }
+        }
+    }
+
     fun switchContainer() {
         generation++
         watching?.cancel()
@@ -288,7 +319,7 @@ class ContainerWorkViewModel @Inject constructor(
                 val run = repository.open(scope, info, container)
                 val catalog = repository.catalog(scope, container.id, info.cycle, false)
                 if (generation != revision) return@launch
-                mutable.update { it.copy(run = run, catalog = catalog, progress = catalog?.let { snapshot -> containerProgress(snapshot, emptyList()) } ?: it.progress) }
+                mutable.update { it.copy(run = run, catalog = catalog, uploadFailure = repository.uploadFailures.value[run.id], progress = catalog?.let { snapshot -> containerProgress(snapshot, emptyList()) } ?: it.progress) }
                 // Offline catalog() would decode the same complete cache twice.
                 if (repository.isOffline()) {
                     if (generation == revision) mutable.update { it.copy(refreshing = false) }
@@ -346,11 +377,27 @@ class ContainerWorkViewModel @Inject constructor(
 
     fun unregister() = scanner.popOnScanListener()
 
-    fun scan(code: String) {
+    fun clearOrderChoice() {
+        mutable.update { it.copy(orderChoice = null) }
+    }
+
+    fun leaveOrder() {
+        mutable.update { it.copy(orderChoice = null, acceptedOrders = emptySet()) }
+    }
+
+    fun continueHere(choice: OrderChoice) {
+        val current = state.value
+        if (current.orderChoice != choice || current.run?.id != choice.runId || !current.active) return
+        if (mutable.compareAndSet(current, current.copy(orderChoice = null))) scan(choice.raw, choice)
+    }
+
+    fun scan(code: String) = scan(code, null)
+
+    private fun scan(code: String, choice: OrderChoice?) {
         val snapshot = state.value
         val run = snapshot.run ?: return
         val catalog = snapshot.catalog ?: return
-        if (code.isBlank() || !snapshot.active || snapshot.savingMove) return
+        if (code.isBlank() || !snapshot.active || snapshot.savingMove || snapshot.orderChoice != null) return
         val step = if (snapshot.editing) run.draft?.step else null
         if (snapshot.processingPhoto || snapshot.editing && step != ExceptionStep.Link && step != ExceptionStep.Location) return
         if (step == ExceptionStep.Location) {
@@ -390,12 +437,39 @@ class ContainerWorkViewModel @Inject constructor(
             return
         }
         enqueue {
-            val row = repository.capture(run, catalog, code, snapshot.editing, step == ExceptionStep.Link)
+            val active = state.value
+            if (active.run?.id != run.id || active.orderChoice != null || !active.active) return@enqueue
+            val accepted = choice?.order?.let { active.acceptedOrders + it.sessionId } ?: active.acceptedOrders
+            val row = try {
+                repository.capture(
+                    run,
+                    catalog,
+                    code,
+                    snapshot.editing,
+                    step == ExceptionStep.Link,
+                    acceptedOrders = accepted,
+                    expectedPlan = choice?.plan,
+                    expectedLocation = choice?.location,
+                )
+            } catch (warning: OtherOrderScan) {
+                mutable.update {
+                    if (it.run?.id != run.id) {
+                        it
+                    } else {
+                        it.copy(
+                            orderChoice = OrderChoice(run.id, warning.order, code, warning.plan, warning.location),
+                            error = null,
+                        )
+                    }
+                }
+                feedback.failure()
+                return@enqueue
+            }
             mutable.update { current ->
                 if (current.run?.id != run.id) return@update current
                 val latest = row?.let { event -> current.events.firstOrNull { it.id == event.id } ?: event }
                 val next = if (row?.accepted == true) current.withReceipt(row) else current
-                next.copy(latest = latest, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
+                next.copy(acceptedOrders = accepted, latest = latest, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
             }
             if (row != null && !row.accepted) feedback.failure() else feedback.success()
         }

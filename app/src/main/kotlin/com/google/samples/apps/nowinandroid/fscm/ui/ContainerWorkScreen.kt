@@ -37,8 +37,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -94,6 +96,7 @@ import com.google.samples.apps.nowinandroid.core.ui.BarcodeScanner
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerBox
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerDraft
 import com.google.samples.apps.nowinandroid.fscm.data.ContainerEvent
+import com.google.samples.apps.nowinandroid.fscm.data.ContainerUploadFailure
 import com.google.samples.apps.nowinandroid.fscm.data.ExceptionStep
 import com.google.samples.apps.nowinandroid.fscm.device.ScannerInputMode
 import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
@@ -102,6 +105,7 @@ import com.google.samples.apps.nowinandroid.fscm.ui.components.FscmCard
 fun InboundSessionScreen(
     sessionId: Long,
     viewModel: ContainerWorkViewModel = hiltViewModel(key = "inbound-container-$sessionId"),
+    onSwitchOrder: (Long) -> Unit = {},
     onComplete: () -> Unit = {},
 ) {
     val vm = viewModel
@@ -122,7 +126,7 @@ fun InboundSessionScreen(
     var camera by remember { mutableStateOf("") }
     var requested by remember { mutableStateOf("") }
     var management by remember(run?.id, state.tab) { mutableStateOf(false) }
-    val enabled = state.active && state.catalog != null && !state.savingMove && camera.isEmpty() && !state.processingPhoto
+    val enabled = state.orderChoice == null && state.active && state.catalog != null && !state.savingMove && camera.isEmpty() && !state.processingPhoto
     val step = draft?.step
     val showScanner = !state.editing || step == ExceptionStep.Link || step == ExceptionStep.Location
     val working = state.active && state.catalog != null && !state.editing
@@ -139,6 +143,38 @@ fun InboundSessionScreen(
     DisposableEffect(owner, vm) {
         vm.register(owner) { code -> onBroadcast(code) }
         onDispose { vm.unregister() }
+    }
+    DisposableEffect(vm) { onDispose { vm.leaveOrder() } }
+    state.orderChoice?.let { choice ->
+        val target = choice.order
+        ScanAwareAlertDialog(
+            onDismissRequest = vm::clearOrderChoice,
+            containerColor = FscmSurfaceRaised,
+            title = { Text(stringResource(if (target == null) R.string.cw_unverified_title else R.string.cw_other_order_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.cw_current_order, state.info?.order.orEmpty()))
+                    if (target != null) Text(stringResource(R.string.cw_other_order, target.code), color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+                    Text(stringResource(if (target == null) R.string.cw_unverified_hint else R.string.cw_other_order_hint))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (vm.state.value.orderChoice == choice) {
+                        if (target == null) {
+                            vm.clearOrderChoice()
+                            vm.refresh()
+                        } else {
+                            vm.leaveOrder()
+                            onSwitchOrder(target.sessionId)
+                        }
+                    }
+                }) { Text(stringResource(if (target == null) R.string.common_refresh else R.string.cw_switch_order)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.continueHere(choice) }) { Text(stringResource(if (target == null) R.string.cw_keep_one else R.string.cw_keep_order)) }
+            },
+        )
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) camera = requested else vm.cameraError()
@@ -181,6 +217,15 @@ fun InboundSessionScreen(
     Column(Modifier.fillMaxSize().background(FscmPageTop).imePadding()) {
         if ((!scanning && state.refreshing) || state.processingPhoto) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (scanning) ScanHeader(state, vm)
+        state.uploadFailure?.let { failure ->
+            val label = when (failure) {
+                ContainerUploadFailure.SignIn -> R.string.cw_upload_login
+                ContainerUploadFailure.Permission -> R.string.cw_upload_denied
+                ContainerUploadFailure.Connection -> R.string.cw_upload_network
+                ContainerUploadFailure.Rejected -> R.string.cw_upload_rejected
+            }
+            Text(stringResource(label), Modifier.padding(horizontal = 12.dp), color = FscmWarningInk, style = MaterialTheme.typography.bodySmall)
+        }
         if (choosingBox) {
             MissingCartons(state, vm, search, { search = it }, Modifier.weight(1f))
         } else {

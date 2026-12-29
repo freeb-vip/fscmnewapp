@@ -104,4 +104,17 @@
     <string name="cw_products">Products</string>
     <string name="cw_processing">Processing at center</string>
     <string name="cw_delivery_issue">Sync blocked. Keep this record and contact an administrator.</string>
+    <string name="cw_other_order_title">Carton belongs to another open order</string>
+    <string name="cw_current_order">Current order %1$s</string>
+    <string name="cw_other_order">Original order %1$s</string>
+    <string name="cw_other_order_hint">This scan has not been saved. After switching, check the bin and scan the carton again. Continuing records a cross-order receipt and silences warnings for this order pair until you leave.</string>
+    <string name="cw_switch_order">Switch order</string>
+    <string name="cw_keep_order">Continue and mute</string>
+    <string name="cw_upload_login">Sign in again with the original account to upload saved scans.</string>
+    <string name="cw_upload_denied">Upload denied. Check inbound access and the device session. Scans are saved.</string>
+    <string name="cw_upload_network">Cannot reach the center. Saved scans will retry automatically.</string>
+    <string name="cw_upload_rejected">Upload unconfirmed. Scans are saved. Check the order status.</string>
+    <string name="cw_unverified_title">Order not verified</string>
+    <string name="cw_unverified_hint">Several orders are open. This extra carton has not been saved. Refresh and scan again, or accept just this carton on the current order.</string>
+    <string name="cw_keep_one">Accept this carton</string>
 </resources>

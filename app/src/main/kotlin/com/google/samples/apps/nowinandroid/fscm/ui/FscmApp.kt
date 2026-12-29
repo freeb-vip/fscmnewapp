@@ -1315,6 +1315,7 @@ private fun FeatureScreen(
                 is FeatureRoute.InboundSession -> InboundSessionScreen(
                     route.id,
                     viewModel = requireNotNull(inboundVm),
+                    onSwitchOrder = { onNavigate(FeatureRoute.InboundSession(it)) },
                     onComplete = {
                         uploadRequested = true
                         onBack()

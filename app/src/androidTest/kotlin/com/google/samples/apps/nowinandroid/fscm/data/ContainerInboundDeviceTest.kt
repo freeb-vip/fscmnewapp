@@ -175,6 +175,7 @@ class ContainerInboundDeviceTest {
             try {
                 val repository = ContainerInboundRepository(
                     context, db, api, sessions, identity, scheduler,
+                    CrossOrderReceivingRepository(api, db, sessions, LocalInboundSyncScheduler(context), identity),
                     WarehouseLocationRepository(api, sessions, db.warehouseLocationDao()),
                     LocalSkuCatalogRepository(api, sessions, db),
                     BoxLabelMappingRepository(api, sessions, db.boxLabelMappingDao(), db), Json,

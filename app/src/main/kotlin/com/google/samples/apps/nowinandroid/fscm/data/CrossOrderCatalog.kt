@@ -57,6 +57,9 @@ internal fun JsonObject.toCatalogBox(user: Long, namespace: Long, warehouse: Lon
 
 @Dao
 interface CrossOrderCatalogDao {
+    @Query("SELECT * FROM cross_order_catalog_boxes WHERE userId=:user AND namespaceId=:namespace AND warehouseId=:warehouse AND boxPlanId=:plan")
+    suspend fun byPlan(user: Long, namespace: Long, warehouse: Long, plan: Long): CrossOrderCatalogBox?
+
     @Insert
     suspend fun insert(boxes: List<CrossOrderCatalogBox>)
 
