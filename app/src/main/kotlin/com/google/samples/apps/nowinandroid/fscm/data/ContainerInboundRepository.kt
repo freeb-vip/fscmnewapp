@@ -138,7 +138,10 @@ class ContainerInboundRepository @Inject constructor(
         // unregistered local run. Preserve its UUID, sequence, evidence and pending outbox.
         for (container in result.items) {
             val previous = dao.find(key.user, key.ns, key.session, container.id, result.cycle) ?: continue
-            if (previous.canResumeRegistration(result) && dao.resumeRejectedRegistration(previous.id) == 1) {
+            if (previous.warehouse == result.warehouse && (container.settled || result.status == "completed")) {
+                // Another device closed the container. Its read-only screen cannot submit this bin.
+                if (dao.releaseBin(previous.id) > 0) scheduler.kick()
+            } else if (previous.canResumeRegistration(result) && dao.resumeRejectedRegistration(previous.id) == 1) {
                 scheduler.kick()
             }
         }
@@ -324,7 +327,31 @@ class ContainerInboundRepository @Inject constructor(
     fun watch(id: String) = dao.watch(id)
     fun events(id: String) = dao.events(id)
     fun routed(id: String) = dao.routed(id)
-    fun uploadNow() = scheduler.uploadNow()
+    suspend fun uploadNow(run: ContainerRun) {
+        db.withTransaction {
+            active(run)
+            dao.releaseBin(run.id)
+        }
+        scheduler.uploadNow()
+    }
+
+    suspend fun completeLocation(run: ContainerRun): ContainerRun {
+        val updated = db.withTransaction {
+            val current = active(run)
+            check(current.location.isNotBlank() && current.location == run.location)
+            dao.locate(current.id, "")
+            requireNotNull(dao.run(current.id))
+        }
+        scheduler.kick()
+        return updated
+    }
+
+    suspend fun discardScan(run: ContainerRun, event: ContainerEvent): Pair<ContainerRun, List<ContainerEvent>>? =
+        db.withTransaction {
+            active(run)
+            if (event.runId != run.id || !dao.discardScan(run.id, event.id)) return@withTransaction null
+            requireNotNull(dao.run(run.id)) to dao.snapshot(run.id)
+        }
 
     fun sync() = scheduler.uploadNow()
 
@@ -340,7 +367,7 @@ class ContainerInboundRepository @Inject constructor(
         db.withTransaction {
             val current = requireNotNull(dao.run(run.id))
             check(!current.ending && !current.settled && !current.finished)
-            dao.locate(current.id, "")
+            dao.disarm(current.id)
             current.draft?.takeIf { it.location.isNotBlank() }?.let {
                 dao.draft(current.id, Json.encodeToString(it.copy(location = "")))
             }
@@ -490,7 +517,8 @@ class ContainerInboundRepository @Inject constructor(
                 box == null || !box.eligible -> "review"
                 else -> "local"
             }
-            if (box == null && !reference && latest.lastSeq > latest.batchAfter) {
+            // Two identical carton labels at the same bin must keep independent, reviewable scans.
+            if (box == null && !reference && latest.lastSeq > latest.batchAfter && parsed == null) {
                 val source = dao.unrecognizedSource(latest.id, latest.lastSeq, raw, location)
                 if (source != null) {
                     dao.saveRepeat(ContainerScanRepeat(runId = latest.id, source = source, at = Instant.now().toString()))
@@ -506,6 +534,7 @@ class ContainerInboundRepository @Inject constructor(
                 keepCrossOrder = keepCrossOrder,
                 at = Instant.now().toString(), operator = user.name.ifBlank { user.username }, status = status,
                 unplanned = box != null && !box.planned, reason = exception?.reason.orEmpty(), source = exception?.source.orEmpty(),
+                delivery = if (exception == null && !reference) "bin" else "",
                 photosJson = exception?.let { Json.encodeToString(it.photos) }.orEmpty(), photoPending = exception != null,
                 firstLocation = previous?.let { first ->
                     dao.moves(first.runId).firstOrNull { first.id in requireNotNull(it.move).receipts }?.location ?: first.location
@@ -513,6 +542,7 @@ class ContainerInboundRepository @Inject constructor(
                 firstOperator = previous?.operator ?: box?.operator.orEmpty(),
                 firstAt = previous?.at ?: box?.scannedAt.orEmpty(),
             )
+            if (reference) dao.releaseBin(run.id)
             dao.add(row)
             if (reference) dao.draft(run.id, Json.encodeToString(requireNotNull(draft).copy(source = row.id, raw = raw)))
             if (confirm) {
@@ -522,7 +552,7 @@ class ContainerInboundRepository @Inject constructor(
             dao.advance(run.id, row.seq)
             row
         }
-        scheduler.kick()
+        if (event?.editableScan != true) scheduler.kick()
         // Report the warning only after the repeat is durable.
         return event ?: throw InboundClientException(InboundClientError.RepeatedUnrecognizedBox)
     }
@@ -534,6 +564,23 @@ class ContainerInboundRepository @Inject constructor(
             throw InboundClientException(InboundClientError.LocationNotFound)
         }
         return target
+    }
+
+    suspend fun reportSecond(run: ContainerRun, event: ContainerEvent): ContainerEvent {
+        val report = db.withTransaction {
+            val current = active(run)
+            check(current.draft == null && event.runId == current.id)
+            val source = requireNotNull(dao.event(event.id))
+            check(source.runId == current.id && source.location == event.location && source.raw == event.raw && source.plan == event.plan)
+            check(!dao.linked(current.id, source.id))
+            dao.releaseBin(current.id)
+            val row = source.secondReport(current.lastSeq + 1)
+            dao.add(row)
+            dao.advance(current.id, row.seq)
+            row
+        }
+        scheduler.kick()
+        return report
     }
 
     suspend fun move(run: ContainerRun, ids: Set<String>, raw: String): ContainerEvent {
@@ -570,8 +617,11 @@ class ContainerInboundRepository @Inject constructor(
     }
 
     suspend fun finish(run: ContainerRun) {
-        active(run)
-        check(dao.end(run.id) == 1)
+        db.withTransaction {
+            active(run)
+            check(dao.end(run.id) == 1)
+            dao.releaseBin(run.id)
+        }
         scheduler.kick()
     }
 

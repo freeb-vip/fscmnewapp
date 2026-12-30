@@ -45,13 +45,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -85,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandDeep
+import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandMain
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmBrandSoft
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmDangerInk
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmInkSoft
@@ -198,7 +203,7 @@ fun InboundSessionScreen(
     }
     val selectable = atLocation.mapNotNull { state.progress.receipts[it.plan] }
     val batch = selectable.filter { it.seq > (run?.batchAfter ?: 0L) }.map { it.id }.toSet()
-    var chosen by remember(run?.id, moving) { mutableStateOf(batch) }
+    var chosen by remember(run?.id, run?.location, moving) { mutableStateOf(emptySet<String>()) }
     val picked = chosen.intersect(selectable.map { it.id }.toSet())
     val input = remember(run?.id, state.editing, step, moving) { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -284,7 +289,8 @@ fun InboundSessionScreen(
                         val boxes = if (moving) atLocation.filter { it.plan in state.progress.receipts } else atLocation
                         if (boxes.isEmpty()) item { Text(stringResource(R.string.cw_no_data), color = FscmInkSoft) }
                         items(boxes, key = { it.plan }) { box ->
-                            val id = state.progress.receipts[box.plan]?.id
+                            val receipt = state.progress.receipts[box.plan]
+                            val id = receipt?.id
                             val toggle: (() -> Unit)? = if (moving && id != null && !state.savingMove) {
                                 { chosen = if (id in picked) picked - id else picked + id }
                             } else {
@@ -300,6 +306,7 @@ fun InboundSessionScreen(
                                         Text(listOf(sku, pcs).filter(String::isNotBlank).joinToString(" · "))
                                         if (!moving && box.operator.isNotBlank()) Text(box.operator, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
                                     }
+                                    if (!moving && receipt != null) DeleteBinScan(receipt, vm)
                                 }
                             }
                         }
@@ -364,6 +371,7 @@ fun InboundSessionScreen(
                     val title = when {
                         moving -> R.string.inbound_new_location
                         step == ExceptionStep.Link && run.location.isNotBlank() -> R.string.cw_link
+                        draft == null && run.location.isBlank() && state.nextLocation -> R.string.cw_next_location
                         draft != null || run.location.isBlank() -> R.string.inbound_scan_location
                         else -> R.string.cw_scan
                     }
@@ -395,14 +403,30 @@ fun InboundSessionScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) { Text(stringResource(R.string.cw_move_confirm, picked.size)) }
                 } else if (scanning) {
-                    OutlinedButton(
-                        onClick = {
-                            vm.uploadNow()
-                            onComplete()
-                        },
-                        enabled = enabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) { Text(stringResource(R.string.cw_finish)) }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                input.value = ""
+                                vm.completeLocation()
+                            },
+                            enabled = enabled && run.location.isNotBlank(),
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = FscmBrandMain, contentColor = FscmSurfaceRaised),
+                        ) {
+                            Text(stringResource(R.string.cw_location_done), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(
+                            onClick = { vm.uploadNow(onComplete) },
+                            enabled = enabled,
+                            modifier = Modifier.size(52.dp).background(FscmBrandSoft, RoundedCornerShape(16.dp)),
+                        ) {
+                            Icon(Icons.Rounded.Sync, stringResource(R.string.cw_finish), Modifier.size(28.dp), tint = FscmBrandDeep)
+                        }
+                    }
                 } else if (step == ExceptionStep.First || step == ExceptionStep.Current) {
                     val first = step == ExceptionStep.First
                     Button(
@@ -505,11 +529,17 @@ private fun ScanSummary(state: ContainerWorkState, vm: ContainerWorkViewModel) {
     FscmCard(Modifier.fillMaxWidth(), padding = 12, spacing = 4) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (run.location.isBlank()) {
-                Text(stringResource(R.string.cw_location), color = FscmInkSoft)
+                Text(stringResource(if (state.nextLocation) R.string.cw_bin_done else R.string.cw_location), color = FscmInkSoft)
             } else {
                 val count = state.progress.locationCounts[run.location.uppercase()] ?: 0
                 TextButton(onClick = { vm.tab(ContainerTab.Location) }, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.cw_here, count), fontWeight = FontWeight.Bold)
+                }
+                val reviews = state.progress.reviewsAt(run.location)
+                if (reviews > 0) {
+                    TextButton(onClick = { vm.tab(ContainerTab.Review) }) {
+                        Text(stringResource(R.string.cw_here_reviews, reviews), color = FscmWarningInk)
+                    }
                 }
                 if (state.progress.receipts.values.any { it.location == run.location }) {
                     OutlinedButton(onClick = { vm.tab(ContainerTab.Move) }, modifier = Modifier.weight(1f)) {
@@ -519,14 +549,17 @@ private fun ScanSummary(state: ContainerWorkState, vm: ContainerWorkViewModel) {
             }
         }
         Text(
-            run.location.ifBlank { stringResource(R.string.inbound_scan_location) },
+            run.location.ifBlank { stringResource(if (state.nextLocation) R.string.cw_next_location else R.string.inbound_scan_location) },
             style = MaterialTheme.typography.headlineLarge,
             color = FscmBrandDeep,
             fontWeight = FontWeight.Bold,
         )
         if (event != null) {
             HorizontalDivider()
-            LatestCarton(event, state.catalog?.plans?.get(event.plan))
+            LatestCarton(event, state.catalog?.plans?.get(event.plan), vm)
+            if (state.active && event.canReportSecond && event.id !in state.progress.linkedSources) {
+                ReportSecondButton(event, vm)
+            }
         }
     }
     if (run.draft != null) DraftNotice(state, vm)
@@ -551,7 +584,57 @@ private fun MoveLine(event: ContainerEvent) {
 }
 
 @Composable
-private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
+private fun ReportSecondButton(event: ContainerEvent, vm: ContainerWorkViewModel) {
+    var confirming by remember(event.id) { mutableStateOf(false) }
+    OutlinedButton(onClick = { confirming = true }) {
+        Text(stringResource(R.string.cw_report_second, event.location))
+    }
+    if (confirming) {
+        ScanAwareAlertDialog(
+            onDismissRequest = { confirming = false },
+            containerColor = FscmSurfaceRaised,
+            title = { Text(stringResource(R.string.cw_report_second, event.location)) },
+            text = { Text(stringResource(R.string.cw_second_hint, event.raw, event.location)) },
+            confirmButton = {
+                Button(onClick = {
+                    confirming = false
+                    vm.reportSecond(event)
+                }) { Text(stringResource(R.string.cw_second_submit)) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun DeleteBinScan(event: ContainerEvent, vm: ContainerWorkViewModel) {
+    val state = vm.state.value
+    if (!event.editableScan || !state.active || state.run?.draft?.source == event.id || event.id in state.progress.linkedSources) return
+    val code = state.catalog?.plans?.get(event.plan)?.code?.takeIf { it.isNotBlank() } ?: event.raw
+    var confirming by remember(event.id) { mutableStateOf(false) }
+    TextButton(onClick = { confirming = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+        Icon(Icons.Rounded.Delete, null, Modifier.size(20.dp), tint = FscmDangerInk)
+        Text(stringResource(R.string.common_delete), Modifier.padding(start = 4.dp), color = FscmDangerInk)
+    }
+    if (confirming) {
+        ScanAwareAlertDialog(
+            onDismissRequest = { confirming = false },
+            containerColor = FscmSurfaceRaised,
+            title = { Text(stringResource(R.string.cw_delete_scan)) },
+            text = { Text(stringResource(R.string.cw_delete_confirm, code, event.location)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    vm.discardScan(event)
+                }) { Text(stringResource(R.string.common_delete), color = FscmDangerInk) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun LatestCarton(event: ContainerEvent, box: ContainerBox?, vm: ContainerWorkViewModel) {
     if (event.moveJson.isNotEmpty()) {
         MoveLine(event)
         return
@@ -579,6 +662,8 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
             modifier = if (event.isExceptionReceipt) {
                 Modifier.fillMaxWidth().background(FscmSuccessInk, RoundedCornerShape(10.dp)).padding(8.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }
+            } else if (event.editableScan) {
+                Modifier.heightIn(min = 48.dp)
             } else {
                 Modifier
             },
@@ -588,6 +673,7 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
             if (event.accepted) Icon(Icons.Rounded.CheckCircle, null, tint = color, modifier = Modifier.size(20.dp))
             Text(stringResource(status), color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         }
+        DeleteBinScan(event, vm)
         if (event.accepted && event.unplanned) {
             Text(
                 stringResource(R.string.cw_stat_extra),
@@ -602,6 +688,24 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
     } else if (!event.accepted && event.reason.isNotBlank()) {
         Text(stringResource(R.string.cw_target_location, event.location), color = color)
     }
+    if (event.status == "review" && event.reason.isBlank()) {
+        val delivery = when {
+            event.delivery == "conflict" || event.delivery == "blocked" -> R.string.cw_delivery_issue
+            event.editableScan -> R.string.cw_bin_saved
+            event.processing -> R.string.cw_processing
+            event.pending -> R.string.cw_upload
+            else -> R.string.cw_uploaded
+        }
+        Text(
+            stringResource(R.string.cw_saved_at, event.location) + " · " + stringResource(delivery),
+            color = FscmWarningInk,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Text(box?.code?.takeIf { it.isNotBlank() } ?: event.raw, fontWeight = FontWeight.Bold)
+        ReviewHint(event)
+        return
+    }
     if (box != null) {
         val sku = when {
             box.mixed -> stringResource(R.string.collection_mixed)
@@ -615,6 +719,7 @@ private fun LatestCarton(event: ContainerEvent, box: ContainerBox?) {
     if (event.status == "review") ReviewHint(event)
     val label = box?.code?.takeIf { it.isNotBlank() } ?: event.raw
     if (label.isNotBlank()) Text(label, color = FscmInkSoft, style = MaterialTheme.typography.bodyMedium)
+    if (event.editableScan) Text(stringResource(R.string.cw_bin_saved), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -809,7 +914,11 @@ private fun EventLine(event: ContainerEvent, vm: ContainerWorkViewModel) {
         else -> R.string.cw_processed
     }
     Text(stringResource(status) + if (duplicate) "" else " · " + event.location, color = color)
+    DeleteBinScan(event, vm)
     if (duplicate) Text(firstReceiptInfo(event), color = color)
+    if (vm.state.value.active && event.canReportSecond && event.id !in vm.state.value.progress.linkedSources) {
+        ReportSecondButton(event, vm)
+    }
     if (review) {
         Text("#${event.seq} · " + localScanTime(event.at), color = FscmInkSoft)
         ReviewHint(event)
@@ -819,6 +928,7 @@ private fun EventLine(event: ContainerEvent, vm: ContainerWorkViewModel) {
     }
     when {
         event.delivery == "conflict" || event.delivery == "blocked" -> Text(stringResource(R.string.cw_delivery_issue), color = FscmDangerInk)
+        event.editableScan -> Text(stringResource(R.string.cw_bin_saved), color = FscmInkSoft)
         event.processing -> Text(stringResource(R.string.cw_processing), color = FscmWarningInk)
         event.pending -> Text(stringResource(R.string.cw_upload), color = FscmWarningInk)
     }
@@ -972,7 +1082,13 @@ private fun DraftActions(state: ContainerWorkState, draft: ContainerDraft, vm: C
 
 @Composable
 private fun ReviewHint(event: ContainerEvent) {
-    if (event.message.isNotBlank()) Text(event.message, color = FscmWarningInk)
+    val message = when (event.message) {
+        "现场上报同码第二箱，待主管核实并生成新箱唛" -> stringResource(R.string.cw_report_second, event.location)
+        "箱唛状态或归属异常" -> stringResource(R.string.cw_label_exception)
+        "集运已作废，扫描已保留，待主管核实后恢复补收" -> stringResource(R.string.cw_void_label)
+        else -> event.message
+    }
+    if (message.isNotBlank()) Text(message, color = FscmWarningInk)
     if (event.needsSupervisor) {
         Text(stringResource(R.string.cw_supervisor), color = FscmWarningInk)
     } else if (event.reason.isBlank() && event.plan == 0L) {

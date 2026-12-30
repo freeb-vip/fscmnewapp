@@ -56,7 +56,11 @@
     <string name="cw_original">First box · %1$s</string>
     <string name="cw_offline">Local mode</string>
     <string name="cw_back_scan">Back to scanning</string>
-    <string name="cw_here">Here · %1$d cartons</string>
+    <string name="cw_here">Collected · %1$d</string>
+    <string name="cw_here_reviews">To verify · %1$d</string>
+    <string name="cw_saved_at">Saved at %1$s</string>
+    <string name="cw_label_exception">Check carton status or order.</string>
+    <string name="cw_void_label">Label voided at consolidation.</string>
     <string name="cw_move_batch">Select this batch (%1$d)</string>
     <string name="cw_move_route">%1$s → %2$s</string>
     <string name="cw_move_confirm">Move %1$d cartons</string>
@@ -95,7 +99,7 @@
     <string name="cw_review_totals">%1$d scans · %2$d groups. Check the physical cartons individually.</string>
     <string name="cw_show_scans">Show all %1$d scans</string>
     <string name="cw_collapse">Collapse %1$d scans</string>
-    <string name="cw_supervisor">Ask a supervisor to check the original order. Do not substitute another label.</string>
+    <string name="cw_supervisor">Continue scanning. This carton will be received after supervisor approval.</string>
     <string name="cw_check_label">Check the carton label, not the SKU or location. Only select a missing carton after verifying its contents.</string>
     <string name="cw_resolved">Review closed</string>
     <string name="cw_all_collected">All planned cartons collected for this container</string>
@@ -118,4 +122,14 @@
     <string name="cw_unverified_title">Order not verified</string>
     <string name="cw_unverified_hint">Several orders are open. This extra carton has not been saved. Refresh and scan again, or accept just this carton on the current order.</string>
     <string name="cw_keep_one">Accept this carton</string>
+    <string name="cw_report_second">Report a second carton at %1$s</string>
+    <string name="cw_second_hint">Label %1$s is on two separate cartons. Report the second at %2$s only if both are present. A supervisor will verify it before a new label is issued and stock is added.</string>
+    <string name="cw_second_submit">Send for review</string>
+    <string name="cw_location_done">Complete location</string>
+    <string name="cw_next_location">Scan next location</string>
+    <string name="cw_bin_done">Location complete</string>
+    <string name="cw_bin_saved">Saved locally until this location is complete</string>
+    <string name="cw_delete_scan">Delete this scan?</string>
+    <string name="cw_delete_confirm">Remove %1$s from %2$s? Other cartons will stay where they are. Scan the correct location before rescanning this carton.</string>
+    <string name="cw_delete_unavailable">This scan was submitted or linked to another record. It cannot be deleted here.</string>
 </resources>

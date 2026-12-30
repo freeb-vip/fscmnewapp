@@ -23,6 +23,7 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -172,10 +173,27 @@ data class ContainerEvent(
 ) {
     val photos: List<ContainerPhoto> get() = if (photosJson.isEmpty()) emptyList() else Json.decodeFromString(photosJson)
     val move: ContainerMove? get() = if (moveJson.isEmpty()) null else Json.decodeFromString(moveJson)
+
+    // 'bin' has never been handed to either transport, even after a restart.
+    val editableScan: Boolean get() = pending && delivery == "bin" && moveJson.isEmpty() &&
+        reason.isBlank() && source.isBlank() && photosJson.isEmpty() && !photoPending
+
     val processing: Boolean get() = pending && (delivery == "queued" || delivery == "blocked")
     val waitingUpload: Boolean get() = pending && !processing || photoPending
     val accepted: Boolean get() = status == "received" || status == "local"
-    val needsSupervisor: Boolean get() = status == "review" && !pending && plan > 0 && reason.isBlank() && moveJson.isEmpty()
+    val needsSupervisor: Boolean get() = status == "review" && plan > 0 && reason.isBlank() && moveJson.isEmpty()
+    val canReportSecond: Boolean get() = status == "duplicate" && reason.isBlank() && source.isBlank() &&
+        plan > 0 && location.isNotBlank() && raw.isNotBlank() && moveJson.isEmpty()
+
+    fun secondReport(sequence: Long): ContainerEvent {
+        check(canReportSecond && sequence > seq)
+        return ContainerEvent(
+            runId = runId, userId = userId, namespaceId = namespaceId, seq = sequence,
+            raw = raw, plan = plan, location = location, at = at, operator = operator,
+            status = "review", unplanned = true, source = id, firstLocation = firstLocation,
+        )
+    }
+
     val canPickBox: Boolean get() = reason.isBlank() && moveJson.isEmpty() && (status == "duplicate" || status == "review" && !needsSupervisor)
 }
 
@@ -258,7 +276,7 @@ interface ContainerInboundDao {
     @Query("UPDATE container_events SET runId=:target,seq=:next,originalRun=:sourceRun,originalSeq=seq,unplanned=0,plan=:plan WHERE runId=:sourceRun AND id=:event AND pending=1 AND delivery='' AND originalRun='' AND keepCrossOrder=0")
     suspend fun relocate(event: String, sourceRun: String, target: String, next: Long, plan: Long): Int
 
-    @Query("UPDATE container_events SET seq=:next WHERE runId=:run AND id=:event AND pending=1 AND delivery=''")
+    @Query("UPDATE container_events SET seq=:next WHERE runId=:run AND id=:event AND pending=1 AND delivery IN ('','bin')")
     suspend fun compact(run: String, event: String, next: Long): Int
 
     @Query("UPDATE container_runs SET lastSeq=:last,batchAfter=:boundary,ending=CASE WHEN :last=0 AND token='' THEN 0 ELSE ending END WHERE id=:run")
@@ -287,7 +305,7 @@ interface ContainerInboundDao {
     @Query("SELECT e.* FROM container_events e JOIN container_runs r ON e.runId=r.id WHERE e.userId=:user AND e.namespaceId=:ns AND e.plan=:plan AND e.status IN ('local','received') AND (r.sessionId<>:session OR r.cycle=:cycle) ORDER BY e.at LIMIT 1")
     suspend fun first(user: Long, ns: Long, plan: Long, session: Long = 0, cycle: Long = 0): ContainerEvent?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE runId=:id AND source=:source AND status IN ('local','received'))")
+    @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE runId=:id AND source=:source AND (status IN ('local','received') OR reason=''))")
     suspend fun linked(id: String, source: String): Boolean
 
     // Older clients mistook a rejected registration for a settled container.
@@ -309,8 +327,50 @@ interface ContainerInboundDao {
     @Query("SELECT * FROM container_events WHERE runId=:id AND (pending=0 OR delivery IN ('queued','blocked')) AND photoPending=1 ORDER BY seq")
     suspend fun pictures(id: String): List<ContainerEvent>
 
-    @Query("UPDATE container_runs SET batchAfter=CASE WHEN location<>:location THEN lastSeq ELSE batchAfter END, location=:location WHERE id=:id")
-    suspend fun locate(id: String, location: String)
+    @Query("UPDATE container_events SET delivery='' WHERE runId=:id AND pending=1 AND delivery='bin'")
+    suspend fun releaseBin(id: String): Int
+
+    @Query("UPDATE container_runs SET location=:location, batchAfter=lastSeq WHERE id=:id AND ending=0 AND settled=0 AND finished=0")
+    suspend fun switchBin(id: String, location: String): Int
+
+    // Scanning the next code (even the same code) and tapping Done share one boundary.
+    @Transaction
+    suspend fun locate(id: String, location: String) {
+        check(switchBin(id, location) == 1)
+        releaseBin(id)
+    }
+
+    @Query("UPDATE container_runs SET location='' WHERE id=:id")
+    suspend fun disarm(id: String)
+
+    @Query("DELETE FROM container_events WHERE runId=:run AND id=:event AND pending=1 AND delivery='bin'")
+    suspend fun removeLocalScan(run: String, event: String): Int
+
+    @Query("UPDATE container_events SET seq=seq-1 WHERE runId=:run AND id=:event AND pending=1 AND delivery='bin'")
+    suspend fun shiftLocalScan(run: String, event: String): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM container_scan_repeats WHERE runId=:run AND source=:event)")
+    suspend fun hasRepeats(run: String, event: String): Boolean
+
+    // Only the private, unsent tail can be edited. Compact in ascending order to
+    // preserve the unique run/seq index and the center's contiguous sequence.
+    @Transaction
+    suspend fun discardScan(runId: String, eventId: String): Boolean {
+        val active = run(runId) ?: return false
+        val target = event(eventId) ?: return false
+        if (active.ending || active.finished || active.settled || target.runId != runId ||
+            !target.editableScan || target.seq <= active.batchAfter || target.seq > active.lastSeq ||
+            active.draft?.source == eventId || linked(runId, eventId) || hasRepeats(runId, eventId)
+        ) {
+            return false
+        }
+        val later = snapshot(runId).takeWhile { it.seq > target.seq }.asReversed()
+        if (later.size.toLong() != active.lastSeq - target.seq || later.any { !it.editableScan }) return false
+        check(removeLocalScan(runId, eventId) == 1)
+        later.forEach { check(shiftLocalScan(runId, it.id) == 1) }
+        advance(runId, active.lastSeq - 1)
+        return true
+    }
 
     @Query("UPDATE container_runs SET draftJson=:draft WHERE id=:id AND draftJson=:expected AND ending=0 AND settled=0 AND finished=0")
     suspend fun replaceDraft(id: String, expected: String, draft: String): Int

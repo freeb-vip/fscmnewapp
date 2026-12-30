@@ -407,7 +407,7 @@ class ContainerSyncWorker @AssistedInject constructor(
             // An older build may have lost an ACK after delivery. The sequence
             // through the last known server record is immutable, including gaps.
             val known = mutableSetOf<String>()
-            for (page in tail.chunked(100)) {
+            for (page in tail.filterNot { it.editableScan }.chunked(100)) {
                 val replies = postInbox(run, page, lookup = true, full = false)
                 if (replies.any { it.status != "missing" }) saveAcks(run, page, replies)
                 replies.filterNot { it.status == "missing" }.mapTo(known) { it.event }
@@ -437,7 +437,11 @@ class ContainerSyncWorker @AssistedInject constructor(
             )
             verify(run)
             check(ack.token.isNotBlank() || ack.settled)
-            dao.started(run.id, ack.token, ack.settled)
+            db.withTransaction {
+                dao.started(run.id, ack.token, ack.settled)
+                // A settled run has no editable screen left to complete the last bin.
+                if (ack.settled && ack.token.isNotBlank()) dao.releaseBin(run.id)
+            }
             run = requireNotNull(dao.run(run.id))
             if (ack.finished && dao.pending(run.id).isEmpty()) {
                 dao.finish(run.id, ack.settled)

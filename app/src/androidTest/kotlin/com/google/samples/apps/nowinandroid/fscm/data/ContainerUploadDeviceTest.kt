@@ -293,6 +293,8 @@ class ContainerUploadDeviceTest {
             val start = System.nanoTime()
             val row = requireNotNull(repo.capture(run, catalog, box.label))
             assertTrue(row.pending)
+            assertTrue(dao.unsent(run.id).isEmpty())
+            repo.completeLocation(requireNotNull(dao.run(run.id)))
             if (loseReply) {
                 withTimeout(20000) { scheduler.failures.first { it[run.id] == ContainerUploadFailure.Connection } }
                 assertEquals(row.id, dao.pending(run.id).single().id)

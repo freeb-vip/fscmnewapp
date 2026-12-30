@@ -25,7 +25,7 @@ internal data class OfflineDestination(val session: Long, val cycle: Long, val c
 // The server consumes contiguous run sequences. Only the undelivered tail may be
 // compacted, and a repeat, move or evidence must never lose its source.
 internal fun List<ContainerEvent>.unsentTail(): List<ContainerEvent> =
-    sortedBy { it.seq }.takeLastWhile { it.pending && it.delivery.isEmpty() }
+    sortedBy { it.seq }.takeLastWhile { it.pending && (it.delivery.isEmpty() || it.editableScan) }
 
 internal fun ContainerEvent.mayFindOwner(): Boolean =
     pending && delivery.isEmpty() && !keepCrossOrder && originalRun.isBlank() && (unplanned || plan == 0L) &&
@@ -75,7 +75,11 @@ internal suspend fun FscmDatabase.routeOfflineTail(
                 warehouse = source.warehouse,
             ).also { dao.create(it) }
         check(!target.ending && !target.finished && !target.settled && target.warehouse.equals(source.warehouse, true) && target.device == source.device)
-        check(dao.relocate(event.id, source.id, target.id, target.lastSeq + 1, dest.plan) == 1)
+        // Insert before an open bin. Released rows must never skip a sequence or seal editable scans.
+        val staged = dao.snapshot(target.id).takeWhile { it.editableScan }
+        for (scan in staged) check(dao.compact(target.id, scan.id, scan.seq + 1) == 1)
+        val next = target.lastSeq + 1 - staged.size
+        check(dao.relocate(event.id, source.id, target.id, next, dest.plan) == 1)
         dao.relocateRepeats(source.id, event.id, target.id)
         dao.advance(target.id, target.lastSeq + 1)
         changed += target.id

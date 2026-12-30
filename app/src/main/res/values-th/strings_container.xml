@@ -56,7 +56,11 @@
     <string name="cw_original">กล่องแรก · %1$s</string>
     <string name="cw_offline">เก็บในเครื่อง</string>
     <string name="cw_back_scan">กลับไปสแกน</string>
-    <string name="cw_here">ตำแหน่งนี้ %1$d กล่อง</string>
+    <string name="cw_here">เก็บแล้ว %1$d กล่อง</string>
+    <string name="cw_here_reviews">รอตรวจสอบ %1$d รายการ</string>
+    <string name="cw_saved_at">บันทึกป้ายกล่องที่ %1$s แล้ว</string>
+    <string name="cw_label_exception">ตรวจสอบสถานะกล่องหรือคำสั่งซื้อ</string>
+    <string name="cw_void_label">ป้ายกล่องถูกยกเลิกที่คลังรวมสินค้า</string>
     <string name="cw_move_batch">เลือกทั้งชุดนี้ (%1$d กล่อง)</string>
     <string name="cw_move_route">%1$s → %2$s</string>
     <string name="cw_move_confirm">ยืนยันย้าย %1$d กล่อง</string>
@@ -95,7 +99,7 @@
     <string name="cw_review_totals">สแกน %1$d ครั้ง · %2$d กลุ่ม โปรดตรวจทีละกล่อง</string>
     <string name="cw_show_scans">แสดงการสแกนทั้ง %1$d ครั้ง</string>
     <string name="cw_collapse">ย่อการสแกน %1$d ครั้ง</string>
-    <string name="cw_supervisor">ให้หัวหน้างานตรวจสอบใบสั่งเดิม ห้ามใช้ฉลากกล่องอื่นแทน</string>
+    <string name="cw_supervisor">สแกนต่อได้ กล่องนี้จะเข้าคลังตามตำแหน่งที่บันทึกเมื่อหัวหน้าอนุมัติ</string>
     <string name="cw_check_label">ตรวจฉลากกล่อง อย่าสแกนรหัสสินค้าหรือตำแหน่ง ตรวจของและจำนวนก่อนเลือกกล่องที่ยังไม่ได้รับ</string>
     <string name="cw_resolved">ตรวจสอบแล้ว</string>
     <string name="cw_all_collected">รับกล่องตามแผนของตู้นี้ครบแล้ว</string>
@@ -118,4 +122,14 @@
     <string name="cw_unverified_title">ยังตรวจสอบใบรับสินค้าไม่ได้</string>
     <string name="cw_unverified_hint">คลังนี้มีใบรับสินค้าที่กำลังดำเนินการหลายใบ กล่องนี้อยู่นอกแผนและยังไม่ได้บันทึก โปรดรีเฟรชแล้วสแกนใหม่ หรือรับเฉพาะกล่องนี้ในใบปัจจุบัน</string>
     <string name="cw_keep_one">รับเฉพาะกล่องนี้</string>
+    <string name="cw_report_second">แจ้งกล่องที่สองที่ใช้รหัสซ้ำ · %1$s</string>
+    <string name="cw_second_hint">พบฉลาก %1$s บนกล่องสองใบจริงหรือไม่ ยืนยันว่ากล่องที่สองอยู่ที่ %2$s หัวหน้าจะตรวจสอบก่อนออกฉลากใหม่และรับเข้าสต็อก</string>
+    <string name="cw_second_submit">ส่งให้ตรวจสอบ</string>
+    <string name="cw_location_done">เสร็จสิ้นตำแหน่งนี้</string>
+    <string name="cw_next_location">สแกนตำแหน่งถัดไป</string>
+    <string name="cw_bin_done">เสร็จสิ้นตำแหน่งก่อนหน้าแล้ว</string>
+    <string name="cw_bin_saved">บันทึกในเครื่อง รอจบตำแหน่งนี้</string>
+    <string name="cw_delete_scan">ลบรายการสแกนนี้หรือไม่</string>
+    <string name="cw_delete_confirm">ลบเฉพาะกล่อง %1$s ที่ตำแหน่ง %2$s กล่องอื่นจะไม่ย้าย โปรดสแกนตำแหน่งที่ถูกต้องก่อนสแกนกล่องนี้อีกครั้ง</string>
+    <string name="cw_delete_unavailable">รายการนี้ส่งแล้วหรือเชื่อมกับรายการอื่น จึงลบในเครื่องไม่ได้</string>
 </resources>

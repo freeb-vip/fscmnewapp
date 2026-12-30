@@ -45,6 +45,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -55,6 +56,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.designsystem.theme.FscmTheme
 import com.google.samples.apps.nowinandroid.core.testing.repository.TestUserDataRepository
@@ -152,6 +154,8 @@ class ContainerInboundDeviceTest {
             arrayOf(FscmRetrofitApi::class.java),
         ) { _, method, _ -> error("Unexpected network call: " + method.name) } as FscmRetrofitApi
         val api = FscmApiClient(CenterRouting(context, Json), transport, sessions, Json, identity, clock)
+        // Keep network-constrained uploads queued, including the explicit sync action.
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
         val scheduler = ContainerSyncScheduler(context)
         val key = UUID.randomUUID().toString().encodeToByteArray()
         loadFscmSqlCipher()
@@ -244,24 +248,27 @@ class ContainerInboundDeviceTest {
                 assertEquals("review", review.status)
                 assertEquals("ABCDEF123456", review.raw)
                 assertEquals("A-05-03", review.location)
-                val repeated = runCatching { repo.capture(separate, catalog, "ABCDEF123456\n") }.exceptionOrNull()
-                assertEquals(InboundClientError.RepeatedUnrecognizedBox, (repeated as? InboundClientException)?.reason)
-                val third = runCatching { repo.capture(separate, catalog, review.raw) }.exceptionOrNull()
-                assertEquals(InboundClientError.RepeatedUnrecognizedBox, (third as? InboundClientException)?.reason)
-                assertTrue(dao.readyRepeats(separate.id).isEmpty())
-                assertEquals(listOf(review), dao.pending(separate.id))
-                assertEquals(1L, dao.run(separate.id)?.lastSeq)
+                val repeated = requireNotNull(repo.capture(separate, catalog, "ABCDEF123456\n"))
+                assertTrue(repeated.id != review.id)
+                assertEquals(review.location, repeated.location)
+                assertEquals("review", repeated.status)
+                assertEquals(listOf(review, repeated), dao.pending(separate.id))
+                assertEquals(2L, dao.run(separate.id)?.lastSeq)
                 repo.capture(separate, catalog, "A-06-01")
-                assertEquals(2L, repo.capture(separate, catalog, "ABCDEF123456")?.seq)
+                assertEquals(3L, repo.capture(separate, catalog, "ABCDEF123456")?.seq)
                 assertEquals("review", repo.capture(separate, catalog, "760255549871")?.status)
                 assertTrue(runCatching { repo.moveTarget(separate, "BAD-BIN") }.isFailure)
                 assertEquals("", dao.run(separate.id)?.location)
                 assertTrue(runCatching { repo.capture(separate, catalog, catalog.boxes.first().label) }.isFailure)
-                assertEquals(listOf(1L, 2L, 3L), dao.pending(separate.id).map { it.seq })
+                assertEquals(listOf(1L, 2L, 3L, 4L), dao.pending(separate.id).map { it.seq })
                 dao.ack(review.id, "received", 800, "", "", "", false, "")
-                val observations = dao.readyRepeats(separate.id)
-                assertEquals(2, observations.map { it.id }.distinct().size)
-                assertTrue(observations.all { it.source == review.id && it.at.isNotBlank() })
+                dao.ack(repeated.id, "duplicate", 800, review.location, "", "", false, "")
+                val second = repo.reportSecond(separate, requireNotNull(dao.event(repeated.id)))
+                assertEquals("review", second.status)
+                assertEquals(repeated.location, second.location)
+                assertEquals(repeated.id, second.source)
+                assertTrue(runCatching { repo.reportSecond(separate, requireNotNull(dao.event(repeated.id))) }.isFailure)
+                assertTrue(dao.readyRepeats(separate.id).isEmpty())
                 // Exercise a live workbench reader and an upload queue while writing.
                 val pressure = InstrumentationRegistry.getArguments().getString("pressure") == "1"
                 val readers = if (pressure) {
@@ -361,8 +368,11 @@ class ContainerInboundDeviceTest {
                     }
                     compose.onNodeWithText(app.getString(R.string.cw_recent)).assertDoesNotExist()
                     progress(100, 10)
-                    compose.onNodeWithText(app.getString(R.string.cw_finish)).performClick()
-                    compose.onNodeWithText(app.getString(R.string.cw_finish)).assertDoesNotExist()
+                    assertTrue(dao.unsent(run.id).isEmpty())
+                    compose.onNodeWithContentDescription(app.getString(R.string.cw_finish)).performClick()
+                    compose.waitUntil(10000) { !visiting.value }
+                    compose.onNodeWithContentDescription(app.getString(R.string.cw_finish)).assertDoesNotExist()
+                    assertEquals(100, dao.unsent(run.id).size)
                     compose.runOnIdle { visiting.value = true }
                     compose.waitUntil(10000) { vm.state.value.active && vm.state.value.catalog != null }
                     progress(100, 10)
@@ -407,6 +417,32 @@ class ContainerInboundDeviceTest {
                         vm.state.value.tab == ContainerTab.Scan && vm.state.value.latest?.plan == 102L && vm.state.value.progress.collected.size == 101
                     }
                     progress(101, 9)
+                    val wrong = requireNotNull(vm.state.value.latest)
+                    compose.onNodeWithText(app.getString(R.string.common_delete)).performClick()
+                    compose.onNode(hasAnyAncestor(isDialog()) and hasText(app.getString(R.string.common_cancel))).performClick()
+                    assertTrue(dao.event(wrong.id) != null)
+                    compose.onNodeWithText(app.getString(R.string.common_delete)).performClick()
+                    compose.onNode(hasAnyAncestor(isDialog()) and hasText(app.getString(R.string.common_delete))).performClick()
+                    compose.waitUntil(10000) { vm.state.value.progress.collected.size == 100 && vm.state.value.latest == null }
+                    assertTrue(dao.event(wrong.id) == null)
+                    assertEquals(100L, dao.run(run.id)?.lastSeq)
+                    progress(100, 10)
+                    compose.onNodeWithText(app.getString(R.string.cw_location_done)).performClick()
+                    compose.waitUntil(10000) { vm.state.value.run?.location == "" && vm.state.value.nextLocation }
+                    compose.onNodeWithText(app.getString(R.string.cw_bin_done)).assertIsDisplayed()
+                    scan(catalog.boxes[101].label, KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.error != null }
+                    assertEquals(100L, dao.run(run.id)?.lastSeq)
+                    scan("A-05-03", KeyEvent.KEYCODE_ENTER)
+                    scan(catalog.boxes[101].label, KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.latest?.location == "A-05-03" }
+                    assertTrue(dao.snapshot(run.id).drop(1).all { it.location == "A-03-02" })
+                    compose.onNodeWithText(app.getString(R.string.common_delete)).performClick()
+                    compose.onNode(hasAnyAncestor(isDialog()) and hasText(app.getString(R.string.common_delete))).performClick()
+                    compose.waitUntil(10000) { vm.state.value.progress.collected.size == 100 }
+                    scan("A-03-02", KeyEvent.KEYCODE_ENTER)
+                    scan(catalog.boxes[101].label, KeyEvent.KEYCODE_ENTER)
+                    compose.waitUntil(10000) { vm.state.value.latest?.plan == 102L && vm.state.value.progress.collected.size == 101 }
                     val pieces = app.getString(R.string.cw_pieces, 200)
                     compose.onNodeWithText("A-03-02").assertIsDisplayed()
                     compose.onNodeWithText("TX204-Pink").assertIsDisplayed()
@@ -441,8 +477,10 @@ class ContainerInboundDeviceTest {
                     compose.waitUntil(10000) { vm.state.value.tab == ContainerTab.Location }
                     compose.onNodeWithText(catalog.boxes[101].label).assertIsDisplayed()
                     tap(R.string.inbound_change_location)
-                    compose.onNodeWithText(change(101)).assertIsNotEnabled()
-                    compose.onNodeWithText(app.getString(R.string.cw_move_batch, 101)).performClick()
+                    compose.onNodeWithText(change(0)).assertIsNotEnabled()
+                    compose.onNodeWithText(app.getString(R.string.cw_move_batch, 1)).performClick()
+                    compose.onNodeWithText(change(1)).assertIsNotEnabled()
+                    compose.onNodeWithText(app.getString(R.string.cw_move_batch, 1)).performClick()
                     compose.onNodeWithText(change(0)).assertIsNotEnabled()
                     compose.onNodeWithText(catalog.boxes[101].label).performClick()
                     compose.onNodeWithText(catalog.boxes[99].label).performClick()
@@ -461,6 +499,9 @@ class ContainerInboundDeviceTest {
                     compose.onNodeWithText(catalog.boxes[99].label).assertIsDisplayed()
                     snapshot("detail")
                     tap(R.string.inbound_change_location)
+                    compose.onNodeWithText(change(0)).assertIsNotEnabled()
+                    compose.onNodeWithText(catalog.boxes[99].label).performClick()
+                    compose.onNodeWithText(catalog.boxes[101].label).performClick()
                     compose.onNodeWithText(change(2)).assertIsNotEnabled()
                     scan("A-03-02", KeyEvent.KEYCODE_ENTER)
                     compose.waitUntil(10000) { vm.state.value.moveTarget == "A-03-02" }
@@ -692,6 +733,7 @@ class ContainerInboundDeviceTest {
                 assertTrue(db.containerInbound().run(run.id)?.ending == true)
             }
         } finally {
+            WorkManagerTestInitHelper.closeWorkDatabase()
             sessions.clear()
             app.deleteDatabase(name)
             folder.deleteRecursively()

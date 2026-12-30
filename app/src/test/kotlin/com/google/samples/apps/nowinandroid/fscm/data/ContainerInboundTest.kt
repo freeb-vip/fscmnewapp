@@ -20,6 +20,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerTab
 import com.google.samples.apps.nowinandroid.fscm.ui.ContainerWorkState
+import com.google.samples.apps.nowinandroid.fscm.ui.afterDiscard
 import com.google.samples.apps.nowinandroid.fscm.ui.containerProgress
 import com.google.samples.apps.nowinandroid.fscm.ui.reviewGroups
 import com.google.samples.apps.nowinandroid.fscm.ui.withReceipt
@@ -88,6 +89,46 @@ class ContainerInboundTest {
     }
 
     @Test
+    fun discardRecountsOneCartonAndIgnoresDelayedSnapshots() {
+        val catalog = ContainerCatalog((1L..3L).map { ContainerBox(it, label = "raw-$it", planned = true) })
+        val active = ContainerRun("run", 7, 9, 11, 2, "device", "W", location = "A01", lastSeq = 3)
+        val rows = (3L downTo 1L).map { row(it, it).copy(delivery = "bin", unplanned = false) }
+        val before = ContainerWorkState(run = active, catalog = catalog, events = rows, latest = rows.first(), progress = containerProgress(catalog, rows))
+        val after = before.afterDiscard("e3", active.copy(lastSeq = 2), rows.drop(1))
+        assertEquals(2, after.progress.locationCounts["A01"])
+        assertEquals(3L, after.progress.missing.single().plan)
+        assertEquals("e2", after.latest?.id)
+        assertEquals(after, after.withSnapshot(active, rows))
+        val rescan = rows.first().copy(id = "new", location = "B01")
+        val rescanned = after.withReceipt(rescan)
+        assertEquals(2, rescanned.progress.locationCounts["A01"])
+        assertEquals(1, rescanned.progress.locationCounts["B01"])
+        assertEquals(rescanned, rescanned.withSnapshot(active, rows))
+    }
+
+    @Test
+    fun savedReviewKeepsScannedBinAfterLocationSwitchAndServerAck() {
+        val run = ContainerRun("run", 7, 9, 27, 25, "test", "WH", lastSeq = 1, location = "K4-05-4")
+        val event = row(1, 19, "review").copy(location = run.location, raw = "E279CF2A44D6")
+        val catalog = ContainerCatalog(listOf(ContainerBox(19, label = event.raw, eligible = false)))
+        val pending = containerProgress(catalog, listOf(event))
+        assertEquals(1, pending.reviewsAt("k4-05-4"))
+        assertEquals(listOf(event), pending.upload)
+        assertTrue(pending.collected.isEmpty())
+        assertFalse(event.canPickBox)
+        val state = ContainerWorkState(run = run, catalog = catalog, events = listOf(event), latest = event)
+        val ack = event.copy(pending = false)
+        val next = state.withSnapshot(run.copy(location = "K4-07-1"), listOf(ack))
+        assertEquals("K4-05-4", next.latest?.location)
+        assertEquals(0, next.progress.reviewsAt("K4-07-1"))
+        assertEquals(1, next.progress.reviewsAt("K4-05-4"))
+        assertTrue(next.progress.upload.isEmpty())
+        assertTrue(next.progress.locationCounts.isEmpty())
+        assertTrue(ack.needsSupervisor)
+        assertTrue(containerProgress(catalog, listOf(ack.copy(status = "resolved"))).review.isEmpty())
+    }
+
+    @Test
     fun permissionAndBusinessDenialsDoNotShowNetworkFailures() {
         assertEquals(ContainerUploadFailure.SignIn, SessionExpiredException().uploadFailure())
         assertEquals(ContainerUploadFailure.Permission, FscmApiException("permission", 403).uploadFailure())
@@ -123,6 +164,32 @@ class ContainerInboundTest {
         assertEquals(listOf(listOf(again, unknown), listOf(known)), listOf(again, known, unknown).reviewGroups())
         assertTrue(Json.decodeFromString<ContainerAck>("""{"event_id":"x","status":"review","resolved":true}""").resolved)
         assertFalse(Json.decodeFromString<ContainerAck>("""{"event_id":"x","status":"review"}""").resolved)
+    }
+
+    @Test
+    fun secondCartonIsLinkedToTheDuplicateScanAndPreservesItsBin() {
+        val duplicate = row(2, 9, "duplicate").copy(
+            raw = "E279CF2A44D6",
+            location = "K4-07-1",
+            firstLocation = "K4-05-4",
+            pending = false,
+        )
+        val report = duplicate.secondReport(3)
+        assertTrue(report.pending)
+        assertFalse(report.accepted)
+        assertTrue(report.needsSupervisor)
+        assertFalse(report.canReportSecond)
+        val progress = containerProgress(ContainerCatalog(emptyList()), listOf(report, duplicate))
+        assertTrue(duplicate.id in progress.linkedSources)
+        assertEquals(listOf(report), progress.review)
+        assertTrue(progress.collected.isEmpty())
+        assertEquals(duplicate.id, report.source)
+        assertEquals(duplicate.at, report.at)
+        assertEquals("K4-07-1", report.location)
+        assertEquals(duplicate.raw, report.raw)
+        assertFalse(duplicate.copy(status = "received").canReportSecond)
+        assertFalse(duplicate.copy(plan = 0).canReportSecond)
+        assertEquals(duplicate.id, report.uploadBody()["source_event_id"].toString().trim('"'))
     }
 
     @Test
@@ -470,6 +537,105 @@ class ContainerInboundTest {
 
 @RunWith(RobolectricTestRunner::class)
 class ContainerQueueTest {
+    private suspend fun FscmDatabase.useQueue(block: suspend (FscmDatabase) -> Unit) {
+        try {
+            block(this)
+        } finally {
+            close()
+        }
+    }
+
+    @Test
+    fun editableBinSurvivesRestartAndOnlyPublishesRetainedScansWithoutGaps() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "edit-bin-" + java.util.UUID.randomUUID()
+        fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries().build()
+        try {
+            open().useQueue { db ->
+                val dao = db.containerInbound()
+                dao.create(ContainerRun("run", 7, 9, 11, 2, "device", "W", lastSeq = 5, location = "A01", batchAfter = 1))
+                dao.add(row(1, 1).copy(location = "PREVIOUS"))
+                for (seq in 2L..5L) dao.add(row(seq, seq).copy(delivery = "bin"))
+                assertEquals(listOf("e1"), dao.unsent("run").map { it.id })
+                assertFalse(dao.discardScan("run", "e1"))
+                assertFalse(dao.discardScan("other", "e3"))
+            }
+            open().useQueue { db ->
+                val dao = db.containerInbound()
+                assertTrue(dao.discardScan("run", "e3"))
+                assertFalse(dao.discardScan("run", "e3"))
+                assertEquals(4L, dao.run("run")?.lastSeq)
+                assertEquals(listOf("e1", "e2", "e4", "e5"), dao.snapshot("run").asReversed().map { it.id })
+                assertEquals((1L..4L).toList(), dao.snapshot("run").asReversed().map { it.seq })
+                assertTrue(dao.discardScan("run", "e5"))
+                dao.locate("run", "")
+                assertEquals("", dao.run("run")?.location)
+                assertEquals(3L, dao.run("run")?.batchAfter)
+                assertFalse(dao.discardScan("run", "e4"))
+                dao.locate("run", "B01")
+                dao.add(row(4, 3).copy(id = "rescan", location = "B01", delivery = "bin"))
+                dao.advance("run", 4)
+                assertEquals(listOf("PREVIOUS", "A01", "A01"), dao.unsent("run").map { it.location })
+                dao.locate("run", "C01")
+                val submitted = dao.unsent("run")
+                assertEquals(listOf("PREVIOUS", "A01", "A01", "B01"), submitted.map { it.location })
+                assertEquals((1L..4L).toList(), submitted.map { it.seq })
+                assertEquals(4L, dao.run("run")?.batchAfter)
+                dao.delivery("rescan", "queued")
+                assertFalse(dao.discardScan("run", "rescan"))
+                dao.ack("rescan", "received", 3, "", "", "", false, "")
+                assertFalse(dao.discardScan("run", "rescan"))
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun routingKeepsOpenBinsPrivateAndDeletableOnBothOrders() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        Room.inMemoryDatabaseBuilder(context, FscmDatabase::class.java).allowMainThreadQueries().build().useQueue { db ->
+            val dao = db.containerInbound()
+            val source = ContainerRun("run", 7, 9, 11, 2, "device", "W", lastSeq = 2, location = "A01", batchAfter = 1)
+            val target = source.copy(id = "target", sessionId = 12, lastSeq = 1, batchAfter = 0, location = "B01")
+            dao.create(source)
+            dao.create(target)
+            val routed = row(1, 5)
+            val open = row(2, 6).copy(delivery = "bin")
+            val other = row(1, 7).copy(runId = target.id, id = "other", delivery = "bin", location = target.location)
+            listOf(routed, open, other).forEach { dao.add(it) }
+            val tail = dao.snapshot(source.id).unsentTail()
+            assertEquals(listOf(routed, open), tail)
+            assertFalse(open.mayFindOwner())
+            val dest = OfflineDestination(target.sessionId, target.cycle, target.containerId, routed.plan)
+            assertEquals(setOf(target.id), db.routeOfflineTail(source, tail, mapOf(routed.id to dest)))
+            assertTrue(dao.unsent(source.id).isEmpty())
+            assertEquals(1L, dao.unsent(target.id).single().seq)
+            assertEquals(2L, dao.event(other.id)?.seq)
+            assertTrue(dao.discardScan(source.id, open.id))
+            assertTrue(dao.discardScan(target.id, other.id))
+            assertEquals(0L, dao.run(source.id)?.lastSeq)
+            assertEquals(routed.id, dao.snapshot(target.id).single().id)
+        }
+    }
+
+    @Test
+    fun deletionCannotChangeReleasedRowsOrReferencedEvidence() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        Room.inMemoryDatabaseBuilder(context, FscmDatabase::class.java).allowMainThreadQueries().build().useQueue { db ->
+            val dao = db.containerInbound()
+            dao.create(ContainerRun("run", 7, 9, 11, 2, "device", "W", lastSeq = 2, location = "A01"))
+            dao.add(row(1, 1).copy(delivery = "bin"))
+            dao.add(row(2, 1, "duplicate").copy(delivery = "bin"))
+            dao.draft("run", Json.encodeToString(ContainerDraft(2, "duplicate", source = "e2")))
+            assertFalse(dao.discardScan("run", "e2"))
+            dao.draft("run", "")
+            dao.releaseBin("run")
+            assertFalse(dao.discardScan("run", "e1"))
+            assertEquals(listOf("e1", "e2"), dao.unsent("run").map { it.id })
+        }
+    }
+
     @Test
     fun repeatQueueSurvivesRestartAndOnlyClearsOnCompleteReceipt() = runBlocking {
         val context = RuntimeEnvironment.getApplication()

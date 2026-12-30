@@ -56,7 +56,11 @@
     <string name="cw_original">首箱库位 %1$s</string>
     <string name="cw_offline">本机采集</string>
     <string name="cw_back_scan">返回扫码</string>
-    <string name="cw_here">本库位 %1$d 箱</string>
+    <string name="cw_here">已采集 %1$d 箱</string>
+    <string name="cw_here_reviews">待核实 %1$d 条</string>
+    <string name="cw_saved_at">箱唛已保存至 %1$s</string>
+    <string name="cw_label_exception">箱唛状态或归属异常</string>
+    <string name="cw_void_label">集运环节已作废</string>
     <string name="cw_move_batch">全选本批次（%1$d 箱）</string>
     <string name="cw_move_route">%1$s → %2$s</string>
     <string name="cw_move_confirm">确认更换 %1$d 箱</string>
@@ -95,7 +99,7 @@
     <string name="cw_review_totals">%1$d 次扫码 · %2$d 组，请逐箱核对实物</string>
     <string name="cw_show_scans">展开全部 %1$d 次扫码</string>
     <string name="cw_collapse">收起 %1$d 次扫码</string>
-    <string name="cw_supervisor">请主管核对箱唛原单，不要改选其他箱唛顶替。</string>
+    <string name="cw_supervisor">可继续扫码。主管核实通过后，按本次采集的库位入库。</string>
     <string name="cw_check_label">请核对箱唛，避免误扫商品码或库位。确认实物和装量后再选未采集箱。</string>
     <string name="cw_resolved">已核实处理</string>
     <string name="cw_all_collected">本柜计划箱唛已全部采集</string>
@@ -118,4 +122,14 @@
     <string name="cw_unverified_title">暂时无法核实箱唛归属</string>
     <string name="cw_unverified_hint">同仓有多张进行中的收货单，此箱不在本柜计划中，尚未保存。请刷新后重扫，或仅将此箱记在当前单。</string>
     <string name="cw_keep_one">仅继续本箱</string>
+    <string name="cw_report_second">上报同码第二箱 · %1$s</string>
+    <string name="cw_second_hint">箱唛 %1$s 是否贴在两只不同的实物箱上？确认第二箱放在 %2$s 后再上报。主管核实后生成新箱唛入库。同一箱重扫或移位无需上报。</string>
+    <string name="cw_second_submit">提交待核实</string>
+    <string name="cw_location_done">本库位完成</string>
+    <string name="cw_next_location">请扫描下一个库位</string>
+    <string name="cw_bin_done">上一库位已完成</string>
+    <string name="cw_bin_saved">已暂存，完成库位后上传</string>
+    <string name="cw_delete_scan">删除这次误扫？</string>
+    <string name="cw_delete_confirm">仅删除箱唛 %1$s 在库位 %2$s 的这次扫描，其他箱唛的库位不变。请先扫正确库位，再重扫此箱。</string>
+    <string name="cw_delete_unavailable">该记录已提交或已关联其他操作，不能在本机删除。</string>
 </resources>

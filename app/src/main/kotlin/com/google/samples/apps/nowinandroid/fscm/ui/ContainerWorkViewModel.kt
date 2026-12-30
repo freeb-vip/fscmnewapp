@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -68,7 +69,12 @@ data class ContainerProgress(
     val processing: List<ContainerEvent> = emptyList(),
     val upload: List<ContainerEvent> = emptyList(),
     val review: List<ContainerEvent> = emptyList(),
-)
+) {
+    // Count observations, including saved offline scans. Only approved cartons enter locationCounts.
+    fun reviewsAt(location: String): Int = review.count {
+        it.moveJson.isEmpty() && it.location.equals(location, ignoreCase = true)
+    }
+}
 
 private fun ContainerCatalog.receivedBox(event: ContainerEvent): ContainerBox {
     val box = plans[event.plan] ?: ContainerBox(event.plan, label = event.raw, planned = !event.unplanned)
@@ -80,7 +86,7 @@ internal fun List<ContainerEvent>.reviewGroups(): List<List<ContainerEvent>> =
     groupBy { Triple(it.raw.ifBlank { it.id }, it.plan, it.reason) }.values.toList()
 
 internal fun containerProgress(catalog: ContainerCatalog, events: List<ContainerEvent>): ContainerProgress {
-    val linked = events.filter { it.accepted && it.source.isNotBlank() }.mapTo(mutableSetOf()) { it.source }
+    val linked = events.filter { it.source.isNotBlank() && (it.accepted || it.reason.isBlank()) }.mapTo(mutableSetOf()) { it.source }
     val received = catalog.boxes.filter { it.receivedHere }.associateBy { it.plan }.toMutableMap()
     val receipts = events.currentReceipts()
     receipts.forEach { event -> received[event.plan] = catalog.receivedBox(event) }
@@ -128,6 +134,8 @@ data class ContainerWorkState(
     val stale: Boolean = false,
     val moveTarget: String = "",
     val savingMove: Boolean = false,
+    val discardedScans: Set<String> = emptySet(),
+    val nextLocation: Boolean = false,
     val editing: Boolean = false,
     val processingPhoto: Boolean = false,
 ) {
@@ -176,6 +184,25 @@ internal fun ContainerWorkState.withReceipt(row: ContainerEvent): ContainerWorkS
     return copy(run = updatedRun, events = rows, progress = next, routed = routed.copy(lastSeq = row.seq))
 }
 
+internal fun ContainerWorkState.afterDiscard(
+    removed: String,
+    active: ContainerRun,
+    rows: List<ContainerEvent>,
+): ContainerWorkState {
+    if (run?.id != active.id) return this
+    val last = rows.firstOrNull { it.editableScan && it.location == active.location }
+    return copy(
+        run = active,
+        events = rows,
+        progress = catalog?.let { containerProgress(it, rows) } ?: progress,
+        latest = rows.firstOrNull { it.id == latest?.id } ?: last,
+        routed = routed.copy(lastSeq = active.lastSeq),
+        discardedScans = discardedScans + removed,
+        reference = reference?.takeUnless { it.id == removed },
+        error = null,
+    )
+}
+
 // Room emits run and event queries independently. Do not mix different revisions
 // or replace a committed local receipt with a delayed pre-commit emission.
 internal fun ContainerWorkState.withSnapshot(
@@ -187,6 +214,9 @@ internal fun ContainerWorkState.withSnapshot(
     if (current.id != active.id || active.lastSeq != summary.lastSeq || active.lastSeq != (rows.firstOrNull()?.seq ?: 0L)) return this
     // A committed transfer shortens this run while keeping the total local scan count.
     if (summary.total < routed.total || active.lastSeq + summary.total < current.lastSeq + routed.total) return this
+    // Rerouting can lower the bin boundary. Reject stale snapshots after a local deletion.
+    if (summary.total == routed.total && active.batchAfter < current.batchAfter) return this
+    if (discardedScans.isNotEmpty() && rows.any { it.id in discardedScans }) return this
     if (events == rows) return if (current == active && routed == summary) this else copy(run = active, routed = summary)
     return copy(
         run = active,
@@ -479,7 +509,7 @@ class ContainerWorkViewModel @Inject constructor(
                 if (current.run?.id != run.id) return@update current
                 val latest = row?.let { event -> current.events.firstOrNull { it.id == event.id } ?: event }
                 val next = if (row?.accepted == true) current.withReceipt(row) else current
-                next.copy(acceptedOrders = accepted, latest = latest, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
+                next.copy(acceptedOrders = accepted, latest = latest, nextLocation = false, error = null, tab = if (current.editing) current.tab else ContainerTab.Scan)
             }
             if (row != null && !row.accepted) feedback.failure() else feedback.success()
         }
@@ -495,6 +525,18 @@ class ContainerWorkViewModel @Inject constructor(
 
     fun tab(tab: ContainerTab, reference: ContainerEvent? = null) {
         mutable.update { if (it.savingMove) it else it.copy(tab = tab, reference = reference, moveTarget = "", error = null) }
+    }
+
+    fun reportSecond(event: ContainerEvent) {
+        val snapshot = state.value
+        val run = snapshot.run ?: return
+        if (!snapshot.active || !event.canReportSecond || event.id in snapshot.progress.linkedSources) return
+        enqueue {
+            val row = repository.reportSecond(run, event)
+            mutable.update {
+                if (it.run?.id == run.id) it.copy(tab = ContainerTab.Scan, latest = row, error = null) else it
+            }
+        }
     }
 
     fun move(ids: Set<String>) {
@@ -576,9 +618,47 @@ class ContainerWorkViewModel @Inject constructor(
         }
     }
 
-    fun uploadNow() {
-        // Drain the local input queue first, even if the operator immediately leaves the screen.
-        enqueue { repository.uploadNow() }
+    fun completeLocation() {
+        val snapshot = state.value
+        val run = snapshot.run ?: return
+        if (!snapshot.active || run.location.isBlank() || snapshot.editing || snapshot.savingMove) return
+        enqueue {
+            if (state.value.run?.id != run.id) return@enqueue
+            val updated = repository.completeLocation(run)
+            mutable.update {
+                if (it.run?.id != run.id) it else it.toScanner().copy(run = updated, latest = null, nextLocation = true)
+            }
+            feedback.success()
+        }
+    }
+
+    fun discardScan(event: ContainerEvent) {
+        val snapshot = state.value
+        val run = snapshot.run ?: return
+        if (!snapshot.active || !event.editableScan || snapshot.editing || snapshot.savingMove) return
+        enqueue {
+            if (state.value.run?.id != run.id) return@enqueue
+            val change = repository.discardScan(run, event)
+            mutable.update {
+                when {
+                    it.run?.id != run.id -> it
+                    change == null -> it.copy(error = UiText.Resource(R.string.cw_delete_unavailable))
+                    else -> it.afterDiscard(event.id, change.first, change.second)
+                }
+            }
+            if (change == null) feedback.failure() else feedback.success()
+        }
+    }
+
+    fun uploadNow(onComplete: () -> Unit) {
+        val run = state.value.run ?: return
+        // Drain scanner commands and commit the open bin before leaving the page.
+        enqueue {
+            repository.uploadNow(run)
+            withContext(Dispatchers.Main.immediate) {
+                if (state.value.run?.id == run.id) onComplete()
+            }
+        }
     }
 
     fun finish() {

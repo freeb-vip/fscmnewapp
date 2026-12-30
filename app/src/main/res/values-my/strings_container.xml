@@ -56,7 +56,11 @@
     <string name="cw_original">ပထမပုံးနေရာ · %1$s</string>
     <string name="cw_offline">စက်တွင်သိမ်း</string>
     <string name="cw_back_scan">ပြန်စကင်ဖတ်ရန်</string>
-    <string name="cw_here">ဒီနေရာတွင် %1$d ပုံး</string>
+    <string name="cw_here">ကောက်ယူပြီး %1$d ပုံး</string>
+    <string name="cw_here_reviews">စစ်ဆေးရန် %1$d ခု</string>
+    <string name="cw_saved_at">ပုံးတံဆိပ်ကို %1$s တွင် မှတ်တမ်းတင်ပြီး</string>
+    <string name="cw_label_exception">ပုံးအခြေအနေ သို့မဟုတ် အော်ဒါကို စစ်ဆေးပါ</string>
+    <string name="cw_void_label">စုစည်းရုံတွင် ပုံးတံဆိပ်ကို ပယ်ဖျက်ထားသည်</string>
     <string name="cw_move_batch">ယခုအသုတ် အားလုံးရွေးရန် (%1$d ပုံး)</string>
     <string name="cw_move_route">%1$s → %2$s</string>
     <string name="cw_move_confirm">%1$d ပုံး ရွှေ့ရန် အတည်ပြုပါ</string>
@@ -95,7 +99,7 @@
     <string name="cw_review_totals">စကင် %1$d ကြိမ် · %2$d အုပ်စု။ ပုံးတိုင်းကို စစ်ဆေးပါ။</string>
     <string name="cw_show_scans">စကင် %1$d ကြိမ်လုံး ပြရန်</string>
     <string name="cw_collapse">စကင် %1$d ကြိမ်ကို ခေါက်ရန်</string>
-    <string name="cw_supervisor">မူရင်းအော်ဒါကို ကြီးကြပ်သူ စစ်ဆေးရန် လိုသည်။ အခြားပုံးတံဆိပ်ဖြင့် မအစားထိုးပါနှင့်။</string>
+    <string name="cw_supervisor">ဆက်စကင်ဖတ်နိုင်ပါသည်။ ကြီးကြပ်သူ အတည်ပြုပြီးမှ မှတ်တမ်းတင်ထားသော နေရာသို့ ကုန်သွင်းပါမည်။</string>
     <string name="cw_check_label">ကုန်ပစ္စည်းကုဒ် သို့မဟုတ် နေရာအစား ပုံးတံဆိပ်ကို စစ်ပါ။ ပစ္စည်းနှင့် အရေအတွက်စစ်ပြီးမှ မရသေးသောပုံးကို ရွေးပါ။</string>
     <string name="cw_resolved">စစ်ဆေးပြီးပါပြီ</string>
     <string name="cw_all_collected">ဤကုန်သေတ္တာကြီးအတွက် စီစဉ်ထားသည့် ပုံးအားလုံးကို ကောက်ယူပြီးပါပြီ</string>
@@ -118,4 +122,14 @@
     <string name="cw_unverified_title">ကုန်လက်ခံလွှာကို မစစ်ဆေးနိုင်သေးပါ</string>
     <string name="cw_unverified_hint">ဤဂိုဒေါင်တွင် လုပ်ဆောင်ဆဲ လက်ခံလွှာများစွာ ရှိသည်။ အစီအစဉ်ပြင်ပ ဤပုံးကို မသိမ်းရသေးပါ။ ပြန်လည်ရယူပြီး ထပ်စကင်ဖတ်ပါ သို့မဟုတ် ဤပုံးကိုသာ လက်ရှိလွှာတွင် လက်ခံပါ။</string>
     <string name="cw_keep_one">ဤပုံးကိုသာ လက်ခံမည်</string>
+    <string name="cw_report_second">ကုဒ်တူ ဒုတိယပုံး တင်ပြရန် · %1$s</string>
+    <string name="cw_second_hint">သီးခြားပုံးနှစ်ပုံးတွင် %1$s တံဆိပ် ကပ်ထားပါသလား။ ဒုတိယပုံးကို %2$s တွင် ထားကြောင်း အတည်ပြုပါ။ ကြီးကြပ်သူ စစ်ဆေးပြီးမှ တံဆိပ်အသစ် ထုတ်၍ ပစ္စည်းသွင်းပါမည်။</string>
+    <string name="cw_second_submit">စစ်ဆေးရန် တင်ပြမည်</string>
+    <string name="cw_location_done">ဤနေရာ ပြီးပါပြီ</string>
+    <string name="cw_next_location">နောက်နေရာကို စကင်ဖတ်ပါ</string>
+    <string name="cw_bin_done">ယခင်နေရာ ပြီးပါပြီ</string>
+    <string name="cw_bin_saved">စက်တွင်သိမ်းထားပြီး ဤနေရာပြီးလျှင် တင်ပို့မည်</string>
+    <string name="cw_delete_scan">ဤစကင်ကို ဖျက်မလား</string>
+    <string name="cw_delete_confirm">%1$s ပုံးအတွက် %2$s နေရာရှိ စကင်မှတ်တမ်းကိုသာ ဖျက်ပါမည်။ အခြားပုံးများ မရွှေ့ပါ။ နေရာမှန်ကို အရင်ဖတ်ပြီး ဤပုံးကို ပြန်ဖတ်ပါ။</string>
+    <string name="cw_delete_unavailable">ပို့ပြီးသား သို့မဟုတ် အခြားမှတ်တမ်းနှင့် ချိတ်ထား၍ စက်မှ ဖျက်မရပါ။</string>
 </resources>
