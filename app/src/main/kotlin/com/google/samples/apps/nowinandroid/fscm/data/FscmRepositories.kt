@@ -1567,10 +1567,14 @@ class ReceivingRepository @Inject constructor(
         val userId = session.user?.id ?: 0
         if (session.isOffline) return cachedSessions(userId, namespaceId)
         val rows = runCatching {
-            val active = decodeReceivingSessionsPayload(
-                payload = api.get("receiving-sessions", mapOf("page" to "1", "page_size" to "100", "inbound_status" to "pending")),
-                json = json,
-            )
+            // A hidden order still owns its cartons. Cache every active order, including
+            // those beyond the first page, and filter only in the inbound list UI.
+            val active = loadPendingInboundSessions { page ->
+                decodeReceivingSessionsPayload(
+                    payload = api.get("receiving-sessions", mapOf("page" to page.toString(), "page_size" to "100", "inbound_status" to "pending")),
+                    json = json,
+                )
+            }
             val completed = decodeReceivingSessionsPayload(
                 payload = api.get("receiving-sessions", mapOf("page" to "1", "page_size" to "100", "inbound_status" to "completed")),
                 json = json,
@@ -2347,6 +2351,17 @@ private fun ReceivingSession.toEntity(
 
 internal fun ReceivingSessionEntity.toModel(json: Json): ReceivingSession? =
     runCatching { json.decodeFromString<ReceivingSession>(payload) }.getOrNull()
+
+internal suspend fun loadPendingInboundSessions(load: suspend (Int) -> List<ReceivingSession>): List<ReceivingSession> {
+    val rows = linkedMapOf<Long, ReceivingSession>()
+    var page = 1
+    while (true) {
+        val batch = load(page++)
+        val previous = rows.size
+        batch.forEach { rows[it.id] = it }
+        if (batch.size < 100 || previous == rows.size) return rows.values.toList()
+    }
+}
 
 // The completed page is fetched second. A session can close between the two reads.
 internal fun mergeReceivingSessionPages(

@@ -279,6 +279,7 @@ data class ReceivingSession(
     @SerialName("inbound_pending_count") val inboundPendingCount: Int? = null,
     @SerialName("deferred_box_count") val deferredBoxCount: Int = 0,
     @SerialName("inbound_completion_outcome") val inboundCompletionOutcome: String = "",
+    @SerialName("inbound_app_hidden") val inboundAppHidden: Boolean = false,
     @Transient val localCached: Boolean = false,
     @Transient val localSyncedAt: Long = 0,
 )

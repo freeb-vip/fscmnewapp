@@ -186,7 +186,7 @@ class ContainerUploadDeviceTest {
             if (path.endsWith("/receiving-sessions")) {
                 return Json.encodeToString(
                     listOf(26L, 27L).map {
-                        ReceivingSession(id = it, warehouseCode = "WH", inboundStatus = "pending", consolidationOrder = BoxLabelDocumentRef(it, "CO-" + it))
+                        ReceivingSession(id = it, warehouseCode = "WH", inboundStatus = "pending", inboundAppHidden = it == 27L, consolidationOrder = BoxLabelDocumentRef(it, "CO-" + it))
                     },
                 )
             }
@@ -320,7 +320,7 @@ class ContainerUploadDeviceTest {
         fun cache(k: String, value: String) = OfflineCacheEntity(userId = 3, namespaceId = 1, cacheKey = k, payload = value, updatedAt = System.currentTimeMillis())
         db.receivingDao().upsertSessions(
             listOf(4L, 6L, 7L).map {
-                val item = ReceivingSession(id = it, code = "RS-" + it, warehouseCode = "WH", inboundStatus = "pending", consolidationOrder = BoxLabelDocumentRef(it, "CO-" + it))
+                val item = ReceivingSession(id = it, code = "RS-" + it, warehouseCode = "WH", inboundStatus = "pending", inboundAppHidden = it == 6L, consolidationOrder = BoxLabelDocumentRef(it, "CO-" + it))
                 ReceivingSessionEntity(userId = 3, namespaceId = 1, remoteId = it, code = item.code, payload = Json.encodeToString(item), updatedAt = 1)
             },
         )

@@ -841,6 +841,7 @@ data class InboundSessionSummary(
     val containerSummary: ContainerSummary? = null,
     val deferredCount: Int = 0,
     val endedWithDeferrals: Boolean = false,
+    val inboundAppHidden: Boolean = false,
 )
 
 data class InboundWorkspace(
@@ -1213,8 +1214,9 @@ internal fun InboundSessionSummary.withFieldProgress(remote: ReceivingSession?, 
     val ended = remote?.inboundStatus == "completed" && remote.inboundCompletionOutcome == "deferred"
     val pending = if (ended) 0 else remote?.inboundPendingCount
     val received = remote?.inboundedBoxCount ?: inboundedCount.takeIf { ended }
-    if (remote == null || pending == null || received == null) return field?.let { withContainerCounts(it) } ?: this
-    return copy(
+    val summary = if (remote == null) this else copy(inboundAppHidden = remote.inboundAppHidden && remote.inboundStatus != "completed")
+    if (remote == null || pending == null || received == null) return field?.let { summary.withContainerCounts(it) } ?: summary
+    return summary.copy(
         status = if (ended) InboundSessionStatus.Complete.value else status,
         totalCount = remote.expectedBoxCount,
         inboundedCount = received,
@@ -1339,7 +1341,9 @@ constructor(
                 receivingRepository.cachedSessions(scope.userId, scope.namespaceId)
             } else {
                 runCatching { receivingRepository.sessions() }.getOrElse { error ->
-                    if (localRows.isEmpty()) throw error else emptyList()
+                    if (error is kotlinx.coroutines.CancellationException || localRows.isEmpty()) throw error
+                    // Local counters alone cannot tell which sessions the supervisor hid.
+                    receivingRepository.cachedSessions(scope.userId, scope.namespaceId)
                 }
             }
         val local = localRows.associateBy { it.sessionId }

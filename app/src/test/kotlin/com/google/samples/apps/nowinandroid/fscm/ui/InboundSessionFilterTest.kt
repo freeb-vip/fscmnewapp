@@ -22,9 +22,12 @@ import com.google.samples.apps.nowinandroid.fscm.data.InboundSessionSummary
 import com.google.samples.apps.nowinandroid.fscm.data.InboundWorkspace
 import com.google.samples.apps.nowinandroid.fscm.data.LocalInboundBatchEntity
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingSession
+import com.google.samples.apps.nowinandroid.fscm.data.activeIn
+import com.google.samples.apps.nowinandroid.fscm.data.loadPendingInboundSessions
 import com.google.samples.apps.nowinandroid.fscm.data.mergeReceivingSessionPages
 import com.google.samples.apps.nowinandroid.fscm.data.withContainerCounts
 import com.google.samples.apps.nowinandroid.fscm.data.withFieldProgress
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -32,6 +35,38 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class InboundSessionFilterTest {
+    @Test
+    fun hiddenOrderStaysAvailableForCrossOrderScanButDisappearsFromCountsAndSearch() {
+        val hidden = Json.decodeFromString<ReceivingSession>(
+            """{"id":26,"warehouse_code":"WH","inbound_status":"pending","inbound_app_hidden":true}""",
+        )
+        val local = session(26, InboundSessionStatus.Active)
+        val cached = Json.decodeFromString<ReceivingSession>(Json.encodeToString(ReceivingSession.serializer(), hidden))
+        assertTrue(cached.activeIn("WH"))
+        val row = local.withFieldProgress(cached, null)
+        assertTrue(row.inboundAppHidden)
+        for (filter in InboundSessionFilter.entries) {
+            assertTrue(filterInboundSessions(listOf(row), filter).isEmpty())
+            assertTrue(filterInboundSessions(listOf(row), filter, row.sessionCode).isEmpty())
+        }
+        val restored = row.withFieldProgress(cached.copy(inboundAppHidden = false, inboundPendingCount = 1, inboundedBoxCount = 0), null)
+        assertEquals(listOf(restored), InboundSessionListUiState(sessions = listOf(restored)).visibleSessions)
+        val done = session(26, InboundSessionStatus.Complete).withFieldProgress(hidden.copy(inboundStatus = "completed"), null)
+        assertFalse(done.inboundAppHidden)
+        assertEquals(listOf(done), filterInboundSessions(listOf(done), InboundSessionFilter.Complete))
+        assertFalse(Json.decodeFromString<ReceivingSession>("""{"id":27}""").inboundAppHidden)
+    }
+
+    @Test
+    fun aPageOfHiddenOrdersCannotCrowdOutTheNextVisibleOrder() = runBlocking {
+        val rows = loadPendingInboundSessions { page ->
+            if (page == 1) (1L..100L).map { ReceivingSession(id = it, inboundAppHidden = true) } else listOf(ReceivingSession(id = 101))
+        }
+        assertEquals(101, rows.size)
+        val summaries = rows.map { session(it.id, InboundSessionStatus.Active).withFieldProgress(it, null) }
+        assertEquals(listOf(101L), InboundSessionListUiState(sessions = summaries).visibleSessions.map { it.sessionId })
+    }
+
     @Test
     fun defaultFilter_onlyShowsActiveSessions() {
         val state = InboundSessionListUiState(

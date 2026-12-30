@@ -92,7 +92,7 @@ internal fun filterInboundSessions(
     }
     val complete = session.isEffectivelyComplete()
     when (filter) {
-        InboundSessionFilter.Active -> !complete
+        InboundSessionFilter.Active -> !complete && !session.inboundAppHidden
         InboundSessionFilter.Complete -> complete
     }
 }
@@ -122,7 +122,7 @@ class InboundSessionListViewModel @Inject constructor(
             if (repository.currentScopeKey() != actor) return@launch
             if (!cached.isNullOrEmpty()) {
                 _state.update { it.copy(sessions = cached, loading = false, preparingOffline = true) }
-                cached.firstOrNull { !it.isEffectivelyComplete() && it.containerSummary?.ready == true }?.let { candidate ->
+                cached.firstOrNull { !it.inboundAppHidden && !it.isEffectivelyComplete() && it.containerSummary?.ready == true }?.let { candidate ->
                     viewModelScope.launch { containers.warmCatalog(actor, candidate.sessionId) }
                 }
             }
