@@ -17,6 +17,7 @@
     <string name="device_sku_print_failed">พิมพ์ฉลาก SKU ไม่สำเร็จ</string>
     <string name="device_no_template_options">ไม่มีแม่แบบฉลากจากโหนดเอดจ์ที่พร้อมใช้งาน</string>
     <string name="device_query_templates_failed">ค้นหาแม่แบบฉลากไม่สำเร็จ</string>
+    <string name="device_print_receipt_pending">ยังไม่ได้รับการยืนยันงานพิมพ์ โปรดลองอีกครั้งโดยใช้โหนด แม่แบบ เนื้อหา และจำนวนเดิม เพื่อป้องกันการพิมพ์ซ้ำ</string>
     <string name="device_label_print_failed">พิมพ์ฉลากไม่สำเร็จ</string>
     <string name="device_query_edge_nodes_failed">ค้นหาโหนดเอดจ์ไม่สำเร็จ</string>
     <string name="device_load_sku_failed">โหลดรายละเอียด SKU ไม่สำเร็จ</string>
@@ -84,4 +85,13 @@
     <string name="terminal_find_notification_stopped">หยุดการเชื่อมต่อเครื่องแล้ว</string>
     <string name="terminal_find_stop">หยุด</string>
 <string name="device_default_node">โหนดเริ่มต้น</string><string name="device_set_default_node">ตั้งเป็นโหนดเริ่มต้น</string><string name="device_node_detail_default_hint">ตั้งโหนดนี้เป็นค่าเริ่มต้นก่อนกำหนดค่าเทมเพลตการพิมพ์</string>    <string name="device_pda_entry_hint">เลือกโหมดแป้นพิมพ์หรือบรอดแคสต์ให้ตรงกับเครื่องสแกน PDA เมื่อรับเข้า กดปุ่มด้านข้างเพื่อสแกนโดยไม่เปิดแป้นพิมพ์บนหน้าจอ สำหรับโทรศัพท์ให้เลือกอัตโนมัติ</string>
+    <string name="edge_excluded">ซ่อนจากรายการพิมพ์แล้ว</string>
+    <string name="edge_restore_node">คืนค่าโหนด</string>
+    <string name="edge_exclude_node">ซ่อนโหนดจากการพิมพ์</string>
+    <string name="edge_visible_printers">เครื่องพิมพ์ที่แสดงในรายการ</string>
+    <string name="edge_printer_filter_hint">ปิดสวิตช์เพื่อซ่อนเครื่องพิมพ์และแม่แบบบนอุปกรณ์นี้ หากซ่อนโหนด เครื่องพิมพ์ทั้งหมดในโหนดจะถูกซ่อน</string>
+    <string name="edge_target_excluded">ปลายทางนี้ถูกซ่อน โปรดเลือกปลายทางอื่นหรือคืนค่าในการตั้งค่า Edge</string>
+    <string name="edge_save_failed">บันทึกการตั้งค่าการพิมพ์ไม่ได้ โปรดลองอีกครั้ง</string>
+    <string name="edge_switch_target">เปลี่ยนปลายทางการพิมพ์</string>
+    <string name="edge_show_selected">แสดงเฉพาะที่เลือก</string>
 </resources>

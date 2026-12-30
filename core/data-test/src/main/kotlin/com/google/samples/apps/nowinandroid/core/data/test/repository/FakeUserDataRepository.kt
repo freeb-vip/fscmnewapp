@@ -20,6 +20,7 @@ import com.google.samples.apps.nowinandroid.core.data.repository.UserDataReposit
 import com.google.samples.apps.nowinandroid.core.datastore.NiaPreferencesDataSource
 import com.google.samples.apps.nowinandroid.core.model.data.DarkThemeConfig
 import com.google.samples.apps.nowinandroid.core.model.data.DisplayMode
+import com.google.samples.apps.nowinandroid.core.model.data.EdgePrintPreferences
 import com.google.samples.apps.nowinandroid.core.model.data.ThemeBrand
 import com.google.samples.apps.nowinandroid.core.model.data.UserData
 import kotlinx.coroutines.flow.Flow
@@ -83,17 +84,6 @@ class FakeUserDataRepository @Inject constructor(
         niaPreferencesDataSource.setDisplayMode(displayMode)
     }
 
-    override suspend fun setEdgePrintPreferences(
-        defaultNodeId: Long?,
-        skuTemplateCode: String,
-        boxMarkTemplateCode: String,
-        labelPrefix: String,
-    ) {
-        niaPreferencesDataSource.setEdgePrintPreferences(
-            defaultNodeId = defaultNodeId,
-            skuTemplateCode = skuTemplateCode,
-            boxMarkTemplateCode = boxMarkTemplateCode,
-            labelPrefix = labelPrefix,
-        )
-    }
+    override suspend fun updateEdgePrintPreferences(update: (EdgePrintPreferences) -> EdgePrintPreferences) =
+        niaPreferencesDataSource.updateEdgePrintPreferences(update)
 }

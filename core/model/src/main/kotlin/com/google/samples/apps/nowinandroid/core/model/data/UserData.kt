@@ -30,11 +30,23 @@ data class UserData(
     val scannerAction: String = "",
     val bluetoothPrinterMac: String = "",
     val language: String = "",
+    val edgePrintPreferences: EdgePrintPreferences = EdgePrintPreferences(),
+    val displayMode: DisplayMode = DisplayMode.FULL,
+) {
+    val defaultEdgePrintNodeId get() = edgePrintPreferences.defaultEdgePrintNodeId
+    val defaultSkuPrintTemplateCode get() = edgePrintPreferences.defaultSkuPrintTemplateCode
+    val defaultBoxMarkPrintTemplateCode get() = edgePrintPreferences.defaultBoxMarkPrintTemplateCode
+    val skuLabelPrefix get() = edgePrintPreferences.skuLabelPrefix
+}
+
+data class EdgePrintPreferences(
     val defaultEdgePrintNodeId: Long? = null,
     val defaultSkuPrintTemplateCode: String = "",
     val defaultBoxMarkPrintTemplateCode: String = "",
     val skuLabelPrefix: String = "T",
-    val displayMode: DisplayMode = DisplayMode.FULL,
+    val defaultNodeKey: String = "",
+    val excludedNodes: Set<String> = emptySet(),
+    val excludedPrinters: Set<String> = emptySet(),
 )
 
 enum class DisplayMode {

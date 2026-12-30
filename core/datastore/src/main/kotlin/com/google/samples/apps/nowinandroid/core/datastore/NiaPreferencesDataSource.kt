@@ -20,6 +20,7 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import com.google.samples.apps.nowinandroid.core.model.data.DarkThemeConfig
 import com.google.samples.apps.nowinandroid.core.model.data.DisplayMode
+import com.google.samples.apps.nowinandroid.core.model.data.EdgePrintPreferences
 import com.google.samples.apps.nowinandroid.core.model.data.ThemeBrand
 import com.google.samples.apps.nowinandroid.core.model.data.UserData
 import kotlinx.coroutines.flow.firstOrNull
@@ -60,16 +61,7 @@ class NiaPreferencesDataSource @Inject constructor(
                 scannerAction = it.scannerAction,
                 bluetoothPrinterMac = it.bluetoothPrinterMac,
                 language = it.language,
-                defaultEdgePrintNodeId = it.defaultEdgePrintNodeId.takeIf { id -> id > 0L }
-                    ?: it.defaultSkuPrintNodeId.takeIf { id -> id > 0L }
-                    ?: it.defaultBoxMarkPrintNodeId.takeIf { id -> id > 0L },
-                defaultSkuPrintTemplateCode = it.defaultSkuPrintTemplateCode,
-                defaultBoxMarkPrintTemplateCode = if (
-                    it.defaultEdgePrintNodeId == 0L &&
-                    it.defaultSkuPrintNodeId > 0L &&
-                    it.defaultSkuPrintNodeId != it.defaultBoxMarkPrintNodeId
-                ) "" else it.defaultBoxMarkPrintTemplateCode,
-                skuLabelPrefix = if (it.hasSkuLabelPrefix) it.skuLabelPrefix else "T",
+                edgePrintPreferences = it.printPreferences(),
                 displayMode = if (it.useCompactDisplayMode) DisplayMode.COMPACT else DisplayMode.FULL,
             )
         }
@@ -237,17 +229,58 @@ class NiaPreferencesDataSource @Inject constructor(
         boxMarkTemplateCode: String,
         labelPrefix: String,
     ) {
-        userPreferences.updateData {
-            it.copy {
-                defaultEdgePrintNodeId = defaultNodeId ?: 0L
-                defaultSkuPrintTemplateCode = skuTemplateCode
-                defaultBoxMarkPrintTemplateCode = boxMarkTemplateCode
-                skuLabelPrefix = labelPrefix
+        updateEdgePrintPreferences {
+            it.copy(
+                defaultEdgePrintNodeId = defaultNodeId,
+                defaultNodeKey = "",
+                defaultSkuPrintTemplateCode = skuTemplateCode,
+                defaultBoxMarkPrintTemplateCode = boxMarkTemplateCode,
+                skuLabelPrefix = labelPrefix,
+            )
+        }
+    }
+
+    suspend fun updateEdgePrintPreferences(update: (EdgePrintPreferences) -> EdgePrintPreferences) {
+        userPreferences.updateData { current ->
+            val prefs = update(current.printPreferences())
+            current.copy {
+                // Clear legacy defaults so an excluded node cannot reappear on the next read.
+                defaultSkuPrintNodeId = 0L
+                defaultBoxMarkPrintNodeId = 0L
+                defaultEdgePrintNodeId = prefs.defaultEdgePrintNodeId ?: 0L
+                defaultEdgePrintNodeKey = prefs.defaultNodeKey
+                defaultSkuPrintTemplateCode = prefs.defaultSkuPrintTemplateCode
+                defaultBoxMarkPrintTemplateCode = prefs.defaultBoxMarkPrintTemplateCode
+                skuLabelPrefix = prefs.skuLabelPrefix
                 hasSkuLabelPrefix = true
+                excludedPrintNodes.clear()
+                excludedPrintNodes.addAll(prefs.excludedNodes)
+                excludedPrinters.clear()
+                excludedPrinters.addAll(prefs.excludedPrinters)
             }
         }
     }
 }
+
+private fun UserPreferences.printPreferences() = EdgePrintPreferences(
+    defaultEdgePrintNodeId = defaultEdgePrintNodeId.takeIf { id -> id != 0L }
+        ?: defaultSkuPrintNodeId.takeIf { id -> id > 0L }
+        ?: defaultBoxMarkPrintNodeId.takeIf { id -> id > 0L },
+    defaultSkuPrintTemplateCode = defaultSkuPrintTemplateCode,
+    defaultBoxMarkPrintTemplateCode = if (
+        defaultEdgePrintNodeId == 0L &&
+        defaultSkuPrintNodeId > 0L &&
+        defaultSkuPrintNodeId != defaultBoxMarkPrintNodeId
+    ) {
+        ""
+    } else {
+        defaultBoxMarkPrintTemplateCode
+    },
+    skuLabelPrefix = if (hasSkuLabelPrefix) skuLabelPrefix else "T",
+    defaultNodeKey = defaultEdgePrintNodeKey,
+    excludedNodes = excludedPrintNodesList.toSet(),
+    excludedPrinters = excludedPrintersList.toSet(),
+)
 
 private fun UserPreferencesKt.Dsl.updateShouldHideOnboardingIfNecessary() {
     if (followedTopicIds.isEmpty() && followedAuthorIds.isEmpty()) {

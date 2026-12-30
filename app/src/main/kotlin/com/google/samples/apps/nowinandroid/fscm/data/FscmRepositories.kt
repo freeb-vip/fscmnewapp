@@ -21,6 +21,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import com.google.samples.apps.nowinandroid.BuildConfig
+import com.google.samples.apps.nowinandroid.core.data.repository.UserDataRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -54,6 +56,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URI
@@ -438,6 +441,7 @@ class GlobalSearchRepository @Inject constructor(
 
 @Singleton
 class EdgePrintRepository @Inject constructor(
+    private val userDataRepository: UserDataRepository,
     private val printLeaseStore: EdgePrintLeaseStore,
     private val api: FscmApiClient,
     private val sessionStore: SessionStore,
@@ -450,38 +454,44 @@ class EdgePrintRepository @Inject constructor(
     private val json: Json,
 ) {
     private val localClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .retryOnConnectionFailure(false)
         .connectTimeout(900, TimeUnit.MILLISECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .writeTimeout(5, TimeUnit.SECONDS)
         .build()
     private val discoveryClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .retryOnConnectionFailure(false)
         .connectTimeout(250, TimeUnit.MILLISECONDS)
         .readTimeout(600, TimeUnit.MILLISECONDS)
         .callTimeout(900, TimeUnit.MILLISECONDS)
         .build()
+    private val probeClient = localClient.newBuilder().callTimeout(1500, TimeUnit.MILLISECONDS).build()
+    private val submissionMutex = Mutex()
     private val catalogMutex = Mutex()
 
-    suspend fun availableNodes(): List<EdgePrintNodeOption> {
-        return printNodes().mapNotNull { status ->
-            status.node.availablePrintTemplate()?.let { template ->
-                EdgePrintNodeOption(status.node, template, status.localReachable)
-            }
-        }
+    suspend fun availableNodes(): List<EdgePrintNodeOption> = availableTemplateOptions()
+        .filter { it.localReachable || it.node.status == "online" }
+        .distinctBy { it.node.printKey }
+
+    suspend fun availableTemplateOptions(): List<EdgePrintNodeOption> {
+        val nodes = registeredNodes()
+        return userDataRepository.userData.first().edgePrintPreferences.printTargets(nodes)
     }
 
-    suspend fun availableTemplateOptions(): List<EdgePrintNodeOption> =
-        printNodes().flatMap { status ->
-            status.node.printInventory.templates
-                .filter { it.isLabelTemplate() && it.available && it.printerName.isNotBlank() }
-                .map { template -> EdgePrintNodeOption(status.node, template, status.localReachable) }
-        }
+    suspend fun availableBoxMarkOptions(): List<EdgePrintNodeOption> {
+        val nodes = registeredNodes()
+        val options = userDataRepository.userData.first().edgePrintPreferences.printTargets(nodes, boxMarks = true)
+        options.distinctBy { it.node.printKey }.forEach { printLeaseStore.lease(it.node.nodeId) }
+        return options
+    }
 
-    suspend fun availableBoxMarkOptions(): List<EdgePrintNodeOption> =
-        printNodes().onEach { printLeaseStore.lease(it.node.nodeId) }.flatMap { status ->
-            status.node.printInventory.templates
-                .filter { template -> status.node.status == "online" && template.isAvailableBoxMarkTemplate() }
-                .map { template -> EdgePrintNodeOption(status.node, template, status.localReachable) }
+    private suspend fun checkTarget(option: EdgePrintNodeOption) {
+        if (!userDataRepository.userData.first().edgePrintPreferences.allows(option.node, option.template.printerName)) {
+            throw PrintTargetExcludedException()
         }
+    }
 
     private val nodesMutex = Mutex()
     private var nodesKey = ""
@@ -493,8 +503,13 @@ class EdgePrintRepository @Inject constructor(
         val now = android.os.SystemClock.elapsedRealtime()
         if (key == nodesKey && now - nodesAt < EdgeConnectionPolicy.CACHE_MS) return@withLock cachedNodes
         val candidates = connectionPolicy.candidates()
-        val center = registeredCenterNodes()
-        val nodes = (candidates + center).distinctBy { it.nodeId }
+        val center = try {
+            registeredCenterNodes()
+        } catch (error: Exception) {
+            if (error is CancellationException || candidates.isEmpty()) throw error
+            emptyList()
+        }
+        val nodes = mergePrintNodes(candidates, center)
         val statuses = nodeStatuses(nodes, candidates.map { it.nodeId }.toSet())
         if (key != connectionPolicy.scopeKey() + connectionPolicy.changes.value) return@withLock emptyList()
         nodesKey = key
@@ -529,7 +544,7 @@ class EdgePrintRepository @Inject constructor(
     }
 
     private suspend fun catalogNodes(): List<EdgePrintNodeStatus> = registeredNodes().filter { status ->
-        status.localReachable && status.node.lanBaseUrl.isNotBlank() && "box_label_catalog" in status.node.capabilities
+        status.connectionReachable && status.node.lanBaseUrl.isNotBlank() && "box_label_catalog" in status.node.capabilities
     }
 
     private suspend fun catalogTicket(node: EdgeNode): String = catalogMutex.withLock {
@@ -586,7 +601,7 @@ class EdgePrintRepository @Inject constructor(
             nodes.map { node ->
                 async(Dispatchers.IO) {
                     val health = if (node.nodeId in eligibleIds && connectionPolicy.permits(node)) {
-                        fetchProbe(node.lanBaseUrl, localClient)?.takeIf { it.ok && it.nodeId == node.nodeId }
+                        fetchProbe(node.lanBaseUrl, probeClient)?.takeIf { it.ok && it.nodeId == node.nodeId }
                     } else {
                         null
                     }
@@ -676,21 +691,13 @@ class EdgePrintRepository @Inject constructor(
         labelPrefix: String,
     ): EdgePrintSubmission {
         require(sku.id > 0) { "SKU 缺少有效 ID" }
-        require(copies in 1..100) { "打印份数必须在 1 到 100 之间" }
-        val idempotencyKey = "mobile-label-${UUID.randomUUID()}"
-        val stillReachable = option.localReachable && connectionPolicy.permits(option.node) && withContext(Dispatchers.IO) { probe(option.node) }
-        return if (stillReachable) {
-            runCatching { submitLocal(option, sku, copies, labelPrefix, idempotencyKey) }
-                .getOrElse { error ->
-                    if (error is LocalDirectPrintUnavailableException) {
-                        submitRemote(option, sku, copies, labelPrefix, idempotencyKey)
-                    } else {
-                        throw error
-                    }
-                }
-        } else {
-            submitRemote(option, sku, copies, labelPrefix, idempotencyKey)
-        }
+        require(copies in 1..MAX_LABEL_COPIES) { "打印份数必须在 1 到 $MAX_LABEL_COPIES 之间" }
+        return submitPrint(
+            option,
+            "sku:${sku.id}",
+            buildLocalSkuPrintRequest(json, option, sku, copies, labelPrefix, ""),
+            "mobile-label-${UUID.randomUUID()}",
+        ) { submitRemote(option, sku, copies, labelPrefix.trim(), it) }
     }
 
     suspend fun printLabel(
@@ -701,24 +708,17 @@ class EdgePrintRepository @Inject constructor(
         val normalized = content.trim()
         require(normalized.isNotBlank()) { "请输入或扫描标签内容" }
         require(normalized.length <= 512) { "标签内容不能超过 512 个字符" }
-        require(copies in 1..100) { "打印份数必须在 1 到 100 之间" }
-        val idempotencyKey = "mobile-custom-label-${UUID.randomUUID()}"
-        val stillReachable = option.localReachable && connectionPolicy.permits(option.node) && withContext(Dispatchers.IO) { probe(option.node) }
-        return if (stillReachable) {
-            runCatching { submitLocalLabel(option, normalized, copies, idempotencyKey) }
-                .getOrElse { error ->
-                    if (error is LocalDirectPrintUnavailableException) {
-                        submitRemoteLabel(option, normalized, copies, idempotencyKey)
-                    } else {
-                        throw error
-                    }
-                }
-        } else {
-            submitRemoteLabel(option, normalized, copies, idempotencyKey)
-        }
+        require(copies in 1..MAX_LABEL_COPIES) { "打印份数必须在 1 到 $MAX_LABEL_COPIES 之间" }
+        return submitPrint(
+            option,
+            "custom:${printDigest(normalized)}",
+            buildLocalLabelPrintRequest(json, option, normalized, copies, ""),
+            "mobile-custom-label-${UUID.randomUUID()}",
+        ) { submitRemoteLabel(option, normalized, copies, it) }
     }
 
     suspend fun recoverBoxMarkAttempt(option: EdgePrintNodeOption, labelId: Long): EdgePrintSubmission? = withContext(Dispatchers.IO) {
+        checkTarget(option)
         val remoteKey = printLeaseStore.pendingKey(labelId, option.node.nodeId, "remote")
         if (remoteKey != null) {
             check(!sessionStore.current().isOffline) { "请连接中心后核对上次远程打印任务" }
@@ -731,23 +731,31 @@ class EdgePrintRepository @Inject constructor(
                 },
             )
             check(result.found != null) { "中心尚未支持打印任务核对，请升级服务" }
-            if (result.found == false) {
-                printLeaseStore.finishAttempt(labelId, remoteKey)
-                error("中心确认未受理上次任务，请核对箱唛后重新提交")
-            }
+            if (result.found == false) return@withContext null
             val job = result.job ?: error("中心未返回完整任务记录，请核对后重试")
             check(job.id > 0 && job.status.isNotBlank()) { "中心任务记录不完整，请核对后重试" }
-            printLeaseStore.finishAttempt(labelId, remoteKey)
+            printLeaseStore.finishAttempt(labelId.toString(), remoteKey)
             return@withContext EdgePrintSubmission(option.node.nodeName, false, job.status, job.id.toString())
         }
         val key = printLeaseStore.pendingKey(labelId, option.node.nodeId, "local") ?: return@withContext null
+        val result = lookupLocalPrint(option, key, refreshLease = true) ?: return@withContext null
+        printLeaseStore.finishAttempt(labelId.toString(), key)
+        result
+    }
+
+    private suspend fun lookupLocalPrint(
+        option: EdgePrintNodeOption,
+        key: String,
+        refreshLease: Boolean,
+    ): EdgePrintSubmission? = withContext(Dispatchers.IO) {
+        if (!isEdgeReachable(option.node)) throw PrintReceiptPendingException()
         val path = "/edge/print-jobs/direct"
         val body = buildJsonObject {
             put("lookup_only", true)
             put("idempotency_key", key)
         }.toString()
         val session = sessionStore.current()
-        val lease = printLeaseStore.lease(option.node.nodeId)
+        val lease = printLeaseStore.lease(option.node.nodeId, refresh = refreshLease)
         check(!session.isOffline || lease != null) { "离线授权不可用，无法确认上次打印任务" }
         val builder = Request.Builder().url(localEdgeDirectBaseUrl(option.node.lanBaseUrl) + path)
             .header("X-FSCM-Client", "mobile-app")
@@ -763,13 +771,9 @@ class EdgePrintRepository @Inject constructor(
             check(response.isSuccessful) { "无法核对上次任务（${response.code}），请检查原节点是否在线并已升级" }
             val result = json.decodeFromString<LocalEdgePrintResponse>(response.body?.string().orEmpty())
             check(result.found != null) { "节点不支持打印任务核对，请升级节点" }
-            if (result.found == false) {
-                printLeaseStore.finishAttempt(labelId, key)
-                error("原节点确认未受理上次任务，请核对箱唛后重新提交")
-            }
+            if (result.found == false) return@withContext null
             val job = result.job ?: error("节点未返回完整任务记录，请在原节点核对")
             check(job.id.isNotBlank() && job.status.isNotBlank()) { "节点任务记录不完整，请在原节点核对" }
-            printLeaseStore.finishAttempt(labelId, key)
             EdgePrintSubmission(option.node.nodeName, true, job.status, job.id)
         }
     }
@@ -787,47 +791,81 @@ class EdgePrintRepository @Inject constructor(
         }
         require(option.template.isAvailableBoxMarkTemplate()) { "厂家箱唛模板不可用" }
 
-        val stillReachable = connectionPolicy.permits(option.node) && withContext(Dispatchers.IO) { probe(option.node) }
-        check(stillReachable || !sessionStore.current().isOffline) { "没有可用的局域网打印节点" }
-        val frozen = json.encodeToString(buildLocalBoxMarkPrintRequest(option, label, copies, ""))
-        val key = printLeaseStore.beginAttempt(label.id, "${option.node.nodeId}:${if (stillReachable) "local" else "remote"}", frozen, idempotencyKey)
-        val result = try {
-            if (stillReachable) {
-                try {
-                    submitLocalDirect(option, buildLocalBoxMarkPrintRequest(option, label, copies, key))
-                } catch (error: LocalDirectPrintUnavailableException) {
-                    // This response explicitly means that the local route did not accept the job.
-                    printLeaseStore.finishAttempt(label.id, key)
-                    check(!sessionStore.current().isOffline) { "节点尚未支持此打印方式，请升级节点" }
-                    val remoteKey = printLeaseStore.beginAttempt(label.id, "${option.node.nodeId}:remote", frozen, key)
-                    submitRemoteBoxMark(option, label, copies, remoteKey)
+        return submitPrint(
+            option,
+            label.id.toString(),
+            buildLocalBoxMarkPrintRequest(option, label, copies, ""),
+            idempotencyKey,
+        ) { submitRemoteBoxMark(option, label, copies, it) }
+    }
+
+    private suspend fun submitPrint(
+        option: EdgePrintNodeOption,
+        labelId: String,
+        payload: LocalEdgeDirectPrintRequest,
+        suggestedKey: String,
+        center: suspend (String) -> EdgePrintSubmission,
+    ): EdgePrintSubmission {
+        check(submissionMutex.tryLock()) { "正在提交打印任务，请勿重复操作" }
+        try {
+            checkTarget(option)
+            val node = option.node
+            val local = connectionPolicy.permits(node) && withContext(Dispatchers.IO) { probe(node) }
+            val online = !sessionStore.current().isOffline && node.id > 0
+            check(local || online) { "没有可用的局域网打印节点或已注册的中心节点" }
+            val frozen = json.encodeToString(payload)
+            val attempt = printLeaseStore.beginAttempt(labelId, node.nodeId, frozen, suggestedKey, local)
+            val result = try {
+                val recovered = if (attempt.local && attempt.replay && payload.type != "manufacturer_box_mark") {
+                    lookupLocalPrint(option, attempt.key, refreshLease = false)
+                } else {
+                    null
                 }
-            } else {
-                submitRemoteBoxMark(option, label, copies, key)
+                recovered ?: dispatchPrintAttempt(
+                    attempt,
+                    local,
+                    online,
+                    switchToCenter = {
+                        printLeaseStore.beginAttempt(labelId, node.nodeId, frozen, attempt.key, false, switchKey = attempt.key)
+                    },
+                    local = { submitLocalDirect(option, payload.copy(idempotencyKey = it)) },
+                    center = { key ->
+                        checkTarget(option)
+                        center(key)
+                    },
+                )
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                val rejected = error is PrintTargetExcludedException || error is EdgePrintTemplateUnavailableException ||
+                    error is EdgePrintRejectedException || error is LocalDirectPrintUnavailableException ||
+                    (error is FscmApiException && error.statusCode in listOf(400, 401, 403, 404, 422))
+                if (!attempt.replay && rejected) {
+                    printLeaseStore.finishAttempt(labelId, attempt.key)
+                    throw error
+                }
+                throw PrintReceiptPendingException(error)
             }
-        } catch (error: Exception) {
-            if (error is EdgePrintTemplateUnavailableException || error is EdgePrintRejectedException ||
-                (error is FscmApiException && error.statusCode in 400..499 && error.statusCode != 409)
-            ) {
-                printLeaseStore.finishAttempt(label.id, key)
+            if (result.jobId.isBlank() || result.jobId == "0") throw PrintReceiptPendingException()
+            printLeaseStore.finishAttempt(labelId, attempt.key)
+            check(result.status !in setOf("failed", "interrupted", "cancelled", "canceled")) {
+                "打印任务未完成，请在原节点核对"
             }
-            throw error
+            return result
+        } finally {
+            submissionMutex.unlock()
         }
-        check(result.jobId.isNotBlank() && result.jobId != "0") { "节点未返回任务号，请使用原节点核对打印结果" }
-        printLeaseStore.finishAttempt(label.id, key)
-        return result
     }
 
     suspend fun isEdgeReachable(node: EdgeNode): Boolean = withContext(Dispatchers.IO) {
         if (!connectionPolicy.permits(node)) return@withContext false
         if (node.lanBaseUrl.isBlank()) return@withContext false
-        val payload = fetchProbe(node.lanBaseUrl, localClient) ?: return@withContext false
+        val payload = fetchProbe(node.lanBaseUrl, probeClient) ?: return@withContext false
         payload.ok && payload.nodeId == node.nodeId
     }
 
     private fun probe(node: EdgeNode): Boolean {
         if (node.lanBaseUrl.isBlank()) return false
-        val payload = fetchProbe(node.lanBaseUrl, localClient) ?: return false
+        val payload = fetchProbe(node.lanBaseUrl, probeClient) ?: return false
         return payload.ok && payload.nodeId == node.nodeId && payload.directPrintAvailable != false
     }
 
@@ -901,24 +939,15 @@ class EdgePrintRepository @Inject constructor(
             .toList()
     }.getOrDefault(emptyList())
 
-    private suspend fun submitLocal(
-        option: EdgePrintNodeOption,
-        sku: Sku,
-        copies: Int,
-        labelPrefix: String,
-        idempotencyKey: String,
-    ): EdgePrintSubmission = submitLocalDirect(
-        option = option,
-        payload = buildLocalSkuPrintRequest(json, option, sku, copies, labelPrefix, idempotencyKey),
-    )
-
     private suspend fun submitLocalDirect(
         option: EdgePrintNodeOption,
         payload: LocalEdgeDirectPrintRequest,
     ): EdgePrintSubmission = withContext(Dispatchers.IO) {
         val session = sessionStore.current()
-        val printLease = if (payload.type == "manufacturer_box_mark") printLeaseStore.lease(option.node.nodeId) else null
-        if (session.isOffline) require(printLease != null || "edge.print" in session.offlineScopes) { "离线打印授权已过期，请联网更新" }
+        val canIssueLease = payload.type == "manufacturer_box_mark" ||
+            session.permissions.any { it == "system-config" || it == "mobile-app:box-labels" }
+        val printLease = printLeaseStore.lease(option.node.nodeId, refresh = canIssueLease)
+        if (session.isOffline && printLease == null) throw EdgePrintRejectedException("离线打印授权已过期，请联网更新")
         val path = "/edge/print-jobs/direct"
         val body = json.encodeToString(payload)
         val requestBuilder = Request.Builder()
@@ -926,9 +955,10 @@ class EdgePrintRepository @Inject constructor(
             .url(localEdgeDirectBaseUrl(option.node.lanBaseUrl) + path)
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
         session.currentNamespace?.id?.let { requestBuilder.header("X-Namespace-ID", it.toString()) }
-        session.token.takeIf(String::isNotBlank)?.let { requestBuilder.header("Authorization", "Bearer $it") }
-        (printLease ?: session.offlineLease.takeIf(String::isNotBlank))?.let {
-            requestBuilder.header("X-FSCM-Offline-Lease", it)
+        if (printLease != null) {
+            requestBuilder.header("X-FSCM-Offline-Lease", printLease)
+        } else {
+            requestBuilder.header("Authorization", "Bearer ${session.token}")
         }
         deviceIdentityManager.proofHeaders(
             method = "POST",
@@ -936,19 +966,32 @@ class EdgePrintRepository @Inject constructor(
             body = body,
             timestampMillis = trustedClock.trustedNowMillis() ?: error("设备时间不可信，无法提交边缘打印"),
         ).forEach(requestBuilder::header)
+        checkTarget(option)
         val request = requestBuilder.build()
-        localClient.newCall(request).execute().use { response ->
+        // Network interceptors run after connection establishment, before HTTP headers.
+        var connected = false
+        val client = localClient.newBuilder().addNetworkInterceptor { chain ->
+            connected = true
+            chain.proceed(chain.request())
+        }.build()
+        val response = try {
+            client.newCall(request).execute()
+        } catch (error: IOException) {
+            if (!connected) throw LocalDirectPrintUnavailableException()
+            throw error
+        }
+        response.use {
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                if (isDirectPrintRouteUnavailable(response.code)) {
-                    throw LocalDirectPrintUnavailableException(response.code)
-                }
                 val error = runCatching { json.decodeFromString<LocalEdgePrintResponse>(body) }.getOrNull()
+                if (isDirectPrintRouteUnavailable(response.code, error?.code)) {
+                    throw LocalDirectPrintUnavailableException()
+                }
                 if (isEdgeTemplateUnavailable(response.code, error?.code.orEmpty())) {
                     throw EdgePrintTemplateUnavailableException()
                 }
                 val message = error?.error?.takeIf { it.isNotBlank() } ?: "本地节点打印失败 (${response.code})"
-                if (response.code in 400..499 && error?.code != "IDEMPOTENCY_CONFLICT") throw EdgePrintRejectedException(message)
+                if (response.code in listOf(400, 401, 403, 422)) throw EdgePrintRejectedException(message)
                 throw IllegalStateException(message)
             }
             val result = json.decodeFromString<LocalEdgePrintResponse>(body)
@@ -970,7 +1013,8 @@ class EdgePrintRepository @Inject constructor(
     ): EdgePrintSubmission {
         val job = api.post<EdgePrintJob>(
             "edge/print-jobs",
-            buildJsonObject {
+            headers = mapOf("Idempotency-Key" to idempotencyKey),
+            body = buildJsonObject {
                 put("edge_node_id", option.node.id)
                 put("sku_id", sku.id)
                 put("template_code", option.template.code)
@@ -987,16 +1031,6 @@ class EdgePrintRepository @Inject constructor(
         )
     }
 
-    private suspend fun submitLocalLabel(
-        option: EdgePrintNodeOption,
-        content: String,
-        copies: Int,
-        idempotencyKey: String,
-    ): EdgePrintSubmission = submitLocalDirect(
-        option = option,
-        payload = buildLocalLabelPrintRequest(json, option, content, copies, idempotencyKey),
-    )
-
     private suspend fun submitRemoteLabel(
         option: EdgePrintNodeOption,
         content: String,
@@ -1005,7 +1039,8 @@ class EdgePrintRepository @Inject constructor(
     ): EdgePrintSubmission {
         val job = api.post<EdgePrintJob>(
             "edge/print-jobs",
-            buildJsonObject {
+            headers = mapOf("Idempotency-Key" to idempotencyKey),
+            body = buildJsonObject {
                 put("edge_node_id", option.node.id)
                 put("template_code", option.template.code)
                 put("copies", copies)
@@ -1286,17 +1321,27 @@ private data class LocalEdgePrintResponse(
 
 private class EdgePrintRejectedException(message: String) : IllegalStateException(message)
 
-private class LocalDirectPrintUnavailableException(statusCode: Int) :
-    IllegalStateException("本地直打接口不可用($statusCode)")
-
 internal class EdgePrintTemplateUnavailableException :
     IllegalStateException("打印模板已更新，请重新选择打印节点后再试")
 
 internal fun isEdgeTemplateUnavailable(statusCode: Int, errorCode: String): Boolean =
     statusCode == 409 && errorCode in setOf("LABEL_TEMPLATE_UNAVAILABLE", "LABEL_TEMPLATE_CHANGED")
 
-internal fun isDirectPrintRouteUnavailable(statusCode: Int): Boolean =
-    statusCode == 404 || statusCode == 405
+internal fun isDirectPrintRouteUnavailable(statusCode: Int, code: String? = null): Boolean =
+    statusCode == 404 || statusCode == 405 || (statusCode == 503 && code == "DIRECT_PRINT_AUTH_UNAVAILABLE")
+
+internal fun mergePrintNodes(candidates: List<EdgeNode>, center: List<EdgeNode>): List<EdgeNode> {
+    val registered = center.associateBy { it.nodeId }
+    val lan = candidates.map { candidate ->
+        val match = registered[candidate.nodeId]
+        if (match != null && localEdgeDirectBaseUrl(match.lanBaseUrl) == localEdgeDirectBaseUrl(candidate.lanBaseUrl)) {
+            match.copy(lanBaseUrl = candidate.lanBaseUrl)
+        } else {
+            candidate
+        }
+    }
+    return (lan + center).distinctBy { it.nodeId }
+}
 
 internal fun localEdgeBaseUrlCandidates(baseUrl: String): List<String> {
     val normalized = baseUrl.trim().trimEnd('/')
@@ -1331,8 +1376,8 @@ internal fun currentLocalIPv4Addresses(): List<String> = runCatching {
         .toList()
 }.getOrDefault(emptyList())
 
-internal fun EdgeNode.availablePrintTemplate(): EdgePrintTemplate? {
-    if (status != "online") return null
+internal fun EdgeNode.availablePrintTemplate(localReachable: Boolean = false): EdgePrintTemplate? {
+    if (!localReachable && status != "online") return null
     return printInventory.templates.firstOrNull { it.isLabelTemplate() && it.available && it.printerName.isNotBlank() }
 }
 

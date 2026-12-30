@@ -17,6 +17,7 @@
     <string name="device_sku_print_failed">Unable to print SKU label</string>
     <string name="device_no_template_options">No edge-node label templates are available</string>
     <string name="device_query_templates_failed">Unable to query label templates</string>
+    <string name="device_print_receipt_pending">Print receipt pending. Retry with the same node, template, content and copies to avoid duplicates.</string>
     <string name="device_label_print_failed">Unable to print label</string>
     <string name="device_query_edge_nodes_failed">Unable to query edge nodes</string>
     <string name="device_load_sku_failed">Unable to load SKU details</string>
@@ -64,4 +65,13 @@
     <string name="terminal_find_notification_stopped">Terminal connection stopped</string>
     <string name="terminal_find_stop">Stop</string>
 <string name="device_default_node">Default node</string><string name="device_set_default_node">Set as default node</string><string name="device_node_detail_default_hint">Set this node as default before configuring its print templates.</string>    <string name="device_pda_entry_hint">Select keyboard output or intent broadcast to scan with the PDA side button without opening the on-screen keyboard. Use Auto on a phone.</string>
+    <string name="edge_excluded">Hidden from printing</string>
+    <string name="edge_restore_node">Restore node</string>
+    <string name="edge_exclude_node">Hide from printing</string>
+    <string name="edge_visible_printers">Printers shown for printing</string>
+    <string name="edge_printer_filter_hint">Turn off a printer to hide it and its templates on this device. Hiding the node hides all its printers.</string>
+    <string name="edge_target_excluded">This print target is hidden. Select another target or restore it in Edge settings.</string>
+    <string name="edge_save_failed">Unable to save print settings. Try again.</string>
+    <string name="edge_switch_target">Switch print target</string>
+    <string name="edge_show_selected">Show selected only</string>
 </resources>

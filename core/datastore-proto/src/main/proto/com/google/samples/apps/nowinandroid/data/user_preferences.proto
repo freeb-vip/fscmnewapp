@@ -63,5 +63,9 @@ message UserPreferences {
     string default_box_mark_print_template_code = 30;
     int64 default_edge_print_node_id = 31;
 
-    // NEXT AVAILABLE ID: 32
+    string default_edge_print_node_key = 32;
+    repeated string excluded_print_nodes = 33;
+    repeated string excluded_printers = 34;
+
+    // NEXT AVAILABLE ID: 35
 }

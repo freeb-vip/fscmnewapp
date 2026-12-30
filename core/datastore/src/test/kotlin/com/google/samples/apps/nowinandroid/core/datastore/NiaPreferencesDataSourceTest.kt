@@ -113,6 +113,22 @@ class NiaPreferencesDataSourceTest {
     }
 
     @Test
+    fun printExclusionsPersistAndClearLegacyDefaults() = testScope.runTest {
+        val store = InMemoryDataStore(userPreferences { defaultSkuPrintNodeId = 7 })
+        val source = NiaPreferencesDataSource(store)
+        source.updateEdgePrintPreferences { it.copy(defaultEdgePrintNodeId = null, excludedNodes = setOf("old")) }
+        assertEquals(null, source.userData.first().defaultEdgePrintNodeId)
+        source.updateEdgePrintPreferences {
+            it.copy(defaultEdgePrintNodeId = -5, defaultNodeKey = "manual", excludedPrinters = setOf("printer"))
+        }
+        val restored = NiaPreferencesDataSource(store).userData.first().edgePrintPreferences
+        assertEquals(-5L, restored.defaultEdgePrintNodeId)
+        assertEquals("manual", restored.defaultNodeKey)
+        assertEquals(setOf("old"), restored.excludedNodes)
+        assertEquals(setOf("printer"), restored.excludedPrinters)
+    }
+
+    @Test
     fun legacyNodeOnlyDefaultsKeepNodeAndUseBlankTemplateCode() = testScope.runTest {
         val legacySubject = NiaPreferencesDataSource(
             InMemoryDataStore(

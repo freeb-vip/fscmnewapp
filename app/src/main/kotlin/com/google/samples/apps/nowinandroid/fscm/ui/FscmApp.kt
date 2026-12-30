@@ -57,6 +57,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,6 +112,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -148,6 +150,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -201,6 +204,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.EdgePrintNodeStatus
 import com.google.samples.apps.nowinandroid.fscm.data.EdgePrintTemplate
 import com.google.samples.apps.nowinandroid.fscm.data.GlobalSearchHit
 import com.google.samples.apps.nowinandroid.fscm.data.GlobalSearchResponse
+import com.google.samples.apps.nowinandroid.fscm.data.MAX_LABEL_COPIES
 import com.google.samples.apps.nowinandroid.fscm.data.MobileAppEntry
 import com.google.samples.apps.nowinandroid.fscm.data.MobileAppUsage
 import com.google.samples.apps.nowinandroid.fscm.data.MobileWorkbenchOverview
@@ -214,7 +218,13 @@ import com.google.samples.apps.nowinandroid.fscm.data.boxMarkPrintAvailability
 import com.google.samples.apps.nowinandroid.fscm.data.canAccessRealtime
 import com.google.samples.apps.nowinandroid.fscm.data.canViewOperatingDaily
 import com.google.samples.apps.nowinandroid.fscm.data.commonMobileApps
+import com.google.samples.apps.nowinandroid.fscm.data.excludesPrinter
 import com.google.samples.apps.nowinandroid.fscm.data.hiddenMobileApps
+import com.google.samples.apps.nowinandroid.fscm.data.isDefault
+import com.google.samples.apps.nowinandroid.fscm.data.preferredTarget
+import com.google.samples.apps.nowinandroid.fscm.data.printKey
+import com.google.samples.apps.nowinandroid.fscm.data.printTargets
+import com.google.samples.apps.nowinandroid.fscm.data.printerNames
 import com.google.samples.apps.nowinandroid.fscm.data.realtimeScope
 import com.google.samples.apps.nowinandroid.fscm.data.shortTime
 import com.google.samples.apps.nowinandroid.fscm.data.shownMobileApps
@@ -3305,6 +3315,25 @@ private fun SkuSearchDetailScreen(
 }
 
 @Composable
+internal fun PrintTargetChoices(
+    options: List<EdgePrintNodeOption>,
+    selectedKey: String?,
+    enabled: Boolean,
+    content: @Composable (List<EdgePrintNodeOption>) -> Unit,
+) {
+    val selected = options.firstOrNull { it.selectionKey == selectedKey }
+    var expanded by remember(options, selectedKey) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        content(if (selected != null && !expanded) listOf(selected) else options)
+        if (selected != null && options.size > 1) {
+            TextButton(onClick = { expanded = !expanded }, enabled = enabled) {
+                Text(stringResource(if (expanded) R.string.edge_show_selected else R.string.edge_switch_target))
+            }
+        }
+    }
+}
+
+@Composable
 private fun LabelPrintDialog(
     state: LabelPrintUiState,
     onDismiss: () -> Unit,
@@ -3317,7 +3346,7 @@ private fun LabelPrintDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.device_print_sku_label), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     state.loadingNodes -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3328,33 +3357,35 @@ private fun LabelPrintDialog(
                     }
                     state.options.isNotEmpty() -> {
                         Text(stringResource(R.string.device_print_node), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        state.options.forEach { option ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = !state.submitting) { onSelectOption(option.selectionKey) }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(
-                                    selected = state.selectedOptionKey == option.selectionKey,
-                                    onClick = { onSelectOption(option.selectionKey) },
-                                    enabled = !state.submitting,
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(option.node.nodeName, fontWeight = FontWeight.Bold, color = FscmInkStrong)
-                                    Text(
-                                        "${option.template.displayName()} · ${option.template.printerName}",
-                                        color = FscmInkSoft,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                        PrintTargetChoices(state.options, state.selectedOptionKey, !state.submitting) { targets ->
+                            targets.forEach { option ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !state.submitting) { onSelectOption(option.selectionKey) }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(
+                                        selected = state.selectedOptionKey == option.selectionKey,
+                                        onClick = { onSelectOption(option.selectionKey) },
+                                        enabled = !state.submitting,
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(option.node.nodeName, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+                                        Text(
+                                            "${option.template.displayName()} · ${option.template.printerName}",
+                                            color = FscmInkSoft,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    StatusChip(
+                                        stringResource(if (option.localReachable) R.string.device_local_reachable else R.string.device_remote_queue),
+                                        if (option.localReachable) Success else FscmBrandMain,
                                     )
                                 }
-                                StatusChip(
-                                    stringResource(if (option.localReachable) R.string.device_local_reachable else R.string.device_remote_queue),
-                                    if (option.localReachable) Success else FscmBrandMain,
-                                )
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3363,7 +3394,7 @@ private fun LabelPrintDialog(
                                 Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.device_decrease_copies))
                             }
                             Text(state.copies.toString(), modifier = Modifier.width(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            IconButton(onClick = { onChangeCopies(1) }, enabled = state.copies < 100 && !state.submitting) {
+                            IconButton(onClick = { onChangeCopies(1) }, enabled = state.copies < MAX_LABEL_COPIES && !state.submitting) {
                                 Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.device_increase_copies))
                             }
                         }
@@ -3638,33 +3669,35 @@ internal fun BoxMarkPrintDialog(
                     Text("计划箱内数量 ${it.plannedBoxQty} · ${it.dimensionText()}")
                     Spacer(Modifier.height(12.dp))
                 }
-                options.forEach { option ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !submitting) { onSelectOption(option.selectionKey) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = option.selectionKey == selectedOptionKey,
-                            onClick = { onSelectOption(option.selectionKey) },
-                            enabled = !submitting,
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(option.node.nodeName.ifBlank { option.node.nodeId }, fontWeight = FontWeight.Bold, color = FscmInkStrong)
-                            Text(
-                                "${option.template.displayName()} · ${option.template.printerName}",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FscmInkSoft,
+                PrintTargetChoices(options, selectedOptionKey, !submitting) { targets ->
+                    targets.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !submitting) { onSelectOption(option.selectionKey) }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = option.selectionKey == selectedOptionKey,
+                                onClick = { onSelectOption(option.selectionKey) },
+                                enabled = !submitting,
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(option.node.nodeName.ifBlank { option.node.nodeId }, fontWeight = FontWeight.Bold, color = FscmInkStrong)
+                                Text(
+                                    "${option.template.displayName()} · ${option.template.printerName}",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FscmInkSoft,
+                                )
+                            }
+                            StatusChip(
+                                stringResource(if (option.localReachable) R.string.device_local_print else R.string.device_remote_queue),
+                                if (option.localReachable) Success else FscmBrandMain,
                             )
                         }
-                        StatusChip(
-                            stringResource(if (option.localReachable) R.string.device_local_print else R.string.device_remote_queue),
-                            if (option.localReachable) Success else FscmBrandMain,
-                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -4064,23 +4097,25 @@ private fun LabelPrintScreen(
             }
         }
         item {
-            val rowCount = labelPrintTemplateGridRows(state.options.size)
-            val tileHeight = 148.dp
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.height(if (rowCount == 0) 0.dp else tileHeight * rowCount + 8.dp * (rowCount - 1)),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                userScrollEnabled = false,
-            ) {
-                items(state.options, key = { it.selectionKey }) { option ->
-                    LabelPrintTemplateTile(
-                        option = option,
-                        selected = state.selectedOptionKey == option.selectionKey,
-                        enabled = !state.submitting,
-                        modifier = Modifier.height(tileHeight),
-                        onClick = { viewModel.selectOption(option.selectionKey) },
-                    )
+            PrintTargetChoices(state.options, state.selectedOptionKey, !state.submitting) { targets ->
+                val rowCount = labelPrintTemplateGridRows(targets.size)
+                val tileHeight = 168.dp
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(if (targets.size == 1) 1 else 2),
+                    modifier = Modifier.height(if (rowCount == 0) 0.dp else tileHeight * rowCount + 8.dp * (rowCount - 1)),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    userScrollEnabled = false,
+                ) {
+                    items(targets, key = { it.selectionKey }) { option ->
+                        LabelPrintTemplateTile(
+                            option = option,
+                            selected = state.selectedOptionKey == option.selectionKey,
+                            enabled = !state.submitting,
+                            modifier = Modifier.height(tileHeight),
+                            onClick = { viewModel.selectOption(option.selectionKey) },
+                        )
+                    }
                 }
             }
         }
@@ -4124,6 +4159,13 @@ private fun LabelPrintTemplateTile(
                 fontWeight = FontWeight.Black,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                option.template.printerName,
+                color = FscmInkSoft,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.weight(1f))
@@ -4180,7 +4222,7 @@ private fun LabelPrintConfirmationDialog(
                         Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.device_decrease_copies))
                     }
                     Text(copies.toString(), modifier = Modifier.width(36.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Black)
-                    IconButton(onClick = { onCopiesChange(1) }, enabled = copies < 100 && !submitting) {
+                    IconButton(onClick = { onCopiesChange(1) }, enabled = copies < MAX_LABEL_COPIES && !submitting) {
                         Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.device_increase_copies))
                     }
                 }
@@ -4232,7 +4274,11 @@ private fun EdgeNodesScreen(
     LaunchedEffect(state.discoveryCompleted) {
         if (state.discoveryCompleted > 0) TerminalFindService.start(context)
     }
-    val nodes = state.nodes.sortedByDescending { it.node.id == state.defaultEdgePrintNodeId }
+    val prefs = state.preferences
+    val nodes = state.nodes.sortedWith(
+        compareBy<EdgePrintNodeStatus> { it.node.printKey in prefs.excludedNodes }
+            .thenByDescending { prefs.isDefault(it.node) },
+    )
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
@@ -4268,7 +4314,9 @@ private fun EdgeNodesScreen(
         items(nodes, key = { it.identityKey }) { status ->
             EdgeNodeListCard(
                 status = status,
-                isDefault = status.node.id == state.defaultEdgePrintNodeId,
+                isDefault = prefs.isDefault(status.node),
+                excluded = status.node.printKey in prefs.excludedNodes,
+                onExclude = { viewModel.excludeNode(status.node.id, it) },
                 onSetDefault = { viewModel.setDefaultNode(status.node.id) },
                 onOpenDetail = { onOpenDetail(status.node.id) },
             )
@@ -4281,6 +4329,8 @@ private fun EdgeNodesScreen(
 private fun EdgeNodeListCard(
     status: EdgePrintNodeStatus,
     isDefault: Boolean,
+    excluded: Boolean,
+    onExclude: (Boolean) -> Unit,
     onSetDefault: () -> Unit,
     onOpenDetail: () -> Unit,
 ) {
@@ -4295,12 +4345,44 @@ private fun EdgeNodeListCard(
                 stringResource(if (status.localReachable) R.string.device_local_reachable else R.string.device_remote_available),
                 if (status.localReachable) Success else FscmBrandMain,
             )
-            if (isDefault) StatusChip(stringResource(R.string.device_default_node), FscmBrandMain)
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = FscmInkSoft)
         }
         Spacer(Modifier.height(8.dp))
         Text(stringResource(R.string.device_printer_template_summary, node.printInventory.printers.count { it.status == "ready" }, node.printInventory.printers.size, node.printInventory.templates.count { it.available }, node.printInventory.templates.size), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = onSetDefault, enabled = !isDefault) { Text(stringResource(R.string.device_set_default_node)) }
+        EdgeNodePrintActions(isDefault, excluded, onSetDefault, onExclude)
+    }
+}
+
+@Composable
+internal fun EdgeNodePrintActions(
+    isDefault: Boolean,
+    excluded: Boolean,
+    onSetDefault: () -> Unit,
+    onExclude: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            when {
+                excluded -> Text(stringResource(R.string.edge_excluded), color = FscmInkSoft, style = MaterialTheme.typography.labelLarge)
+                isDefault -> Text(stringResource(R.string.device_default_node), color = FscmBrandDeep, fontWeight = FontWeight.Bold)
+                else -> TextButton(onClick = onSetDefault) { Text(stringResource(R.string.device_set_default_node)) }
+            }
+        }
+        TextButton(onClick = { onExclude(!excluded) }, modifier = Modifier.weight(1f)) {
+            Text(stringResource(if (excluded) R.string.edge_restore_node else R.string.edge_exclude_node))
+        }
+    }
+}
+
+@Composable
+internal fun PrinterVisibilityRow(name: String, visible: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().toggleable(value = visible, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(name, color = if (visible) FscmInkStrong else FscmInkSoft, modifier = Modifier.weight(1f))
+        Switch(checked = visible, onCheckedChange = null)
     }
 }
 
@@ -4317,9 +4399,14 @@ private fun EdgeNodeDetailScreen(
         return
     }
     val node = status.node
-    val isDefault = node.id == state.defaultEdgePrintNodeId
-    val skuTemplates = state.quickPrintOptions.filter { it.node.id == node.id }
-    val boxTemplates = state.boxMarkOptions.filter { it.node.id == node.id }
+    val prefs = state.preferences
+    val isDefault = prefs.isDefault(node)
+    val excluded = node.printKey in prefs.excludedNodes
+    val printers = prefs.printerNames(node)
+    val skuTemplates = prefs.printTargets(listOf(status))
+    val boxTemplates = prefs.printTargets(listOf(status), boxMarks = true)
+    val skuDefault = prefs.preferredTarget(skuTemplates)
+    val boxDefault = prefs.preferredTarget(boxTemplates, boxMarks = true)
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             FscmCard(modifier = Modifier.fillMaxWidth()) {
@@ -4327,18 +4414,39 @@ private fun EdgeNodeDetailScreen(
                 DiagnosticText(stringResource(R.string.device_node_id), node.nodeId)
                 DiagnosticText(stringResource(R.string.device_lan_address), node.lanBaseUrl.ifBlank { stringResource(R.string.common_unavailable) })
                 DiagnosticText(stringResource(R.string.device_connection_type), stringResource(if (status.localReachable) R.string.device_local_connection else R.string.device_backend_queue))
-                TextButton(onClick = { viewModel.setDefaultNode(node.id) }, enabled = !isDefault) { Text(stringResource(R.string.device_set_default_node)) }
+                EdgeNodePrintActions(
+                    isDefault = isDefault,
+                    excluded = excluded,
+                    onSetDefault = { viewModel.setDefaultNode(node.id) },
+                    onExclude = { viewModel.excludeNode(node.id, it) },
+                )
+            }
+        }
+        state.error?.let { error -> item { FscmErrorCard(error, onRetry = viewModel::load) } }
+        item {
+            FscmCard(modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.edge_visible_printers), color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.edge_printer_filter_hint), color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+                if (printers.isEmpty()) Text(stringResource(R.string.device_no_printer), color = FscmInkSoft)
+                printers.forEach { name ->
+                    PrinterVisibilityRow(name, visible = !prefs.excludesPrinter(node, name)) { show ->
+                        viewModel.excludePrinter(node.id, name, !show)
+                    }
+                }
             }
         }
         if (isDefault) {
             item {
                 FscmCard(modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.device_sku_quick_print), color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(value = state.skuLabelPrefix, onValueChange = viewModel::updateSkuLabelPrefix, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.device_label_prefix)) }, singleLine = true)
+                    OutlinedTextField(value = prefs.skuLabelPrefix, onValueChange = viewModel::updateSkuLabelPrefix, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.device_label_prefix)) }, singleLine = true)
                     skuTemplates.forEach { option ->
-                        Row(Modifier.fillMaxWidth().clickable { viewModel.selectSkuTemplate(node.id, option.template.code) }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = option.template.code == state.defaultSkuPrintTemplateCode, onClick = { viewModel.selectSkuTemplate(node.id, option.template.code) })
-                            Text(option.template.displayName(), color = FscmInkStrong, modifier = Modifier.weight(1f))
+                        Row(Modifier.fillMaxWidth().clickable { viewModel.selectTemplate(node.id, option.template.code, boxMarks = false) }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = option == skuDefault, onClick = { viewModel.selectTemplate(node.id, option.template.code, boxMarks = false) })
+                            Column(Modifier.weight(1f)) {
+                                Text(option.template.displayName(), color = FscmInkStrong)
+                                Text(option.template.printerName, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                     if (skuTemplates.isEmpty()) Text(stringResource(R.string.device_no_print_nodes), color = Warning)
@@ -4348,15 +4456,18 @@ private fun EdgeNodeDetailScreen(
                 FscmCard(modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.device_box_mark_quick_print), color = FscmInkStrong, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
                     boxTemplates.forEach { option ->
-                        Row(Modifier.fillMaxWidth().clickable { viewModel.selectBoxMarkTemplate(node.id, option.template.code) }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = option.template.code == state.defaultBoxMarkPrintTemplateCode, onClick = { viewModel.selectBoxMarkTemplate(node.id, option.template.code) })
-                            Text(option.template.displayName(), color = FscmInkStrong, modifier = Modifier.weight(1f))
+                        Row(Modifier.fillMaxWidth().clickable { viewModel.selectTemplate(node.id, option.template.code, boxMarks = true) }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = option == boxDefault, onClick = { viewModel.selectTemplate(node.id, option.template.code, boxMarks = true) })
+                            Column(Modifier.weight(1f)) {
+                                Text(option.template.displayName(), color = FscmInkStrong)
+                                Text(option.template.printerName, color = FscmInkSoft, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                     if (boxTemplates.isEmpty()) Text(stringResource(R.string.device_no_box_mark_nodes), color = Warning)
                 }
             }
-        } else {
+        } else if (!excluded) {
             item { Text(stringResource(R.string.device_node_detail_default_hint), color = FscmInkSoft) }
         }
     }

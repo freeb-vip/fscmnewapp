@@ -17,6 +17,7 @@
     <string name="device_sku_print_failed">SKU 标签打印失败</string>
     <string name="device_no_template_options">没有可用的边缘节点标签模板</string>
     <string name="device_query_templates_failed">查询标签模板失败</string>
+    <string name="device_print_receipt_pending">打印回执未确认。请使用原节点、模板、内容和份数重试，避免重复打印。</string>
     <string name="device_label_print_failed">标签打印失败</string>
     <string name="device_query_edge_nodes_failed">查询边缘节点失败</string>
     <string name="device_load_sku_failed">获取 SKU 详情失败</string>
@@ -79,4 +80,13 @@
     <string name="terminal_find_notification_stopped">终端连接已停止</string>
     <string name="terminal_find_stop">停止</string>
 <string name="device_default_node">默认节点</string><string name="device_set_default_node">设为默认节点</string><string name="device_node_detail_default_hint">请先设为默认节点，再配置此节点的打印模板。</string>    <string name="device_pda_entry_hint">PDA 请选择与扫码头一致的键盘输出或广播模式。入库时按侧键扫码，不弹出软键盘。普通手机可选自动。</string>
+    <string name="edge_excluded">已从打印列表排除</string>
+    <string name="edge_restore_node">恢复节点</string>
+    <string name="edge_exclude_node">排除打印节点</string>
+    <string name="edge_visible_printers">打印目标中的打印机</string>
+    <string name="edge_printer_filter_hint">关闭开关即可隐藏这台打印机及其模板。排除节点会隐藏该节点下的所有打印机。仅对本机生效。</string>
+    <string name="edge_target_excluded">该打印目标已排除，请选择其他目标或到边缘设置中恢复。</string>
+    <string name="edge_save_failed">无法保存打印设置，请重试。</string>
+    <string name="edge_switch_target">切换打印目标</string>
+    <string name="edge_show_selected">仅显示当前目标</string>
 </resources>

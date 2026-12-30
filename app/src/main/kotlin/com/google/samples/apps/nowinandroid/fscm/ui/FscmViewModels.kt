@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.samples.apps.nowinandroid.R
 import com.google.samples.apps.nowinandroid.core.data.repository.UserDataRepository
 import com.google.samples.apps.nowinandroid.core.model.data.DisplayMode
+import com.google.samples.apps.nowinandroid.core.model.data.EdgePrintPreferences
 import com.google.samples.apps.nowinandroid.core.model.data.UserData
 import com.google.samples.apps.nowinandroid.fscm.data.AuthRepository
 import com.google.samples.apps.nowinandroid.fscm.data.BoxLabel
@@ -53,6 +54,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.GlobalSearchResponse
 import com.google.samples.apps.nowinandroid.fscm.data.LegacyOfflineDataAdopter
 import com.google.samples.apps.nowinandroid.fscm.data.LoginSecurityException
 import com.google.samples.apps.nowinandroid.fscm.data.LoginSecurityState
+import com.google.samples.apps.nowinandroid.fscm.data.MAX_LABEL_COPIES
 import com.google.samples.apps.nowinandroid.fscm.data.MobileAppUsage
 import com.google.samples.apps.nowinandroid.fscm.data.MobileAppUsageStore
 import com.google.samples.apps.nowinandroid.fscm.data.MobileRepository
@@ -60,6 +62,8 @@ import com.google.samples.apps.nowinandroid.fscm.data.MobileWorkbenchOverview
 import com.google.samples.apps.nowinandroid.fscm.data.OfflineSyncRepository
 import com.google.samples.apps.nowinandroid.fscm.data.OfflineSyncScheduler
 import com.google.samples.apps.nowinandroid.fscm.data.OperationsWorkbench
+import com.google.samples.apps.nowinandroid.fscm.data.PrintReceiptPendingException
+import com.google.samples.apps.nowinandroid.fscm.data.PrintTargetExcludedException
 import com.google.samples.apps.nowinandroid.fscm.data.ProductRepository
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingRepository
 import com.google.samples.apps.nowinandroid.fscm.data.ReceivingScanItem
@@ -72,14 +76,19 @@ import com.google.samples.apps.nowinandroid.fscm.data.WarehouseWorkbench
 import com.google.samples.apps.nowinandroid.fscm.data.WorkbenchPresentation
 import com.google.samples.apps.nowinandroid.fscm.data.WorkbenchStyleRepository
 import com.google.samples.apps.nowinandroid.fscm.data.boxMarkPrintAvailability
-import com.google.samples.apps.nowinandroid.fscm.data.defaultPrintOption
 import com.google.samples.apps.nowinandroid.fscm.data.exactNavigationId
+import com.google.samples.apps.nowinandroid.fscm.data.isDefault
 import com.google.samples.apps.nowinandroid.fscm.data.isDuplicateReceipt
 import com.google.samples.apps.nowinandroid.fscm.data.isDuplicateReceivingFailure
 import com.google.samples.apps.nowinandroid.fscm.data.isKnownMappedBoxLabel
 import com.google.samples.apps.nowinandroid.fscm.data.isReceivingComplete
+import com.google.samples.apps.nowinandroid.fscm.data.preferredTarget
+import com.google.samples.apps.nowinandroid.fscm.data.printKey
+import com.google.samples.apps.nowinandroid.fscm.data.printTargets
 import com.google.samples.apps.nowinandroid.fscm.data.samePrintContent
 import com.google.samples.apps.nowinandroid.fscm.data.toBusinessTypeCode
+import com.google.samples.apps.nowinandroid.fscm.data.withNodeExcluded
+import com.google.samples.apps.nowinandroid.fscm.data.withPrinterExcluded
 import com.google.samples.apps.nowinandroid.fscm.data.withReceivedScan
 import com.google.samples.apps.nowinandroid.fscm.data.withoutPendingScan
 import com.google.samples.apps.nowinandroid.fscm.device.ReceivingScanFeedback
@@ -104,7 +113,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -967,8 +978,8 @@ class ProductManagementViewModel @Inject constructor(
         viewModelScope.launch {
             _state.update { it.copy(printingSkuId = sku.id, error = null, printMessage = null) }
             runCatching {
-                val option = edgePrintRepository.availableTemplateOptions()
-                    .defaultPrintOption(defaultNodeId, current.defaultSkuPrintTemplateCode)
+                val options = edgePrintRepository.availableTemplateOptions()
+                val option = userDataRepository.userData.first().edgePrintPreferences.preferredTarget(options)
                     ?: throw ClientUiException(UiText.Resource(R.string.device_default_sku_node_unavailable))
                 edgePrintRepository.printSku(
                     option = option,
@@ -1087,8 +1098,6 @@ data class CartonManagementUiState(
     val boxMarkOptions: List<EdgePrintNodeOption> = emptyList(),
     val selectedBoxMarkOptionKey: String? = null,
     val boxMarkCopies: Int = 1,
-    val defaultEdgePrintNodeId: Long? = null,
-    val defaultBoxMarkPrintTemplateCode: String = "",
     val printSubmitting: Boolean = false,
     val printMessage: UiText? = null,
     val printError: UiText? = null,
@@ -1125,6 +1134,7 @@ data class LabelPrintUiState(
 data class LabelPrintAppUiState(
     val content: String = "",
     val loadingOptions: Boolean = false,
+    val preferredOptionKey: String? = null,
     val options: List<EdgePrintNodeOption> = emptyList(),
     val selectedOptionKey: String? = null,
     val copies: Int = 1,
@@ -1136,6 +1146,7 @@ data class LabelPrintAppUiState(
 
 @HiltViewModel
 class LabelPrintAppViewModel @Inject constructor(
+    private val userDataRepository: UserDataRepository,
     private val edgePrintRepository: EdgePrintRepository,
     private val scannerManager: ScannerManager,
 ) : ViewModel() {
@@ -1148,36 +1159,40 @@ class LabelPrintAppViewModel @Inject constructor(
     )
 
     init {
-        loadOptions()
+        viewModelScope.launch {
+            userDataRepository.userData.map { it.edgePrintPreferences }.distinctUntilChanged().collect {
+                loadOptions()
+            }
+        }
     }
+
+    private var optionsJob: Job? = null
 
     fun loadOptions() = loadOptions(errorAfterLoad = null)
 
     private fun loadOptions(errorAfterLoad: UiText?) {
-        if (_state.value.loadingOptions) return
-        viewModelScope.launch {
-            _state.update { it.copy(loadingOptions = true, error = null) }
-            runCatching { edgePrintRepository.availableTemplateOptions() }
-                .onSuccess { options ->
-                    _state.update {
-                        it.copy(
-                            loadingOptions = false,
-                            options = options,
-                            selectedOptionKey = it.selectedOptionKey
-                                ?.takeIf { key -> options.any { option -> option.selectionKey == key } }
-                                ?: options.firstOrNull()?.selectionKey,
-                            error = errorAfterLoad ?: if (options.isEmpty()) UiText.Resource(R.string.device_no_template_options) else null,
-                        )
-                    }
+        optionsJob?.cancel()
+        optionsJob = viewModelScope.launch {
+            _state.update { it.copy(loadingOptions = true, error = null, confirmationVisible = false, options = emptyList(), selectedOptionKey = null) }
+            runCatching {
+                val options = edgePrintRepository.availableTemplateOptions()
+                val prefs = userDataRepository.userData.first().edgePrintPreferences
+                val preferred = prefs.preferredTarget(options) ?: options.singleOrNull()?.takeIf { prefs.defaultEdgePrintNodeId == null }
+                options to preferred
+            }.onSuccess { (options, preferred) ->
+                _state.update {
+                    it.copy(
+                        loadingOptions = false,
+                        options = options,
+                        preferredOptionKey = preferred?.selectionKey,
+                        selectedOptionKey = preferred?.selectionKey,
+                        error = errorAfterLoad ?: if (options.isEmpty()) UiText.Resource(R.string.device_no_template_options) else null,
+                    )
                 }
-                .onFailure { error ->
-                    _state.update {
-                        it.copy(
-                            loadingOptions = false,
-                            error = error.toUiText(R.string.device_query_templates_failed),
-                        )
-                    }
-                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                _state.update { it.copy(loadingOptions = false, error = error.toUiText(R.string.device_query_templates_failed)) }
+            }
         }
     }
 
@@ -1197,7 +1212,7 @@ class LabelPrintAppViewModel @Inject constructor(
     }
 
     fun changeCopies(delta: Int) {
-        _state.update { it.copy(copies = (it.copies + delta).coerceIn(1, 100)) }
+        _state.update { it.copy(copies = (it.copies + delta).coerceIn(1, MAX_LABEL_COPIES)) }
     }
 
     fun submit() {
@@ -1212,6 +1227,7 @@ class LabelPrintAppViewModel @Inject constructor(
                         it.copy(
                             submitting = false,
                             confirmationVisible = false,
+                            selectedOptionKey = it.preferredOptionKey,
                             content = "",
                             message = UiText.Resource(
                                 if (submission.local) R.string.device_local_print_submitted else R.string.device_remote_print_submitted,
@@ -1249,12 +1265,7 @@ data class EdgeNodesUiState(
     val discovering: Boolean = false,
     val discoveryMessage: String? = null,
     val discoveryCompleted: Int = 0,
-    val quickPrintOptions: List<EdgePrintNodeOption> = emptyList(),
-    val boxMarkOptions: List<EdgePrintNodeOption> = emptyList(),
-    val defaultEdgePrintNodeId: Long? = null,
-    val defaultSkuPrintTemplateCode: String = "",
-    val defaultBoxMarkPrintTemplateCode: String = "",
-    val skuLabelPrefix: String = "T",
+    val preferences: EdgePrintPreferences = EdgePrintPreferences(),
     val error: UiText? = null,
 )
 
@@ -1267,7 +1278,11 @@ class EdgeNodesViewModel @Inject constructor(
     private val _state = MutableStateFlow(EdgeNodesUiState())
     val state = _state.asStateFlow()
     init {
-        viewModelScope.launch { userDataRepository.userData.collect { userData -> _state.update { it.copy(defaultEdgePrintNodeId = userData.defaultEdgePrintNodeId, defaultSkuPrintTemplateCode = userData.defaultSkuPrintTemplateCode, defaultBoxMarkPrintTemplateCode = userData.defaultBoxMarkPrintTemplateCode, skuLabelPrefix = userData.skuLabelPrefix) } } }
+        viewModelScope.launch {
+            userDataRepository.userData.collect { userData ->
+                _state.update { it.copy(preferences = userData.edgePrintPreferences) }
+            }
+        }
     }
     private var discoveryJob: Job? = null
     private var loadJob: Job? = null
@@ -1279,7 +1294,7 @@ class EdgeNodesViewModel @Inject constructor(
             if (currentScope != previousScope) {
                 previousScope = currentScope
                 loadJob?.cancel()
-                _state.update { it.copy(loading = false, nodes = emptyList(), quickPrintOptions = emptyList(), boxMarkOptions = emptyList(), discoveryMessage = null) }
+                _state.update { it.copy(loading = false, nodes = emptyList(), discoveryMessage = null) }
                 loadNodes(false)
             }
         }
@@ -1315,36 +1330,61 @@ class EdgeNodesViewModel @Inject constructor(
             _state.update { it.copy(loading = true, error = null) }
             runCatching {
                 if (force) edgePrintRepository.refreshRegisteredNodes()
-                Triple(edgePrintRepository.registeredNodes(), edgePrintRepository.availableTemplateOptions(), edgePrintRepository.availableBoxMarkOptions())
+                edgePrintRepository.registeredNodes()
             }
-                .onSuccess { (nodes, skuOptions, boxOptions) -> _state.update { it.copy(loading = false, nodes = nodes, quickPrintOptions = skuOptions, boxMarkOptions = boxOptions, discoveryCompleted = it.discoveryCompleted + if (force) 1 else 0) } }
+                .onSuccess { nodes ->
+                    _state.update { it.copy(loading = false, nodes = nodes, discoveryCompleted = it.discoveryCompleted + if (force) 1 else 0) }
+                }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     _state.update { it.copy(loading = false, error = error.toUiText(R.string.device_query_edge_nodes_failed)) }
                 }
         }
     }
-    fun setDefaultNode(nodeId: Long) {
-        val current = _state.value
-        if (current.nodes.none { it.node.id == nodeId }) return
-        val sku = current.defaultSkuPrintTemplateCode.takeIf { code -> current.quickPrintOptions.any { it.node.id == nodeId && it.template.code == code } }.orEmpty()
-        val box = current.defaultBoxMarkPrintTemplateCode.takeIf { code -> current.boxMarkOptions.any { it.node.id == nodeId && it.template.code == code } }.orEmpty()
-        savePreferences(nodeId, sku, box, current.skuLabelPrefix)
+
+    private fun updatePreferences(update: (EdgePrintPreferences) -> EdgePrintPreferences) {
+        viewModelScope.launch {
+            try {
+                userDataRepository.updateEdgePrintPreferences(update)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _state.update { it.copy(error = UiText.Resource(R.string.edge_save_failed)) }
+            }
+        }
     }
-    fun selectSkuTemplate(nodeId: Long, code: String) {
-        val current = _state.value
-        if (nodeId == current.defaultEdgePrintNodeId && current.quickPrintOptions.any { it.node.id == nodeId && it.template.code == code }) savePreferences(nodeId, code, current.defaultBoxMarkPrintTemplateCode, current.skuLabelPrefix)
+
+    private fun updateNode(nodeId: Long, update: (EdgePrintPreferences, EdgePrintNodeStatus) -> EdgePrintPreferences) {
+        val status = _state.value.nodes.firstOrNull { it.node.id == nodeId } ?: return
+        updatePreferences { update(it, status) }
     }
-    fun selectBoxMarkTemplate(nodeId: Long, code: String) {
-        val current = _state.value
-        if (nodeId == current.defaultEdgePrintNodeId && current.boxMarkOptions.any { it.node.id == nodeId && it.template.code == code }) savePreferences(nodeId, current.defaultSkuPrintTemplateCode, code, current.skuLabelPrefix)
+
+    fun setDefaultNode(nodeId: Long) = updateNode(nodeId) { prefs, status ->
+        if (status.node.printKey in prefs.excludedNodes || prefs.isDefault(status.node)) return@updateNode prefs
+        prefs.copy(
+            defaultEdgePrintNodeId = nodeId,
+            defaultNodeKey = status.node.printKey,
+            defaultSkuPrintTemplateCode = prefs.printTargets(listOf(status)).singleOrNull()?.template?.code.orEmpty(),
+            defaultBoxMarkPrintTemplateCode = prefs.printTargets(listOf(status), boxMarks = true).singleOrNull()?.template?.code.orEmpty(),
+        )
     }
-    fun updateSkuLabelPrefix(prefix: String) {
-        val current = _state.value
-        savePreferences(current.defaultEdgePrintNodeId, current.defaultSkuPrintTemplateCode, current.defaultBoxMarkPrintTemplateCode, prefix.filterNot { it.isISOControl() || it.isWhitespace() }.take(16))
+
+    fun excludeNode(nodeId: Long, excluded: Boolean) = updateNode(nodeId) { prefs, status ->
+        prefs.withNodeExcluded(status.node, excluded)
     }
-    private fun savePreferences(nodeId: Long?, sku: String, box: String, prefix: String) {
-        viewModelScope.launch { userDataRepository.setEdgePrintPreferences(nodeId, sku, box, prefix) }
+
+    fun excludePrinter(nodeId: Long, printer: String, excluded: Boolean) = updateNode(nodeId) { prefs, status ->
+        prefs.withPrinterExcluded(status.node, printer, excluded)
+    }
+
+    fun selectTemplate(nodeId: Long, code: String, boxMarks: Boolean) = updateNode(nodeId) { prefs, status ->
+        if (!prefs.isDefault(status.node) || prefs.printTargets(listOf(status), boxMarks).none { it.template.code == code }) {
+            return@updateNode prefs
+        }
+        if (boxMarks) prefs.copy(defaultBoxMarkPrintTemplateCode = code) else prefs.copy(defaultSkuPrintTemplateCode = code)
+    }
+
+    fun updateSkuLabelPrefix(prefix: String) = updatePreferences { prefs ->
+        prefs.copy(skuLabelPrefix = prefix.filterNot { it.isISOControl() || it.isWhitespace() }.take(16))
     }
 }
 
@@ -1385,16 +1425,13 @@ class SkuDetailViewModel @Inject constructor(
             }
                 .onSuccess { (userData, options) ->
                     _printState.update {
-                        val defaultOption = options.defaultPrintOption(
-                            userData.defaultEdgePrintNodeId,
-                            userData.defaultSkuPrintTemplateCode,
-                        )
+                        val defaultOption = userData.edgePrintPreferences.preferredTarget(options)
                         val savedDefaultUnavailable =
                             userData.defaultEdgePrintNodeId != null && defaultOption == null
                         val selectedKey = it.selectedOptionKey
                             ?.takeIf { key -> options.any { option -> option.selectionKey == key } }
                             ?: defaultOption?.selectionKey
-                            ?: options.firstOrNull()
+                            ?: options.singleOrNull()
                                 ?.takeUnless { savedDefaultUnavailable }
                                 ?.selectionKey
                         it.copy(
@@ -1431,7 +1468,7 @@ class SkuDetailViewModel @Inject constructor(
     }
 
     fun changePrintCopies(delta: Int) {
-        _printState.update { it.copy(copies = (it.copies + delta).coerceIn(1, 100)) }
+        _printState.update { it.copy(copies = (it.copies + delta).coerceIn(1, MAX_LABEL_COPIES)) }
     }
 
     fun setPrintPrefix(prefix: String) {
@@ -1656,16 +1693,6 @@ class CartonManagementViewModel @Inject constructor(
     init {
         searchLabels()
         viewModelScope.launch { runCatching { edgePrintRepository.availableBoxMarkOptions() } }
-        viewModelScope.launch {
-            userDataRepository.userData.collect { userData ->
-                _state.update {
-                    it.copy(
-                        defaultEdgePrintNodeId = userData.defaultEdgePrintNodeId,
-                        defaultBoxMarkPrintTemplateCode = userData.defaultBoxMarkPrintTemplateCode,
-                    )
-                }
-            }
-        }
     }
 
     fun resolve(rawCode: String) {
@@ -1727,16 +1754,14 @@ class CartonManagementViewModel @Inject constructor(
             }
             runCatching { edgePrintRepository.availableBoxMarkOptions() }
                 .onSuccess { options ->
-                    val defaultOption = options.defaultPrintOption(
-                        _state.value.defaultEdgePrintNodeId,
-                        _state.value.defaultBoxMarkPrintTemplateCode,
-                    )
+                    val prefs = userDataRepository.userData.first().edgePrintPreferences
+                    val defaultOption = prefs.preferredTarget(options, boxMarks = true)
+                        ?: options.singleOrNull()?.takeIf { prefs.defaultEdgePrintNodeId == null }
                     _state.update {
                         it.copy(
                             loadingPrintOptions = false,
                             boxMarkOptions = options,
-                            selectedBoxMarkOptionKey = defaultOption?.selectionKey
-                                ?: options.firstOrNull()?.selectionKey,
+                            selectedBoxMarkOptionKey = defaultOption?.selectionKey,
                             printDialogVisible = options.isNotEmpty(),
                             printError = if (options.isEmpty()) {
                                 UiText.Resource(R.string.device_no_box_mark_nodes)
@@ -1773,10 +1798,7 @@ class CartonManagementViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            userDataRepository.userData.first().let { preferences ->
-                userDataRepository.setEdgePrintPreferences(option.node.id, preferences.defaultSkuPrintTemplateCode, option.template.code, preferences.skuLabelPrefix)
-            }
-            submitBoxMark(option, current.boxMarkCopies, saveDefault = true)
+            submitBoxMark(option, current.boxMarkCopies)
         }
     }
 
@@ -1793,7 +1815,6 @@ class CartonManagementViewModel @Inject constructor(
     private suspend fun submitBoxMark(
         option: EdgePrintNodeOption,
         copies: Int,
-        saveDefault: Boolean,
     ) {
         val label = _state.value.boxLabel ?: return
         val idempotencyKey = _state.value.pendingPrintIdempotencyKey
@@ -1801,7 +1822,6 @@ class CartonManagementViewModel @Inject constructor(
         _state.update {
             it.copy(
                 printSubmitting = true,
-                printDialogVisible = if (saveDefault) it.printDialogVisible else false,
                 printMessage = null,
                 printError = null,
                 pendingPrintIdempotencyKey = idempotencyKey,
@@ -1841,7 +1861,13 @@ class CartonManagementViewModel @Inject constructor(
                 _state.update {
                     it.copy(
                         printSubmitting = false,
-                        printError = UiText.Dynamic(error.message ?: "打印失败，请使用原节点重试确认任务状态"),
+                        printError = if (error is PrintTargetExcludedException) {
+                            UiText.Resource(R.string.edge_target_excluded)
+                        } else if (error is PrintReceiptPendingException) {
+                            UiText.Resource(R.string.device_print_receipt_pending)
+                        } else {
+                            UiText.Dynamic(error.message ?: "打印失败，请使用原节点重试确认任务状态")
+                        },
                     )
                 }
             }
@@ -1867,6 +1893,8 @@ private fun Throwable.isBoxLabelNotFound(): Boolean {
 private fun Throwable.toUiText(@StringRes fallback: Int): UiText =
     when (this) {
         is ClientUiException -> uiText
+        is PrintTargetExcludedException -> UiText.Resource(R.string.edge_target_excluded)
+        is PrintReceiptPendingException -> UiText.Resource(R.string.device_print_receipt_pending)
         is BoxLabelMappingCacheMissException -> UiText.Resource(R.string.box_label_mapping_cache_miss)
         is BoxLabelQrFormatException -> UiText.Dynamic(message.orEmpty())
         is FscmApiException -> serverMessage?.takeIf(String::isNotBlank)?.let(UiText::Dynamic)

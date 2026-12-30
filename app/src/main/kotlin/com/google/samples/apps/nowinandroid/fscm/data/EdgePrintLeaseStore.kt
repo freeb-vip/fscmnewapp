@@ -26,7 +26,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,34 +43,47 @@ class EdgePrintLeaseStore @Inject constructor(
     private val clock: TrustedClock,
     @param:FscmJson private val json: Json,
 ) {
-    suspend fun beginAttempt(labelId: Long, destination: String, payload: String, suggestedKey: String): String = withContext(Dispatchers.IO) {
+    private fun readAttempt(key: String): String? {
+        val sealed = context.getSharedPreferences("fscm_edge_print_leases", Context.MODE_PRIVATE)
+            .getString(key, null) ?: return null
+        return checkNotNull(cipher.open(sealed, key)) { "无法读取上次打印记录，请在原节点核对任务" }
+    }
+
+    internal suspend fun beginAttempt(
+        labelId: String,
+        nodeId: String,
+        payload: String,
+        suggestedKey: String,
+        preferLocal: Boolean,
+        switchKey: String? = null,
+    ): PrintAttempt = withContext(Dispatchers.IO) {
         val session = sessionStore.current()
         synchronized(this@EdgePrintLeaseStore) {
             val key = "attempt:${session.user?.id}:${session.currentNamespace?.id}:$labelId"
-            val prefs = context.getSharedPreferences("fscm_edge_print_leases", Context.MODE_PRIVATE)
-            val digest = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray()).joinToString("") { "%02x".format(it) }
-            val fingerprint = "$destination:$digest"
-            val previous = prefs.getString(key, null)?.let { cipher.open(it, key) }?.split('\n', limit = 2)
-            if (previous != null) {
-                check(previous.size == 2 && previous[0] == fingerprint) { "上次打印结果尚未确认，请使用原节点、模板和份数重试，避免重复打印" }
-                return@synchronized previous[1]
+            val digest = printDigest(payload)
+            val previous = selectPrintAttempt(readAttempt(key), nodeId, digest, suggestedKey, preferLocal)
+            if (switchKey != null) {
+                check(previous.replay && previous.local && previous.key == switchKey && !preferLocal)
+            } else if (previous.replay) {
+                return@synchronized previous
             }
-            check(prefs.edit().putString(key, cipher.seal("$fingerprint\n$suggestedKey", key)).commit())
-            suggestedKey
+            val fingerprint = "$nodeId:${if (preferLocal) "local" else "remote"}:$digest"
+            val prefs = context.getSharedPreferences("fscm_edge_print_leases", Context.MODE_PRIVATE)
+            check(prefs.edit().putString(key, cipher.seal("$fingerprint\n${previous.key}", key)).commit())
+            PrintAttempt(previous.key, preferLocal, false)
         }
     }
 
     suspend fun pendingKey(labelId: Long, nodeId: String, channel: String): String? {
         val session = sessionStore.current()
         val key = "attempt:${session.user?.id}:${session.currentNamespace?.id}:$labelId"
-        val value = context.getSharedPreferences("fscm_edge_print_leases", Context.MODE_PRIVATE)
-            .getString(key, null)?.let { cipher.open(it, key) }?.split('\n', limit = 2) ?: return null
+        val value = readAttempt(key)?.split('\n', limit = 2) ?: return null
         check(value.size == 2) { "上次打印记录损坏，请在原节点核对任务" }
         if (!value[0].startsWith("$nodeId:$channel:")) return null
         return value[1]
     }
 
-    suspend fun finishAttempt(labelId: Long, expectedKey: String) = withContext(Dispatchers.IO) {
+    suspend fun finishAttempt(labelId: String, expectedKey: String) = withContext(Dispatchers.IO) {
         val session = sessionStore.current()
         val key = "attempt:${session.user?.id}:${session.currentNamespace?.id}:$labelId"
         synchronized(this@EdgePrintLeaseStore) {
@@ -81,7 +93,7 @@ class EdgePrintLeaseStore @Inject constructor(
         }
     }
 
-    suspend fun lease(nodeId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun lease(nodeId: String, refresh: Boolean = true): String? = withContext(Dispatchers.IO) {
         val session = sessionStore.current()
         val now = clock.trustedNowMillis() ?: return@withContext null
         val key = "${session.user?.id}:${session.currentNamespace?.id}:$nodeId:${identity.deviceId()}"
@@ -89,7 +101,7 @@ class EdgePrintLeaseStore @Inject constructor(
         val saved = prefs.getString(key, null)?.let { cipher.open(it, key) }
             ?.let { runCatching { json.decodeFromString<EdgePrintLease>(it) }.getOrNull() }
         if (saved != null && saved.expiresAt > now + 300_000) return@withContext saved.token
-        if (!session.isOffline) {
+        if (refresh && !session.isOffline) {
             try {
                 val registration = identity.registration()
                 val result = api.post<EdgePrintLease>(
