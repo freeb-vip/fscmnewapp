@@ -44,6 +44,7 @@
     <string name="cw_retry">同步</string>
     <string name="cw_pick">查看未采集</string>
     <string name="cw_settling">货柜已关闭，本机待上传记录已保留待核实。</string>
+    <string name="cw_routed">本机已归回原单 %1$d 条，待中心确认 %2$d 条</string>
     <string name="cw_unregistered">作业尚未登记，扫码保存在本机，联网后自动补传</string>
     <string name="cw_location_count">%1$s · %2$d 箱</string>
     <string name="cw_exception_received">异常实收</string>

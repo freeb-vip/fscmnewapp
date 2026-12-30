@@ -94,7 +94,7 @@ internal class OtherOrderScan(val order: OtherInboundOrder?, val plan: Long, val
 
 internal fun ReceivingSession.activeIn(warehouse: String): Boolean =
     id > 0 && warehouse.isNotBlank() && warehouseCode.equals(warehouse, ignoreCase = true) &&
-        inboundStatus in setOf("pending", "in_progress", "processing") &&
+        inboundStatus in openInboundStates &&
         status !in setOf("cancelled", "canceled", "archived") && inboundCompletionOutcome != "deferred"
 
 @Singleton
@@ -202,6 +202,13 @@ class ContainerInboundRepository @Inject constructor(
 
     suspend fun isOffline() = sessions.current().isOffline
 
+    internal suspend fun recoverOnline(): Boolean {
+        val current = sessions.current()
+        if (!current.isOffline) return true
+        if (!shouldRefreshStoredSession(current)) return false
+        return AuthRepository(api, sessions, identity, json).refreshStoredSession() == StoredSessionRefreshResult.Refreshed
+    }
+
     suspend fun references(force: Boolean) {
         if (sessions.current().isOffline) return
         locations.refreshIfStale(force)
@@ -259,14 +266,67 @@ class ContainerInboundRepository @Inject constructor(
         return OtherInboundOrder(target.id, target.consolidationOrder.code.ifBlank { target.code })
     }
 
+    // Resolve only original labels from a fresh, complete set of pending orders.
+    // Keep the Room transaction free of HTTP and reject mixed generations.
+    internal suspend fun destinations(run: ContainerRun, tail: List<ContainerEvent>): Map<String, OfflineDestination> {
+        val candidates = tail.filter { it.mayFindOwner() }
+        if (candidates.isEmpty()) return emptyMap()
+        checkRun(run)
+        val active = mutableMapOf<Long, ReceivingSession>()
+        var page = 1
+        while (true) {
+            val payload = api.get<kotlinx.serialization.json.JsonElement>(
+                "receiving-sessions",
+                mapOf("page" to page.toString(), "page_size" to "100", "inbound_status" to "pending"),
+                headers = run.headers,
+            )
+            val rows = decodeReceivingSessionsPayload(payload, json)
+            rows.forEach { check(active.put(it.id, it) == null) }
+            if (rows.size < 100) break
+            page++
+        }
+        val source = active[run.sessionId]?.takeIf { it.activeIn(run.warehouse) } ?: return emptyMap()
+        val sourceInfo = containers(scope(source.id), true) ?: return emptyMap()
+        val sourceOrder = source.consolidationOrder ?: return emptyMap()
+        if (!run.canAcceptOffline(sourceInfo) || sourceInfo.order.isBlank() || sourceInfo.order != sourceOrder.code) return emptyMap()
+        val matches = mutableMapOf<String, MutableSet<OfflineDestination>>()
+        // Resolve label aliases using the same scoped mapping used by capture.
+        val mappedPlans = candidates.associate { row ->
+            val raw = row.raw.trimScannerSuffix()
+            val codes = listOfNotNull(raw, runCatching { parseBoxLabelQr(raw).labelCode }.getOrNull()).distinct()
+            row.id to db.boxLabelMappingDao().captureMatches(run.userId, run.namespaceId, codes, raw)
+                .map { it.supplierOrderBoxPlanId }.distinct()
+        }
+        for (session in active.values) {
+            if (!session.activeIn(run.warehouse) || session.id == source.id) continue
+            val order = session.consolidationOrder ?: continue
+            if (order.id <= 0 || order.id == sourceOrder.id) continue
+            val key = ContainerScope(run.userId, run.namespaceId, session.id)
+            val info = requireNotNull(containers(key, true))
+            if (!info.warehouse.equals(run.warehouse, true) || info.status !in openInboundStates ||
+                info.order.isBlank() || info.order != order.code
+            ) {
+                continue
+            }
+            for (container in info.items.filter { !it.settled }) {
+                val fresh = requireNotNull(catalog(key, container.id, info.cycle, true))
+                for (row in candidates) {
+                    val box = fresh.offlineOwner(row, mappedPlans.getValue(row.id)) ?: continue
+                    matches.getOrPut(row.id) { mutableSetOf() }.add(OfflineDestination(session.id, info.cycle, container.id, box.plan))
+                }
+            }
+        }
+        checkRun(run)
+        check(!sessions.current().isOffline)
+        return matches.mapNotNull { (id, owners) -> owners.singleOrNull()?.let { id to it } }.toMap()
+    }
+
     fun watch(id: String) = dao.watch(id)
     fun events(id: String) = dao.events(id)
+    fun routed(id: String) = dao.routed(id)
     fun uploadNow() = scheduler.uploadNow()
 
-    fun sync() {
-        scheduler.kick()
-        scheduler.pictures()
-    }
+    fun sync() = scheduler.uploadNow()
 
     private suspend fun validLocation(run: ContainerRun, raw: String): Boolean {
         val code = raw.trimScannerSuffix().uppercase()
@@ -407,9 +467,11 @@ class ContainerInboundRepository @Inject constructor(
             val box = candidate?.checkedLabel(parsed, skuMatches, previous != null)
             val repeated = previous != null || box?.received == true
             if (expectedPlan != null) check(box?.plan == expectedPlan && location == expectedLocation)
+            var keepCrossOrder = expectedPlan != null
             if (exception == null && !reference && !repeated && box != null) {
                 val owner = otherOrder(latest, box, expectedPlan != null)
                 if (owner != null && owner.sessionId !in acceptedOrders) throw OtherOrderScan(owner, box.plan, location)
+                if (owner != null) keepCrossOrder = true
             }
             if (exception != null) {
                 check(box != null && box.planned && box.inContainer && box.eligible && box.exceptionEligible && !repeated)
@@ -441,6 +503,7 @@ class ContainerInboundRepository @Inject constructor(
             val row = ContainerEvent(
                 runId = run.id, userId = run.userId, namespaceId = run.namespaceId, seq = latest.lastSeq + 1,
                 raw = exception?.raw ?: raw, plan = box?.plan ?: 0, location = location,
+                keepCrossOrder = keepCrossOrder,
                 at = Instant.now().toString(), operator = user.name.ifBlank { user.username }, status = status,
                 unplanned = box != null && !box.planned, reason = exception?.reason.orEmpty(), source = exception?.source.orEmpty(),
                 photosJson = exception?.let { Json.encodeToString(it.photos) }.orEmpty(), photoPending = exception != null,

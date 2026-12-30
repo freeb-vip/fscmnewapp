@@ -44,6 +44,7 @@
     <string name="cw_retry">ဒေတာတင်ပါ</string>
     <string name="cw_pick">မကောက်ရသေးသော ပုံးများကြည့်ရန်</string>
     <string name="cw_settling">စာရင်းပိတ်ပြီးပါပြီ။ စစ်ရန် ဒေတာကို သိမ်းထားပါသည်</string>
+    <string name="cw_routed">မူလအမှာစာသို့ ပြန်ရွှေ့ပြီး %1$d ခု၊ ဗဟိုမှ အတည်ပြုရန် ကျန် %2$d ခု</string>
     <string name="cw_unregistered">လုပ်ငန်းမှတ်ပုံမတင်ရသေးပါ။ ဤစက်တွင်သိမ်းပြီး အွန်လိုင်းတွင် အလိုအလျောက်တင်ပါမည်</string>
     <string name="cw_location_count">%1$s · %2$d ပုံး</string>
     <string name="cw_exception_received">ခြွင်းချက်ဖြင့် လက်ခံပြီး</string>

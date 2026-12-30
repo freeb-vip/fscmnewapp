@@ -140,7 +140,7 @@ data class ContainerRun(
 
 @Entity(
     tableName = "container_events",
-    indices = [Index(value = ["runId", "seq"], unique = true), Index(value = ["userId", "namespaceId", "plan"]), Index(value = ["runId", "pending"])],
+    indices = [Index(value = ["runId", "seq"], unique = true), Index(value = ["userId", "namespaceId", "plan"]), Index(value = ["runId", "pending"]), Index(value = ["originalRun"])],
 )
 data class ContainerEvent(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -166,6 +166,9 @@ data class ContainerEvent(
     val message: String = "",
     val moveJson: String = "",
     @ColumnInfo(defaultValue = "''") val delivery: String = "",
+    @ColumnInfo(defaultValue = "0") val keepCrossOrder: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val originalRun: String = "",
+    @ColumnInfo(defaultValue = "0") val originalSeq: Long = 0,
 ) {
     val photos: List<ContainerPhoto> get() = if (photosJson.isEmpty()) emptyList() else Json.decodeFromString(photosJson)
     val move: ContainerMove? get() = if (moveJson.isEmpty()) null else Json.decodeFromString(moveJson)
@@ -235,11 +238,37 @@ interface ContainerInboundDao {
     @Query("SELECT * FROM container_events WHERE runId=:id ORDER BY seq DESC")
     fun events(id: String): Flow<List<ContainerEvent>>
 
+    @Query(
+        """SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN pending=1 OR photoPending=1 THEN 1 ELSE 0 END),0) AS pending,
+            (SELECT lastSeq FROM container_runs WHERE id=:id) AS lastSeq
+            FROM container_events WHERE originalRun=:id""",
+    )
+    fun routed(id: String): Flow<OfflineRoutedSummary>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE originalRun=:id)")
+    suspend fun hasRouted(id: String): Boolean
+
     @Query("SELECT * FROM container_events WHERE runId=:id ORDER BY seq DESC")
     suspend fun snapshot(id: String): List<ContainerEvent>
 
     @Query("SELECT * FROM container_events WHERE runId=:id AND status IN ('moving','moved') ORDER BY seq DESC")
     suspend fun moves(id: String): List<ContainerEvent>
+
+    // Only a locally queued tail can change runs. Never change an acknowledged sequence.
+    @Query("UPDATE container_events SET runId=:target,seq=:next,originalRun=:sourceRun,originalSeq=seq,unplanned=0,plan=:plan WHERE runId=:sourceRun AND id=:event AND pending=1 AND delivery='' AND originalRun='' AND keepCrossOrder=0")
+    suspend fun relocate(event: String, sourceRun: String, target: String, next: Long, plan: Long): Int
+
+    @Query("UPDATE container_events SET seq=:next WHERE runId=:run AND id=:event AND pending=1 AND delivery=''")
+    suspend fun compact(run: String, event: String, next: Long): Int
+
+    @Query("UPDATE container_runs SET lastSeq=:last,batchAfter=:boundary,ending=CASE WHEN :last=0 AND token='' THEN 0 ELSE ending END WHERE id=:run")
+    suspend fun resize(run: String, last: Long, boundary: Long)
+
+    @Query("UPDATE container_scan_repeats SET runId=:target WHERE runId=:run AND source=:source")
+    suspend fun relocateRepeats(run: String, source: String, target: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM container_events WHERE runId=:run AND pending=1 AND delivery='' AND originalRun='' AND keepCrossOrder=0 AND reason='' AND moveJson='' AND (unplanned=1 OR plan=0))")
+    suspend fun hasUnassigned(run: String): Boolean
 
     @Query("SELECT * FROM container_events WHERE id=:id")
     suspend fun event(id: String): ContainerEvent?
@@ -343,5 +372,14 @@ internal val CONTAINER_MIGRATION_27_28 = object : Migration(27, 28) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS container_scan_repeats (id TEXT NOT NULL PRIMARY KEY, runId TEXT NOT NULL, source TEXT NOT NULL, at TEXT NOT NULL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_container_scan_repeats_runId ON container_scan_repeats(runId)")
+    }
+}
+
+internal val CONTAINER_MIGRATION_28_29 = object : Migration(28, 29) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE container_events ADD COLUMN keepCrossOrder INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE container_events ADD COLUMN originalRun TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE container_events ADD COLUMN originalSeq INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE INDEX index_container_events_originalRun ON container_events(originalRun)")
     }
 }

@@ -33,6 +33,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.InboundClientError
 import com.google.samples.apps.nowinandroid.fscm.data.InboundClientException
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainer
 import com.google.samples.apps.nowinandroid.fscm.data.InboundContainers
+import com.google.samples.apps.nowinandroid.fscm.data.OfflineRoutedSummary
 import com.google.samples.apps.nowinandroid.fscm.data.OtherInboundOrder
 import com.google.samples.apps.nowinandroid.fscm.data.OtherOrderScan
 import com.google.samples.apps.nowinandroid.fscm.data.currentReceipts
@@ -116,6 +117,7 @@ data class ContainerWorkState(
     val run: ContainerRun? = null,
     val events: List<ContainerEvent> = emptyList(),
     val progress: ContainerProgress = ContainerProgress(),
+    val routed: OfflineRoutedSummary = OfflineRoutedSummary(),
     val latest: ContainerEvent? = null,
     val tab: ContainerTab = ContainerTab.Scan,
     val reference: ContainerEvent? = null,
@@ -171,20 +173,27 @@ internal fun ContainerWorkState.withReceipt(row: ContainerEvent): ContainerWorkS
         batchAfter = if (current.location == row.location) current.batchAfter else row.seq - 1,
         draftJson = if (row.reason.isNotBlank()) "" else current.draftJson,
     )
-    return copy(run = updatedRun, events = rows, progress = next)
+    return copy(run = updatedRun, events = rows, progress = next, routed = routed.copy(lastSeq = row.seq))
 }
 
 // Room emits run and event queries independently. Do not mix different revisions
 // or replace a committed local receipt with a delayed pre-commit emission.
-internal fun ContainerWorkState.withSnapshot(active: ContainerRun, rows: List<ContainerEvent>): ContainerWorkState {
+internal fun ContainerWorkState.withSnapshot(
+    active: ContainerRun,
+    rows: List<ContainerEvent>,
+    summary: OfflineRoutedSummary = routed.copy(lastSeq = active.lastSeq),
+): ContainerWorkState {
     val current = run ?: return this
-    if (current.id != active.id || active.lastSeq < current.lastSeq || active.lastSeq != (rows.firstOrNull()?.seq ?: 0L)) return this
-    if (events == rows) return if (current == active) this else copy(run = active)
+    if (current.id != active.id || active.lastSeq != summary.lastSeq || active.lastSeq != (rows.firstOrNull()?.seq ?: 0L)) return this
+    // A committed transfer shortens this run while keeping the total local scan count.
+    if (summary.total < routed.total || active.lastSeq + summary.total < current.lastSeq + routed.total) return this
+    if (events == rows) return if (current == active && routed == summary) this else copy(run = active, routed = summary)
     return copy(
         run = active,
+        routed = summary,
         events = rows,
         progress = catalog?.let { containerProgress(it, rows) } ?: progress,
-        latest = latest?.let { local -> rows.firstOrNull { it.id == local.id } ?: local },
+        latest = latest?.let { local -> rows.firstOrNull { it.id == local.id } ?: local.takeIf { summary.total == routed.total } },
     )
 }
 
@@ -326,23 +335,24 @@ class ContainerWorkViewModel @Inject constructor(
                 } else {
                     launch { refreshCatalog(scope, container, info.cycle, revision) }
                 }
-                combine(repository.watch(run.id), repository.events(run.id)) { active, events -> active to events }
-                    .conflate().collect { (active, events) ->
-                        if (generation != revision || active == null) return@collect
-                        if (active.lastSeq != (events.firstOrNull()?.seq ?: 0L)) return@collect
-                        val before = state.value
-                        val lost = if (active.lastSeq >= (before.run?.lastSeq ?: 0L) && events != before.events) {
-                            val provisional = before.events.filter { it.pending && it.accepted }.mapTo(mutableSetOf()) { it.id }
-                            events.firstOrNull { row -> !row.pending && (row.status == "duplicate" || row.status == "review") && row.id in provisional }
-                        } else {
-                            null
-                        }
-                        mutable.update { current ->
-                            val next = current.withSnapshot(active, events)
-                            if (lost != null && next !== current) next.copy(latest = lost) else next
-                        }
-                        if (lost != null) feedback.failure()
+                combine(repository.watch(run.id), repository.events(run.id), repository.routed(run.id)) { active, events, summary ->
+                    Triple(active, events, summary)
+                }.conflate().collect { (active, events, summary) ->
+                    if (generation != revision || active == null) return@collect
+                    if (active.lastSeq != summary.lastSeq || active.lastSeq != (events.firstOrNull()?.seq ?: 0L)) return@collect
+                    val before = state.value
+                    val lost = if (active.lastSeq >= (before.run?.lastSeq ?: 0L) && events != before.events) {
+                        val provisional = before.events.filter { it.pending && it.accepted }.mapTo(mutableSetOf()) { it.id }
+                        events.firstOrNull { row -> !row.pending && (row.status == "duplicate" || row.status == "review") && row.id in provisional }
+                    } else {
+                        null
                     }
+                    mutable.update { current ->
+                        val next = current.withSnapshot(active, events, summary)
+                        if (lost != null && next !== current) next.copy(latest = lost) else next
+                    }
+                    if (lost != null) feedback.failure()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

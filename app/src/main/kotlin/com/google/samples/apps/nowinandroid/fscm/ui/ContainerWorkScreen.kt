@@ -318,8 +318,14 @@ fun InboundSessionScreen(
                                     else -> R.string.cw_finishing
                                 }
                                 Text(stringResource(status), color = FscmWarningInk)
-                            } else if (run.token.isBlank()) {
+                            } else if (run.token.isBlank() && (state.routed.total == 0 || state.events.isNotEmpty())) {
                                 Text(stringResource(R.string.cw_unregistered), color = FscmWarningInk)
+                            }
+                            if (state.routed.total > 0) {
+                                Text(
+                                    stringResource(R.string.cw_routed, state.routed.total, state.routed.pending),
+                                    color = if (state.routed.pending > 0) FscmWarningInk else FscmBrandDeep,
+                                )
                             }
                         }
                         item {

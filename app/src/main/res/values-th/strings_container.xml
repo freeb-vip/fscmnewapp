@@ -44,6 +44,7 @@
     <string name="cw_retry">ซิงค์</string>
     <string name="cw_pick">ดูที่ยังไม่รับ</string>
     <string name="cw_settling">ตู้ปิดแล้ว ข้อมูลที่ค้างเก็บไว้รอตรวจสอบ</string>
+    <string name="cw_routed">ย้ายกลับไปยังใบรับเดิมแล้ว %1$d รายการ รอการยืนยันจากศูนย์ %2$d รายการ</string>
     <string name="cw_unregistered">ยังไม่ได้ลงทะเบียนงาน บันทึกในเครื่องและซิงค์เมื่อออนไลน์</string>
     <string name="cw_location_count">%1$s · %2$d กล่อง</string>
     <string name="cw_exception_received">รับเข้ากรณีพิเศษแล้ว</string>

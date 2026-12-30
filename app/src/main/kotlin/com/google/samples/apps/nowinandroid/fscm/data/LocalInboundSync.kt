@@ -141,9 +141,12 @@ constructor(
     private val crossOrderRepository: CrossOrderReceivingRepository,
     private val purchaseReceivingRepository: PurchaseReceivingRepository,
     private val autoPurchaseReceivingRepository: AutoPurchaseReceivingRepository,
+    private val containers: ContainerSyncScheduler,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
         if (runCatching {
+                containers.kick()
+                containers.pictures()
                 val cross = crossOrderRepository.sync()
                 val scans = repository.syncAllPending()
                 val purchases = purchaseReceivingRepository.resumePending()

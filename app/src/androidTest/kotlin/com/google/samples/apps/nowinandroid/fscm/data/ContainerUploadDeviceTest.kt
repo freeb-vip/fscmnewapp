@@ -47,14 +47,18 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,6 +80,8 @@ class ContainerUploadDeviceTest {
 
     private fun fixture(
         live: Boolean,
+        savedDatabase: String? = null,
+        respond: ((Request) -> String)? = null,
         test: suspend (Context, FscmDatabase, ContainerInboundRepository, FscmApiClient, ContainerSyncScheduler) -> Unit,
     ) = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
@@ -109,7 +115,11 @@ class ContainerUploadDeviceTest {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             check(request.url.host == "127.0.0.1")
-            if (!live || request.url.encodedPath.endsWith("/start") && deny.getAndSet(false)) {
+            if (respond != null) {
+                val reply = respond(request)
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("OK").body(reply.toResponseBody("application/json".toMediaType())).build()
+            } else if (!live || request.url.encodedPath.endsWith("/start") && deny.getAndSet(false)) {
                 Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(403)
                     .message("Denied").body("{}".toResponseBody()).build()
             } else if (request.url.encodedPath.endsWith("/inbox") && dropWriteReply.getAndSet(false)) {
@@ -128,8 +138,10 @@ class ContainerUploadDeviceTest {
         val api = FscmApiClient(CenterRouting(context, json), transport, sessions, json, identity, clock)
         val scheduler = ContainerSyncScheduler(context)
         loadFscmSqlCipher()
-        val db = Room.databaseBuilder(app, FscmDatabase::class.java, name)
-            .openHelperFactory(SupportOpenHelperFactory(UUID.randomUUID().toString().encodeToByteArray())).build()
+        val key = if (savedDatabase == null) UUID.randomUUID().toString() else "demo-1230-only"
+        val db = Room.databaseBuilder(app, FscmDatabase::class.java, savedDatabase ?: name)
+            .addMigrations(CONTAINER_MIGRATION_28_29)
+            .openHelperFactory(SupportOpenHelperFactory(key.encodeToByteArray())).build()
         try {
             val repository = ContainerInboundRepository(
                 context, db, api, sessions, identity, scheduler,
@@ -159,6 +171,107 @@ class ContainerUploadDeviceTest {
             db.close()
             app.deleteDatabase(name)
             folder.deleteRecursively()
+        }
+    }
+
+    // Instrumentation only. A previous demo APK may pre-seed this private fixture for an actual upgrade.
+    @Test
+    fun offlineCrossOrderSync() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedPda") == "true")
+        val upgraded = InstrumentationRegistry.getArguments().getString("restore28") == "true"
+        val received = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+        val writes = AtomicLong()
+        fun reply(request: Request): String {
+            val path = request.url.encodedPath
+            if (path.endsWith("/receiving-sessions")) {
+                return Json.encodeToString(
+                    listOf(26L, 27L).map {
+                        ReceivingSession(id = it, warehouseCode = "WH", inboundStatus = "pending", consolidationOrder = BoxLabelDocumentRef(it, "CO-" + it))
+                    },
+                )
+            }
+            val session = path.substringAfter("/sessions/").substringBefore("/").toLong()
+            return when {
+                path.endsWith("/containers") -> Json.encodeToString(
+                    InboundContainers(1, "WH", "CO-" + session, "pending", listOf(InboundContainer(session * 10, "TEST", 102))),
+                )
+                path.endsWith("/catalog") -> {
+                    val items = (1..104).map { n ->
+                        val planned = (n in 2..103) == (session == 27L)
+                        ContainerBox(plan = 1000L + n, label = "BOX-" + n, eligible = true, planned = planned, inContainer = planned)
+                    }
+                    Json.encodeToString(CatalogPage(items, 0))
+                }
+                path.endsWith("/start") -> """{"token":"demo-run"}"""
+                path.endsWith("/inbox") || path.endsWith("/inbox/receipts") -> {
+                    val buffer = Buffer()
+                    requireNotNull(request.body).writeTo(buffer)
+                    val items = Json.parseToJsonElement(buffer.readUtf8()).jsonObject.getValue("items").jsonArray
+                    check(items.size in 1..100)
+                    val replies = items.map { element ->
+                        val item = element.jsonObject
+                        val id = item.getValue("event_id").jsonPrimitive.content
+                        val seq = item.getValue("seq").jsonPrimitive.long
+                        if (path.endsWith("/inbox")) {
+                            val n = item.getValue("raw_code").jsonPrimitive.content.substringAfter("-").toInt()
+                            check(session == if (n in 2..103) 27L else 26L)
+                            check(item.getValue("location_code").jsonPrimitive.content == "A-09-01")
+                            check(item.getValue("scanned_at").jsonPrimitive.content == "2026-12-29T09:00:00Z")
+                            check(received.putIfAbsent(id, session to seq) == null)
+                            writes.incrementAndGet()
+                        }
+                        val status = if (id !in received.keys) {
+                            "missing"
+                        } else if (path.endsWith("/inbox")) {
+                            "queued"
+                        } else {
+                            "received"
+                        }
+                        ContainerAck(event = id, status = status)
+                    }
+                    """{"items":${Json.encodeToString(replies)}}"""
+                }
+                else -> error("unexpected path $path")
+            }
+        }
+        fixture(true, if (upgraded) "test-only-inbound-v28-1230" else null, ::reply) { app, db, repo, _, _ ->
+            val dao = db.containerInbound()
+            if (!upgraded) {
+                val seed = ContainerRun(userId = 3, namespaceId = 1, sessionId = 26, containerId = 260, device = "demo-device", warehouse = "WH", cycle = 1, token = "registered", location = "A-09-01", lastSeq = 104)
+                dao.create(seed)
+                for (i in 1..104) {
+                    dao.add(ContainerEvent(runId = seed.id, userId = 3, namespaceId = 1, seq = i.toLong(), raw = "BOX-$i", plan = 1000L + i, location = "A-09-01", at = "2026-12-29T09:00:00Z", operator = "worker", status = "local", unplanned = i in 2..103))
+                }
+            }
+            val from = requireNotNull(dao.find(3, 1, 26, 260, 1))
+            val rows = dao.snapshot(from.id)
+            assertEquals(104, rows.size)
+            Log.i("OfflineUpgrade", "before sync v29 hash=" + rows.map { it.id }.hashCode())
+            assertTrue(rows.all { it.pending })
+            repo.sync()
+            withTimeout(65000) {
+                while (true) {
+                    val tasks = dao.all(3, 1)
+                    if (tasks.size == 2 && tasks.all { dao.pending(it.id).isEmpty() }) break
+                    kotlinx.coroutines.delay(300)
+                }
+            }
+            val target = requireNotNull(dao.find(3, 1, 27, 270, 1))
+            val kept = dao.snapshot(from.id)
+            val moved = dao.snapshot(target.id)
+            assertEquals(setOf(1L, 2L), kept.map { it.seq }.toSet())
+            assertEquals((1L..102L).toSet(), moved.map { it.seq }.toSet())
+            assertEquals(OfflineRoutedSummary(102, 0, 2), dao.routed(from.id).first())
+            assertTrue(moved.all { it.originalRun == from.id && it.originalSeq == it.seq + 1 && !it.unplanned })
+            assertEquals(rows.map { it.id }.toSet(), (kept + moved).map { it.id }.toSet())
+            assertEquals(rows.map { it.id }.toSet(), received.keys.toSet())
+            assertTrue((kept + moved).all { !it.pending && it.status == "received" })
+            if (upgraded) assertTrue(dao.snapshot(dao.all(99, 1).single().id).single().pending)
+            repo.sync()
+            kotlinx.coroutines.delay(2000)
+            assertEquals(104L, writes.get())
+            Log.i("OfflineUpgrade", "sync OK, 26=2 27=102 writes=" + writes.get() + " restored=" + upgraded)
+            WorkManager.getInstance(app).cancelAllWork().result.get()
         }
     }
 
@@ -256,7 +369,7 @@ class ContainerUploadDeviceTest {
             compose.waitUntil(5000) { vm.state.value.acceptedOrders == setOf(6L) }
             vm.scan(other[1].label)
             compose.waitUntil(5000) { vm.state.value.events.size == 2 }
-            assertTrue(dao.snapshot(run.id).all { it.unplanned })
+            assertTrue(dao.snapshot(run.id).all { it.unplanned && it.keepCrossOrder && !it.mayFindOwner() })
             vm.scan(other[2].label)
             prompt()
             assertEquals(7L, vm.state.value.orderChoice?.order?.sessionId)

@@ -46,6 +46,48 @@ private fun row(seq: Long, plan: Long, status: String = "local") =
 
 class ContainerInboundTest {
     @Test
+    fun onlyUnsentPhysicalCartonsWithUniqueOwnersAreEligible() {
+        val local = row(3, 5)
+        val stable = row(2, 4).copy(delivery = "queued")
+        assertEquals(listOf(local), listOf(local, stable, row(1, 6)).unsentTail())
+        assertTrue(local.mayFindOwner())
+        assertFalse(stable.mayFindOwner())
+        assertFalse(local.copy(keepCrossOrder = true).mayFindOwner())
+        assertFalse(local.copy(originalRun = "r1").mayFindOwner())
+        assertFalse(local.copy(pending = false).mayFindOwner())
+        assertFalse(local.copy(photoPending = true).mayFindOwner())
+        assertFalse(local.copy(source = "e2").mayFindOwner())
+        assertFalse(local.copy(reason = "damaged").mayFindOwner())
+        val planned = first.copy(label = local.raw, plan = local.plan, inContainer = true)
+        val catalog = ContainerCatalog(listOf(planned))
+        assertEquals(planned, catalog.offlineOwner(local))
+        assertNull(catalog.offlineOwner(local.copy(plan = 7)))
+        assertNull(catalog.offlineOwner(local.copy(raw = planned.sku)))
+        assertNull(catalog.offlineOwner(local, listOf(7)))
+        assertEquals(planned, catalog.offlineOwner(local.copy(raw = "alias"), listOf(5)))
+        assertNull(ContainerCatalog(listOf(planned.copy(planned = false))).offlineOwner(local))
+        assertNull(ContainerCatalog(listOf(planned.copy(inContainer = false))).offlineOwner(local))
+        assertNull(ContainerCatalog(listOf(planned, planned.copy(plan = 6))).offlineOwner(local))
+    }
+
+    @Test
+    fun onlyCommittedTransfersCanShortenTheScanList() {
+        val kept = row(1, 1)
+        val moved = row(2, 6)
+        val run = ContainerRun("run", 7, 9, 26, 260, "device", "W", lastSeq = 2)
+        val state = ContainerWorkState(run = run, events = listOf(moved, kept), latest = moved)
+        val shorter = run.copy(lastSeq = 1)
+        val summary = OfflineRoutedSummary(1, 1, 1)
+        assertEquals(state, state.withSnapshot(shorter, listOf(kept)))
+        assertEquals(state, state.withSnapshot(run, state.events, summary))
+        val routed = state.withSnapshot(shorter, listOf(kept), summary)
+        assertEquals(listOf(kept), routed.events)
+        assertNull(routed.latest)
+        assertEquals(routed, routed.withSnapshot(run, state.events, OfflineRoutedSummary(lastSeq = 2)))
+        assertEquals(0, routed.withSnapshot(shorter, routed.events, summary.copy(pending = 0)).routed.pending)
+    }
+
+    @Test
     fun permissionAndBusinessDenialsDoNotShowNetworkFailures() {
         assertEquals(ContainerUploadFailure.SignIn, SessionExpiredException().uploadFailure())
         assertEquals(ContainerUploadFailure.Permission, FscmApiException("permission", 403).uploadFailure())
@@ -433,7 +475,7 @@ class ContainerQueueTest {
         val context = RuntimeEnvironment.getApplication()
         val name = "repeat-" + java.util.UUID.randomUUID()
         fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_27_28).build()
+            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_27_28, CONTAINER_MIGRATION_28_29).build()
         suspend fun withDatabase(action: suspend (FscmDatabase) -> Unit) {
             val db = open()
             try {
@@ -451,6 +493,10 @@ class ContainerQueueTest {
                 dao.add(row(1, 0, "review"))
                 val sql = db.openHelper.writableDatabase
                 sql.execSQL("DROP TABLE container_scan_repeats")
+                sql.execSQL("DROP INDEX index_container_events_originalRun")
+                sql.execSQL("ALTER TABLE container_events DROP COLUMN keepCrossOrder")
+                sql.execSQL("ALTER TABLE container_events DROP COLUMN originalRun")
+                sql.execSQL("ALTER TABLE container_events DROP COLUMN originalSeq")
                 sql.version = 27
             }
             withDatabase { db ->
@@ -483,7 +529,7 @@ class ContainerQueueTest {
         val context = RuntimeEnvironment.getApplication()
         val name = "inbox-" + java.util.UUID.randomUUID()
         fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_26_27, CONTAINER_MIGRATION_27_28).build()
+            .allowMainThreadQueries().addMigrations(CONTAINER_MIGRATION_26_27, CONTAINER_MIGRATION_27_28, CONTAINER_MIGRATION_28_29).build()
         suspend fun withOpenDatabase(action: suspend (FscmDatabase) -> Unit) {
             val database = open()
             try {
@@ -502,6 +548,10 @@ class ContainerQueueTest {
                 }
                 val sql = db.openHelper.writableDatabase
                 sql.execSQL("ALTER TABLE container_events DROP COLUMN delivery")
+                sql.execSQL("DROP INDEX index_container_events_originalRun")
+                sql.execSQL("ALTER TABLE container_events DROP COLUMN keepCrossOrder")
+                sql.execSQL("ALTER TABLE container_events DROP COLUMN originalRun")
+                sql.execSQL("ALTER TABLE container_events DROP COLUMN originalSeq")
                 sql.version = 26
             }
             withOpenDatabase { db ->
@@ -539,7 +589,7 @@ class ContainerQueueTest {
         val context = RuntimeEnvironment.getApplication()
         val name = "container-${java.util.UUID.randomUUID()}"
         fun open() = Room.databaseBuilder(context, FscmDatabase::class.java, name).allowMainThreadQueries()
-            .addMigrations(CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26, CONTAINER_MIGRATION_26_27, CONTAINER_MIGRATION_27_28).build()
+            .addMigrations(CONTAINER_MIGRATION_24_25, CONTAINER_MIGRATION_25_26, CONTAINER_MIGRATION_26_27, CONTAINER_MIGRATION_27_28, CONTAINER_MIGRATION_28_29).build()
         suspend fun withDatabase(action: suspend (FscmDatabase) -> Unit) {
             val database = open()
             try {

@@ -36,6 +36,7 @@ import com.google.samples.apps.nowinandroid.fscm.data.BoxMarkPrintAvailability
 import com.google.samples.apps.nowinandroid.fscm.data.BusinessTypeCode
 import com.google.samples.apps.nowinandroid.fscm.data.CartonRepository
 import com.google.samples.apps.nowinandroid.fscm.data.CatalogSource
+import com.google.samples.apps.nowinandroid.fscm.data.ContainerInboundRepository
 import com.google.samples.apps.nowinandroid.fscm.data.CrossOrderReceivingRepository
 import com.google.samples.apps.nowinandroid.fscm.data.DatabaseRecoveryNoticeStore
 import com.google.samples.apps.nowinandroid.fscm.data.EdgeCatalogClient
@@ -701,6 +702,7 @@ data class ReceivingDetailUiState(
 
 @HiltViewModel
 class ReceivingDetailViewModel @Inject constructor(
+    private val containers: ContainerInboundRepository,
     private val crossOrderRepository: CrossOrderReceivingRepository,
     private val receivingRepository: ReceivingRepository,
     private val boxLabelMappingRepository: BoxLabelMappingRepository,
@@ -818,6 +820,7 @@ class ReceivingDetailViewModel @Inject constructor(
 
     fun sync(id: Long) {
         if (_state.value.busy || crossOrder.isBlocking) return
+        containers.sync()
         viewModelScope.launch {
             _state.update { it.copy(syncing = true, error = null) }
             runCatching { receivingRepository.sync(id) }

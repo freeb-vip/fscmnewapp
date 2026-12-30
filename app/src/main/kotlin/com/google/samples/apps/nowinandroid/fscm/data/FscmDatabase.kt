@@ -382,7 +382,7 @@ interface LocalReceivingDao {
         LocalSkuCodeAlias::class,
         ReferenceCacheMeta::class,
     ],
-    version = 28,
+    version = 29,
     exportSchema = false,
 )
 abstract class FscmDatabase : RoomDatabase() {
@@ -466,6 +466,7 @@ object FscmDatabaseModule {
                     CONTAINER_MIGRATION_25_26,
                     CONTAINER_MIGRATION_26_27,
                     CONTAINER_MIGRATION_27_28,
+                    CONTAINER_MIGRATION_28_29,
                 )
                 .build()
         } finally {

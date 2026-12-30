@@ -614,9 +614,12 @@ class OfflineSyncWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val repository: OfflineSyncRepository,
     private val pdaScans: PdaScanRepository,
+    private val containers: ContainerSyncScheduler,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
         runCatching {
+            containers.kick()
+            containers.pictures()
             val pdaSynced = runCatching { pdaScans.sync() }.getOrDefault(false)
             if (repository.syncPending() && pdaSynced) Result.success() else Result.retry()
         }.getOrElse { Result.retry() }

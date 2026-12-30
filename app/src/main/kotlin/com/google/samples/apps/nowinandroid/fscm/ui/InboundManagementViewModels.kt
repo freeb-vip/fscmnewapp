@@ -193,6 +193,7 @@ internal fun InboundSessionUiState.acceptsInboundScan(): Boolean =
 
 @HiltViewModel
 class InboundSessionViewModel @Inject constructor(
+    private val containers: ContainerInboundRepository,
     private val crossOrderRepository: CrossOrderReceivingRepository,
     private val repository: LocalInboundRepository,
     private val boxLabelMappingRepository: BoxLabelMappingRepository,
@@ -551,6 +552,7 @@ class InboundSessionViewModel @Inject constructor(
 
     fun manualSync() {
         if (_state.value.syncing) return
+        containers.sync()
         val requestedSession = sessionId
         val requestedRevision = scanRevision
         _state.update { it.copy(syncing = true) }

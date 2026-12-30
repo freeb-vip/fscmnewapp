@@ -300,12 +300,23 @@ class ContainerSyncWorker @AssistedInject constructor(
 
     private suspend fun upload(): Result {
         val session = sessions.current()
-        if (session.isOffline) return Result.success()
         val user = session.user?.id ?: return Result.success()
         val ns = session.currentNamespace?.id ?: return Result.success()
+        val runs = dao.all(user, ns)
+        if (runs.isEmpty()) return Result.success()
+        if (session.isOffline) {
+            if (inputData.getBoolean("photos", false)) return Result.success()
+            if (!repository.recoverOnline()) {
+                val error = if (sessions.current().token.isBlank()) SessionExpiredException() else IOException("Center offline")
+                runs.forEach { scheduler.report(it.id, error) }
+                return if (error is SessionExpiredException) Result.success() else Result.retry()
+            }
+        }
         var retry = false
         val review = inputData.getString("review")
-        for (run in dao.all(user, ns)) {
+        val queue = ArrayDeque(runs.map { it.id })
+        while (queue.isNotEmpty()) {
+            val run = dao.run(queue.removeFirst()) ?: continue
             if (review != null && run.id != review) continue
             try {
                 if (review != null) {
@@ -321,7 +332,14 @@ class ContainerSyncWorker @AssistedInject constructor(
                         }
                     }
                 } else {
-                    if (run.needsSync()) sync(run)
+                    // The destination may already have been visited or just created.
+                    // Drain it in this same pass even if the source has no events left.
+                    val pending = recoverOffline(run)
+                    for (id in pending) if (id !in queue) queue.addLast(id)
+                    val ready = dao.run(run.id) ?: continue
+                    // Do not register an empty cabinet just because its former scans had a location.
+                    val transferredAll = ready.lastSeq == 0L && ready.token.isBlank() && !ready.ending && dao.hasRouted(ready.id)
+                    if (!transferredAll && ready.needsSync()) sync(ready)
                     // The source receipt can become final in the same pass that seals a run.
                     // This queue also drains after a restart with an already finished run.
                     val current = dao.run(run.id) ?: continue
@@ -371,6 +389,36 @@ class ContainerSyncWorker @AssistedInject constructor(
                 replies.filter { it.resolved && it.status == "review" }.forEach { dao.resolveReview(run.id, it.event) }
             }
         }
+    }
+
+    private suspend fun recoverOffline(initial: ContainerRun): Set<String> {
+        if (initial.finished) return emptySet()
+        verify(initial)
+        if (initial.settled && initial.ending && initial.token.isBlank() && dao.pending(initial.id).isNotEmpty()) {
+            // Old versions marked a rejected registration as settled. Only a live
+            // response for this exact warehouse, cabinet and cycle can reopen it.
+            repository.containers(ContainerScope(initial.userId, initial.namespaceId, initial.sessionId), true)
+            check(dao.run(initial.id)?.settled == false)
+        }
+        val run = dao.run(initial.id) ?: return emptySet()
+        if (run.settled || !dao.hasUnassigned(run.id)) return emptySet()
+        var tail = dao.snapshot(run.id).unsentTail()
+        if (run.token.isNotBlank() && tail.any { it.mayFindOwner() }) {
+            // An older build may have lost an ACK after delivery. The sequence
+            // through the last known server record is immutable, including gaps.
+            val known = mutableSetOf<String>()
+            for (page in tail.chunked(100)) {
+                val replies = postInbox(run, page, lookup = true, full = false)
+                if (replies.any { it.status != "missing" }) saveAcks(run, page, replies)
+                replies.filterNot { it.status == "missing" }.mapTo(known) { it.event }
+            }
+            tail = tail.takeLastWhile { it.id !in known }
+        }
+        if (tail.none { it.mayFindOwner() }) return emptySet()
+        val targets = repository.destinations(run, tail)
+        verify(run)
+        if (targets.isEmpty()) return emptySet()
+        return db.routeOfflineTail(run, tail, targets)
     }
 
     private suspend fun sync(initial: ContainerRun) {
@@ -433,7 +481,7 @@ class ContainerSyncWorker @AssistedInject constructor(
             if (acks.any { it.status == "queued" || it.status == "blocked" || it.status == "missing" }) break
         }
         val awaiting = dao.processing(run.id)
-        if (awaiting.firstOrNull()?.delivery == "blocked") return
+        if (awaiting.firstOrNull()?.delivery == "blocked") error("Inbox processing blocked")
         if (awaiting.isNotEmpty() || dao.unsent(run.id).isNotEmpty()) {
             scheduler.poll(inputData.getBoolean("second", false))
             return

@@ -143,9 +143,9 @@ class FscmApplication : Application(), ImageLoaderFactory, Configuration.Provide
             val session = sessionStore.current()
             val user = session.user?.id ?: 0L
             val namespace = session.currentNamespace?.id ?: 0L
+            if (user > 0 && namespace > 0) containerSync.kick()
             if (user > 0 && namespace > 0 && !session.isOffline) {
                 localInboundSyncScheduler.enqueueCacheRefresh(userId = user, namespaceId = namespace)
-                containerSync.kick()
                 containerSync.pictures()
                 productCaptureRepository.recoverUploads()
             }
